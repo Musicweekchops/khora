@@ -44,12 +44,29 @@ export interface MonthlyTrackerStudent {
   billing_contact_email?: string | null
   emergency_contact?: string | null
   emergency_phone?: string | null
+  mp_preapproval_id?: string | null
+  mp_subscription_status?: string | null
+  mp_subscription_amount?: number | null
+  mp_subscription_cancelled_at?: string | null
+  mp_subscription_payer_email?: string | null
+}
+
+export interface UnresolvedMpEvent {
+  id: string
+  event_type: string
+  mp_preapproval_id?: string | null
+  mp_payment_id?: string | null
+  payer_email?: string | null
+  status?: string | null
+  amount?: number | null
+  created_at: string
 }
 
 interface MonthlyBillingTrackerProps {
   teacherId: string
   students: MonthlyTrackerStudent[]
   payments: PaymentRecordInput[]
+  unresolvedMpEvents?: UnresolvedMpEvent[]
   initialBankDetails?: string | null
   initialBillingDay?: number
   initialGraceDay?: number
@@ -80,6 +97,7 @@ export default function MonthlyBillingTracker({
   teacherId,
   students,
   payments,
+  unresolvedMpEvents = [],
   initialBankDetails,
   initialBillingDay = DEFAULT_BILLING_RULES.billingDay,
   initialGraceDay = DEFAULT_BILLING_RULES.graceDay,
@@ -93,6 +111,8 @@ export default function MonthlyBillingTracker({
   const [togglingPauseId, setTogglingPauseId] = useState<string | null>(null)
   const [preview, setPreview] = useState<ReminderPreviewState | null>(null)
   const [sendingEmail, setSendingEmail] = useState(false)
+  const [linkingEventId, setLinkingEventId] = useState<string | null>(null)
+  const [selectedStudentForEvent, setSelectedStudentForEvent] = useState<Record<string, string>>({})
 
   // Configuración de reglas y datos bancarios
   const [showConfigModal, setShowConfigModal] = useState(false)
@@ -319,6 +339,94 @@ export default function MonthlyBillingTracker({
     }
   }
 
+  const handleLinkMpEvent = async (ev: UnresolvedMpEvent) => {
+    const targetStudentId = selectedStudentForEvent[ev.id]
+    if (!targetStudentId) {
+      toast.error("Selecciona un alumno para vincular esta suscripción")
+      return
+    }
+    setLinkingEventId(ev.id)
+    try {
+      const nowIso = new Date().toISOString()
+      const nextSubStatus =
+        ev.event_type === "subscription_cancelled"
+          ? "cancelled"
+          : ev.event_type === "subscription_paused"
+          ? "paused"
+          : ev.event_type === "payment_rejected"
+          ? "payment_failed"
+          : "authorized"
+
+      const updatePayload: Record<string, any> = {
+        mp_subscription_status: nextSubStatus,
+        mp_subscription_updated_at: nowIso,
+      }
+      if (ev.mp_preapproval_id) updatePayload.mp_preapproval_id = ev.mp_preapproval_id
+      if (ev.payer_email) updatePayload.mp_subscription_payer_email = ev.payer_email
+      if (ev.amount && Number(ev.amount) > 0) updatePayload.mp_subscription_amount = Number(ev.amount)
+      if (nextSubStatus === "cancelled") updatePayload.mp_subscription_cancelled_at = nowIso
+
+      const { error: spErr } = await supabase
+        .from("StudentProfile")
+        .update(updatePayload)
+        .eq("id", targetStudentId)
+
+      if (spErr) throw spErr
+
+      if (ev.event_type === "payment_approved" && ev.amount && Number(ev.amount) > 0) {
+        const monthNameCap = getMonthNameEs(currentMonthKey, true)
+        await supabase.from("Payment").insert({
+          student_id: targetStudentId,
+          teacher_id: teacherId,
+          amount: Number(ev.amount),
+          date: todayStr,
+          billing_month: currentMonthKey,
+          method: "MERCADOPAGO",
+          notes: `Suscripción automática Mercado Pago · ${monthNameCap}${ev.mp_payment_id ? ` (#${ev.mp_payment_id})` : ""}`,
+        })
+      }
+
+      await supabase
+        .from("MpSubscriptionEvent")
+        .update({ resolved: true, student_id: targetStudentId })
+        .eq("id", ev.id)
+
+      toast.success("Suscripción de Mercado Pago vinculada al alumno")
+      onRefresh()
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo vincular el evento")
+    } finally {
+      setLinkingEventId(null)
+    }
+  }
+
+  const handleDismissMpEvent = async (evId: string) => {
+    setLinkingEventId(evId)
+    try {
+      const { error } = await supabase
+        .from("MpSubscriptionEvent")
+        .update({ resolved: true })
+        .eq("id", evId)
+      if (error) throw error
+      toast.success("Evento descartado")
+      onRefresh()
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo descartar")
+    } finally {
+      setLinkingEventId(null)
+    }
+  }
+
+  const mpCounts = useMemo(() => {
+    let active = 0
+    let cancelled = 0
+    for (const s of students) {
+      if (s.mp_subscription_status === "authorized") active++
+      if (s.mp_subscription_status === "cancelled") cancelled++
+    }
+    return { active, cancelled }
+  }, [students])
+
   return (
     <div className="bg-white rounded-3xl border border-neutral-100 shadow-sm overflow-hidden">
       {/* Cabecera del seguimiento de inicio de mes */}
@@ -332,6 +440,16 @@ export default function MonthlyBillingTracker({
             <span className="text-[11px] font-bold text-neutral-500 bg-neutral-100 px-2.5 py-0.5 rounded-full">
               Cobro día {billingDay} · Plazo hasta el día {graceDay}
             </span>
+            {mpCounts.active > 0 && (
+              <span className="text-[11px] font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                ⚡ {mpCounts.active} Pago Automático MP
+              </span>
+            )}
+            {mpCounts.cancelled > 0 && (
+              <span className="text-[11px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                ⚠️ {mpCounts.cancelled} Desafiliado{mpCounts.cancelled > 1 ? "s" : ""} MP
+              </span>
+            )}
           </div>
           <p className="text-xs text-neutral-500 font-medium mt-1">
             Atrasados y pendientes aparecen primero. Marca pagado en 1 clic o revisa el recordatorio antes de enviar.
@@ -389,6 +507,100 @@ export default function MonthlyBillingTracker({
           <span className="text-lg font-black text-slate-700">{counts.EN_PAUSA}</span>
         </div>
       </div>
+
+      {/* Banner de eventos MP sin alumno vinculado (ej: apoderado pagó con otro correo) */}
+      {unresolvedMpEvents.length > 0 && (
+        <div className="p-4 sm:p-5 bg-indigo-50/70 border-b border-indigo-100 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
+              <h4 className="text-xs font-black text-indigo-950 uppercase tracking-wider">
+                Suscripciones Mercado Pago por Vincular ({unresolvedMpEvents.length})
+              </h4>
+            </div>
+            <span className="text-[11px] text-indigo-700 font-medium">
+              El correo del pagador en Mercado Pago no coincidió con ningún alumno. Asígnalo en 1 clic:
+            </span>
+          </div>
+          <div className="space-y-2">
+            {unresolvedMpEvents.map((ev) => {
+              const isBusy = linkingEventId === ev.id
+              const eventLabel =
+                ev.event_type === "subscription_cancelled"
+                  ? "⚠️ Cancelación"
+                  : ev.event_type === "subscription_paused"
+                  ? "⏸️ Pausa"
+                  : ev.event_type === "payment_rejected"
+                  ? "❌ Cobro rechazado"
+                  : ev.event_type === "payment_approved"
+                  ? "💳 Pago aprobado"
+                  : "⚡ Nueva suscripción"
+
+              return (
+                <div
+                  key={ev.id}
+                  className="bg-white rounded-2xl border border-indigo-200/80 p-3 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="text-xs min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-black text-indigo-900">{eventLabel}</span>
+                      {ev.amount && Number(ev.amount) > 0 && (
+                        <span className="font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg">
+                          {formatCurrency(Number(ev.amount))}
+                        </span>
+                      )}
+                      {ev.payer_email && (
+                        <span className="font-mono text-[11px] text-neutral-600 bg-neutral-100 px-2 py-0.5 rounded-lg truncate">
+                          {ev.payer_email}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select
+                      value={selectedStudentForEvent[ev.id] || ""}
+                      onChange={(e) =>
+                        setSelectedStudentForEvent((prev) => ({
+                          ...prev,
+                          [ev.id]: e.target.value,
+                        }))
+                      }
+                      className="px-3 py-1.5 rounded-xl border border-neutral-200 bg-neutral-50 text-xs font-bold text-neutral-800 max-w-[200px]"
+                    >
+                      <option value="">Elegir alumno...</option>
+                      {students
+                        .slice()
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleLinkMpEvent(ev)}
+                      disabled={isBusy}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black disabled:opacity-50"
+                    >
+                      {isBusy ? "..." : "Vincular"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDismissMpEvent(ev.id)}
+                      disabled={isBusy}
+                      className="p-1.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-500"
+                      title="Descartar aviso"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Lista de alumnos */}
       {enrichedRows.length === 0 ? (
@@ -466,9 +678,40 @@ export default function MonthlyBillingTracker({
                           <UserCheck className="w-3 h-3" /> Paga: {guardianName}
                         </span>
                       )}
+
+                      {/* Badge de Suscripción Mercado Pago */}
+                      {student.mp_subscription_status === "authorized" && (
+                        <span
+                          title={`Suscripción automática activa en Mercado Pago${student.mp_subscription_payer_email ? ` (${student.mp_subscription_payer_email})` : ""}`}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1"
+                        >
+                          ⚡ Pago Automático MP
+                        </span>
+                      )}
+                      {student.mp_subscription_status === "cancelled" && (
+                        <span
+                          title={`Canceló el pago automático en Mercado Pago${student.mp_subscription_cancelled_at ? ` el ${new Date(student.mp_subscription_cancelled_at).toLocaleDateString("es-CL")}` : ""}`}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1"
+                        >
+                          ⚠️ Desafiliado MP
+                          {student.mp_subscription_cancelled_at
+                            ? ` (${new Date(student.mp_subscription_cancelled_at).toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit" })})`
+                            : ""}
+                        </span>
+                      )}
+                      {student.mp_subscription_status === "paused" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                          ⏸️ MP Pausado
+                        </span>
+                      )}
+                      {student.mp_subscription_status === "payment_failed" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-700 border border-red-200 flex items-center gap-1">
+                          ❌ Cobro MP Rechazado
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs text-neutral-400 mt-0.5">
+                    <div className="flex items-center gap-2 text-xs text-neutral-400 mt-0.5 flex-wrap">
                       <span>
                         Mensualidad:{" "}
                         <strong className="text-neutral-700">
@@ -481,6 +724,14 @@ export default function MonthlyBillingTracker({
                       <span>
                         {student.modalidad === "online" ? "💻 Virtual" : "🏠 Presencial"}
                       </span>
+                      {student.mp_subscription_status === "authorized" && status !== "AL_DIA" && status !== "EN_PAUSA" && (
+                        <>
+                          <span>·</span>
+                          <span className="text-indigo-600 font-bold">
+                            Débito automático activo (no enviar cobranza manual)
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

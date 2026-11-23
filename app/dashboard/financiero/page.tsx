@@ -8,7 +8,7 @@ import { formatCurrency } from "@/lib/utils"
 import { toast } from "sonner"
 import { Trash2, ChevronDown, Users, CheckCircle2, AlertCircle, Clock, ArrowUpDown, DollarSign, Wallet } from "lucide-react"
 import ReceiptUploader, { ParsedReceiptData } from "@/components/ui/ReceiptUploader"
-import MonthlyBillingTracker, { MonthlyTrackerStudent } from "@/components/dashboard/teacher/MonthlyBillingTracker"
+import MonthlyBillingTracker, { MonthlyTrackerStudent, UnresolvedMpEvent } from "@/components/dashboard/teacher/MonthlyBillingTracker"
 import { DEFAULT_BILLING_RULES } from "@/lib/billingRules"
 
 interface PaymentRow { 
@@ -46,6 +46,7 @@ export default function FinancieroPage() {
   const [deletingPayments, setDeletingPayments] = useState(false)
   const [students, setStudents] = useState<StudentRow[]>([])
   const [trackerStudents, setTrackerStudents] = useState<MonthlyTrackerStudent[]>([])
+  const [unresolvedMpEvents, setUnresolvedMpEvents] = useState<UnresolvedMpEvent[]>([])
   const [bankDetailsCfg, setBankDetailsCfg] = useState<string | null>(null)
   const [billingDayCfg, setBillingDayCfg] = useState<number>(DEFAULT_BILLING_RULES.billingDay)
   const [graceDayCfg, setGraceDayCfg] = useState<number>(DEFAULT_BILLING_RULES.graceDay)
@@ -88,17 +89,39 @@ export default function FinancieroPage() {
       py = (fallback.data || []).map((p: any) => ({ ...p, billing_month: null, receipt_url: null, transfer_id: null }))
     }
 
-    const [{ data: sp }, { data: activeStudents }, { data: billingCfg }] = await Promise.all([
+    const [{ data: sp }, activeStudentsRes, { data: billingCfg }, mpEventsRes] = await Promise.all([
       supabase.from("StudentProfile").select("id, status, lifetime_value, created_at, lead_source, monthly_fee, modalidad, paused_months, billing_contact_name, billing_contact_phone, billing_contact_email, emergency_contact, emergency_phone, User ( name, email, phone )").eq("teacher_id", teacherId),
       supabase.from("StudentProfile")
-        .select("id, modalidad, monthly_fee, paused_months, billing_contact_name, billing_contact_phone, billing_contact_email, emergency_contact, emergency_phone, User ( name, email, phone )")
+        .select("id, modalidad, monthly_fee, paused_months, billing_contact_name, billing_contact_phone, billing_contact_email, emergency_contact, emergency_phone, mp_preapproval_id, mp_subscription_status, mp_subscription_amount, mp_subscription_cancelled_at, mp_subscription_payer_email, User ( name, email, phone )")
         .eq("teacher_id", teacherId)
         .eq("status", "ACTIVE"),
       supabase.from("TeacherBillingConfig")
         .select("bank_details, billing_day, grace_day")
         .eq("teacher_id", teacherId)
         .maybeSingle(),
+      supabase.from("MpSubscriptionEvent")
+        .select("id, event_type, mp_preapproval_id, mp_payment_id, payer_email, status, amount, created_at")
+        .eq("teacher_id", teacherId)
+        .eq("resolved", false)
+        .order("created_at", { ascending: false }),
     ])
+
+    let activeStudents: any[] | null = activeStudentsRes.data
+    if (activeStudentsRes.error) {
+      console.warn("[Financiero] Fallback activeStudents query:", activeStudentsRes.error.message)
+      const fallbackActive = await supabase
+        .from("StudentProfile")
+        .select("id, modalidad, monthly_fee, paused_months, billing_contact_name, billing_contact_phone, billing_contact_email, emergency_contact, emergency_phone, User ( name, email, phone )")
+        .eq("teacher_id", teacherId)
+        .eq("status", "ACTIVE")
+      activeStudents = fallbackActive.data
+    }
+
+    if (!mpEventsRes.error && mpEventsRes.data) {
+      setUnresolvedMpEvents(mpEventsRes.data as UnresolvedMpEvent[])
+    } else {
+      setUnresolvedMpEvents([])
+    }
 
     if (billingCfg) {
       if (billingCfg.bank_details) setBankDetailsCfg(billingCfg.bank_details)
@@ -122,6 +145,11 @@ export default function FinancieroPage() {
           billing_contact_email: s.billing_contact_email ?? null,
           emergency_contact: s.emergency_contact ?? null,
           emergency_phone: s.emergency_phone ?? null,
+          mp_preapproval_id: s.mp_preapproval_id ?? null,
+          mp_subscription_status: s.mp_subscription_status ?? null,
+          mp_subscription_amount: s.mp_subscription_amount ?? null,
+          mp_subscription_cancelled_at: s.mp_subscription_cancelled_at ?? null,
+          mp_subscription_payer_email: s.mp_subscription_payer_email ?? null,
         }
       }))
     }
@@ -1169,6 +1197,7 @@ export default function FinancieroPage() {
           teacherId={teacherId}
           students={trackerStudents}
           payments={payments}
+          unresolvedMpEvents={unresolvedMpEvents}
           initialBankDetails={bankDetailsCfg}
           initialBillingDay={billingDayCfg}
           initialGraceDay={graceDayCfg}

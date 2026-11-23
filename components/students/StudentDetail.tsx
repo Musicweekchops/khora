@@ -24,6 +24,11 @@ interface StudentData {
   id: string; user_id: string; teacher_id: string; status: string; modalidad: string; lead_source: string
   preferred_day: string; preferred_time: string; emergency_contact: string; emergency_phone: string
   lifetime_value: number; created_at: string; collection_active: boolean; monthly_fee: number; last_seen_at: string | null
+  mp_preapproval_id?: string | null
+  mp_subscription_status?: string | null
+  mp_subscription_amount?: number | null
+  mp_subscription_cancelled_at?: string | null
+  mp_subscription_payer_email?: string | null
   user: { name: string; email: string; phone: string }
 }
 
@@ -149,6 +154,11 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
         lifetime_value: sp.lifetime_value ?? 0, created_at: sp.created_at,
         collection_active: sp.collection_active ?? false, monthly_fee: sp.monthly_fee ?? 0,
         last_seen_at: sp.User?.last_sign_in_at ?? null,
+        mp_preapproval_id: sp.mp_preapproval_id ?? null,
+        mp_subscription_status: sp.mp_subscription_status ?? null,
+        mp_subscription_amount: sp.mp_subscription_amount ?? null,
+        mp_subscription_cancelled_at: sp.mp_subscription_cancelled_at ?? null,
+        mp_subscription_payer_email: sp.mp_subscription_payer_email ?? null,
         user: { name: sp.User?.name ?? "—", email: sp.User?.email ?? "—", phone: sp.User?.phone ?? "" },
       })
 
@@ -550,6 +560,7 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
         classes_included: classesIncluded,
         method: newPaymentForm.method,
         date: newPaymentForm.date,
+        billing_month: newPaymentForm.date ? newPaymentForm.date.slice(0, 7) : null,
         notes: newPaymentForm.notes || null,
         receipt_url: newPaymentForm.receipt_url || null,
         transfer_id: newPaymentForm.transfer_id || null,
@@ -669,6 +680,35 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                 {(student.lead_source === "NEWSLETTER" || student.lead_source === "NEWSLETTER_ONLY") && (
                   <span className="px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-violet-100 text-violet-700 border border-violet-200">
                     🥁 Newsletter
+                  </span>
+                )}
+                {student.mp_subscription_status === "authorized" && (
+                  <span
+                    title={`Suscripción automática activa en Mercado Pago${student.mp_subscription_payer_email ? ` (${student.mp_subscription_payer_email})` : ""}`}
+                    className="px-2.5 py-1 rounded-lg text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200"
+                  >
+                    ⚡ Pago Automático MP
+                  </span>
+                )}
+                {student.mp_subscription_status === "cancelled" && (
+                  <span
+                    title={`Canceló el pago automático en Mercado Pago${student.mp_subscription_cancelled_at ? ` el ${new Date(student.mp_subscription_cancelled_at).toLocaleDateString("es-CL")}` : ""}`}
+                    className="px-2.5 py-1 rounded-lg text-xs font-black bg-rose-50 text-rose-700 border border-rose-200"
+                  >
+                    ⚠️ Desafiliado MP
+                    {student.mp_subscription_cancelled_at
+                      ? ` · ${new Date(student.mp_subscription_cancelled_at).toLocaleDateString("es-CL")}`
+                      : ""}
+                  </span>
+                )}
+                {student.mp_subscription_status === "paused" && (
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-amber-50 text-amber-800 border border-amber-200">
+                    ⏸️ MP Pausado
+                  </span>
+                )}
+                {student.mp_subscription_status === "payment_failed" && (
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-black bg-red-100 text-red-700 border border-red-200">
+                    ❌ Cobro MP Rechazado
                   </span>
                 )}
               </div>
