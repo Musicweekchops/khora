@@ -50,6 +50,7 @@ serve(async (req) => {
         .select(`
           id,
           continuity_token,
+          mp_subscription_status,
           User!inner ( name, email ),
           TeacherProfile!inner ( User!inner ( name ) )
         `)
@@ -58,6 +59,7 @@ serve(async (req) => {
 
       if (!actErr && activeStudents && activeStudents.length > 0) {
         for (const student of activeStudents) {
+          if (student.mp_subscription_status === "authorized") continue
           const sUser = Array.isArray(student.User) ? student.User[0] : student.User
           const teacher = Array.isArray(student.TeacherProfile) ? student.TeacherProfile[0] : student.TeacherProfile
           const tUser = Array.isArray(teacher?.User) ? teacher.User[0] : teacher?.User
@@ -145,12 +147,13 @@ serve(async (req) => {
     if (isPastOrEqualLastFridayOfMonth(now)) {
       console.log("[Reminders] Evaluando cadencia de cobro (último Viernes o posterior)...")
 
-      // 1. Obtener alumnos activos con cobranza activa que no hayan pausado continuidad
+      // 1. Obtener alumnos activos con cobranza activa que no hayan pausado continuidad ni tengan pago automático MP
       const { data: students, error: stdError } = await supabase
         .from("StudentProfile")
         .select(`
           id, 
           collection_active,
+          mp_subscription_status,
           payment_frequency,
           payment_day,
           monthly_fee,
@@ -174,8 +177,9 @@ serve(async (req) => {
 
         const paidStudentIds = new Set(payments?.map(p => p.student_id) || [])
 
-        // 3. Filtrar alumnos que NO han pagado y cuya última notificación fue hace 48h o más (o nunca)
+        // 3. Filtrar alumnos que NO han pagado, NO tienen pago automático MP y cuya última notificación fue hace 48h o más (o nunca)
         const unpaidStudents = students.filter(s => {
+          if (s.mp_subscription_status === "authorized") return false
           if (paidStudentIds.has(s.id)) return false
           if ((s.monthly_fee || 0) <= 0) return false
 

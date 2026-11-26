@@ -43,6 +43,7 @@ interface StudentMonthlyPlanCardProps {
   graceDay?: number
   summary: StudentMonthSessionsSummary
   gatewayEnabled?: boolean
+  mpSubscriptionStatus?: string | null
   onPayGateway?: () => void
   payingGateway?: boolean
   onPaymentRegistered?: () => void
@@ -60,6 +61,7 @@ export default function StudentMonthlyPlanCard({
   graceDay = DEFAULT_BILLING_RULES.graceDay,
   summary,
   gatewayEnabled = false,
+  mpSubscriptionStatus = null,
   onPayGateway,
   payingGateway = false,
   onPaymentRegistered,
@@ -154,8 +156,11 @@ export default function StudentMonthlyPlanCard({
     }
   }
 
+  const isAutoDebitActive = mpSubscriptionStatus === "authorized"
+  const isAutoDebitFailed = mpSubscriptionStatus === "payment_failed"
   const isPendingOrOverdue =
-    paymentStatus === "PENDIENTE" || paymentStatus === "ATRASADO"
+    !isAutoDebitActive &&
+    (paymentStatus === "PENDIENTE" || paymentStatus === "ATRASADO")
 
   // Agrupar meses de origen de las clases pendientes por recuperar
   const recoveryOriginMonths = Array.from(
@@ -178,7 +183,12 @@ export default function StudentMonthlyPlanCard({
           </div>
 
           {/* Estado discreto y amigable */}
-          <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {isAutoDebitActive && (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200">
+                ⚡ Pago Automático Activo
+              </span>
+            )}
             {paymentStatus === "AL_DIA" && (
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -191,7 +201,12 @@ export default function StudentMonthlyPlanCard({
                 Estado: En pausa
               </span>
             )}
-            {isPendingOrOverdue && (
+            {isAutoDebitFailed && paymentStatus !== "AL_DIA" && (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-rose-50 text-rose-700 border border-rose-200">
+                ⚠️ Revisar tarjeta en Mercado Pago
+              </span>
+            )}
+            {isPendingOrOverdue && !isAutoDebitFailed && (
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-50 text-amber-800 border border-amber-200">
                 <Clock className="w-3.5 h-3.5 text-amber-600" />
                 Mensualidad de {monthNameLower}: pago pendiente
@@ -273,6 +288,14 @@ export default function StudentMonthlyPlanCard({
               <span>
                 Mes configurado en pausa sin cobro. Tu cupo se retoma al finalizar la pausa.
               </span>
+            ) : isAutoDebitActive ? (
+              <span className="text-indigo-700 font-semibold">
+                Tu mensualidad se debita automáticamente mediante Mercado Pago. No necesitas transferir ni pagar manualmente.
+              </span>
+            ) : isAutoDebitFailed && paymentStatus !== "AL_DIA" ? (
+              <span className="text-rose-700 font-semibold">
+                El último débito automático en Mercado Pago fue rechazado. Revisa tu tarjeta en Mercado Pago o coordina con tu profesor.
+              </span>
             ) : isPendingOrOverdue ? (
               <span>
                 Mensualidad de <strong className="text-neutral-800">{monthNameLower}</strong>: pago pendiente · Plazo de pago hasta el{" "}
@@ -286,7 +309,7 @@ export default function StudentMonthlyPlanCard({
             )}
           </div>
 
-          {paymentStatus !== "EN_PAUSA" && (
+          {paymentStatus !== "EN_PAUSA" && !isAutoDebitActive && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"

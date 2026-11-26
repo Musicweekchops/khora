@@ -53,12 +53,12 @@ export interface MonthlyTrackerStudent {
 
 export interface UnresolvedMpEvent {
   id: string
-  event_type: string
   mp_preapproval_id?: string | null
-  mp_payment_id?: string | null
   payer_email?: string | null
-  status?: string | null
+  status: string
   amount?: number | null
+  reason?: string | null
+  raw_payload?: Record<string, any> | null
   created_at: string
 }
 
@@ -348,12 +348,13 @@ export default function MonthlyBillingTracker({
     setLinkingEventId(ev.id)
     try {
       const nowIso = new Date().toISOString()
+      const evStatus = String(ev.status || "authorized").toLowerCase()
       const nextSubStatus =
-        ev.event_type === "subscription_cancelled"
+        evStatus === "cancelled" || evStatus === "subscription_cancelled"
           ? "cancelled"
-          : ev.event_type === "subscription_paused"
+          : evStatus === "paused" || evStatus === "subscription_paused"
           ? "paused"
-          : ev.event_type === "payment_rejected"
+          : evStatus === "payment_failed" || evStatus === "payment_rejected"
           ? "payment_failed"
           : "authorized"
 
@@ -361,10 +362,23 @@ export default function MonthlyBillingTracker({
         mp_subscription_status: nextSubStatus,
         mp_subscription_updated_at: nowIso,
       }
-      if (ev.mp_preapproval_id) updatePayload.mp_preapproval_id = ev.mp_preapproval_id
+      if (ev.mp_preapproval_id && !ev.mp_preapproval_id.startsWith("pay_")) {
+        updatePayload.mp_preapproval_id = ev.mp_preapproval_id
+      }
       if (ev.payer_email) updatePayload.mp_subscription_payer_email = ev.payer_email
-      if (ev.amount && Number(ev.amount) > 0) updatePayload.mp_subscription_amount = Number(ev.amount)
-      if (nextSubStatus === "cancelled") updatePayload.mp_subscription_cancelled_at = nowIso
+      if (ev.amount && Number(ev.amount) > 0) {
+        updatePayload.mp_subscription_amount = Number(ev.amount)
+        if (nextSubStatus === "authorized") {
+          updatePayload.monthly_fee = Number(ev.amount)
+        }
+      }
+      if (nextSubStatus === "cancelled") {
+        updatePayload.mp_subscription_cancelled_at = nowIso
+        updatePayload.collection_active = true
+      } else if (nextSubStatus === "authorized") {
+        updatePayload.mp_subscription_cancelled_at = null
+        updatePayload.collection_active = false
+      }
 
       const { error: spErr } = await supabase
         .from("StudentProfile")
@@ -373,16 +387,20 @@ export default function MonthlyBillingTracker({
 
       if (spErr) throw spErr
 
-      if (ev.event_type === "payment_approved" && ev.amount && Number(ev.amount) > 0) {
-        const monthNameCap = getMonthNameEs(currentMonthKey, true)
+      if (evStatus === "payment_approved" && ev.amount && Number(ev.amount) > 0) {
+        const payBillingMonth = ev.raw_payload?.billing_month || currentMonthKey
+        const payDate = ev.raw_payload?.date || todayStr
+        const mpPayId = ev.raw_payload?.payment_id ? String(ev.raw_payload.payment_id) : null
+        const monthNameCap = getMonthNameEs(payBillingMonth, true)
         await supabase.from("Payment").insert({
           student_id: targetStudentId,
           teacher_id: teacherId,
           amount: Number(ev.amount),
-          date: todayStr,
-          billing_month: currentMonthKey,
+          date: payDate,
+          billing_month: payBillingMonth,
           method: "MERCADOPAGO",
-          notes: `Suscripción automática Mercado Pago · ${monthNameCap}${ev.mp_payment_id ? ` (#${ev.mp_payment_id})` : ""}`,
+          mp_payment_id: mpPayId,
+          notes: `Suscripción automática Mercado Pago · ${monthNameCap}${mpPayId ? ` (#${mpPayId})` : ""}`,
         })
       }
 
@@ -525,14 +543,15 @@ export default function MonthlyBillingTracker({
           <div className="space-y-2">
             {unresolvedMpEvents.map((ev) => {
               const isBusy = linkingEventId === ev.id
+              const evSt = String(ev.status || "").toLowerCase()
               const eventLabel =
-                ev.event_type === "subscription_cancelled"
+                evSt === "cancelled" || evSt === "subscription_cancelled"
                   ? "⚠️ Cancelación"
-                  : ev.event_type === "subscription_paused"
+                  : evSt === "paused" || evSt === "subscription_paused"
                   ? "⏸️ Pausa"
-                  : ev.event_type === "payment_rejected"
+                  : evSt === "payment_failed" || evSt === "payment_rejected"
                   ? "❌ Cobro rechazado"
-                  : ev.event_type === "payment_approved"
+                  : evSt === "payment_approved"
                   ? "💳 Pago aprobado"
                   : "⚡ Nueva suscripción"
 
@@ -750,25 +769,29 @@ export default function MonthlyBillingTracker({
                         <span>{isMarking ? "Guardando..." : "Marcar pagado"}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => openReminderPreview(row, "WHATSAPP")}
-                        className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-all flex items-center gap-1.5"
-                        title="Revisar y enviar recordatorio por WhatsApp"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>WhatsApp</span>
-                      </button>
+                      {student.mp_subscription_status !== "authorized" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openReminderPreview(row, "WHATSAPP")}
+                            className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-all flex items-center gap-1.5"
+                            title="Revisar y enviar recordatorio por WhatsApp"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>WhatsApp</span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => openReminderPreview(row, "EMAIL")}
-                        className="px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-xs font-bold transition-all flex items-center gap-1.5"
-                        title="Revisar y enviar recordatorio por correo"
-                      >
-                        <Mail className="w-3.5 h-3.5 text-violet-600" />
-                        <span>Correo</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => openReminderPreview(row, "EMAIL")}
+                            className="px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-xs font-bold transition-all flex items-center gap-1.5"
+                            title="Revisar y enviar recordatorio por correo"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-violet-600" />
+                            <span>Correo</span>
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
 

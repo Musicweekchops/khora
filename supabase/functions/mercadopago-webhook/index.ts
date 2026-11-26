@@ -293,9 +293,14 @@ serve(async (req) => {
         }
         if (subStatus === "cancelled") {
           updatePayload.mp_subscription_cancelled_at = nowIso
+          updatePayload.collection_active = true
         } else if (subStatus === "authorized") {
           updatePayload.mp_subscription_cancelled_at = null
           updatePayload.status = "ACTIVE"
+          updatePayload.collection_active = false
+          if (subAmount > 0) {
+            updatePayload.monthly_fee = subAmount
+          }
         }
 
         await supabaseAdmin
@@ -802,9 +807,20 @@ serve(async (req) => {
           .eq("student_id", targetStudentId)
 
         const totalLtv = (allPayments || []).reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0)
+        const postPayUpdate: Record<string, any> = { lifetime_value: totalLtv }
+        if (isSubscriptionPayment) {
+          postPayUpdate.mp_subscription_status = "authorized"
+          postPayUpdate.collection_active = false
+          postPayUpdate.mp_subscription_updated_at = new Date().toISOString()
+          if (preapprovalId) postPayUpdate.mp_preapproval_id = preapprovalId
+          if (amountVal > 0) {
+            postPayUpdate.mp_subscription_amount = amountVal
+            postPayUpdate.monthly_fee = amountVal
+          }
+        }
         await supabaseAdmin
           .from("StudentProfile")
-          .update({ lifetime_value: totalLtv })
+          .update(postPayUpdate)
           .eq("id", targetStudentId)
       } else if (isSubscriptionPayment) {
         // Pago de suscripción de un correo no reconocido -> guardar en cola para vinculación en 1 clic

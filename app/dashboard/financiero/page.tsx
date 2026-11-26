@@ -100,7 +100,7 @@ export default function FinancieroPage() {
         .eq("teacher_id", teacherId)
         .maybeSingle(),
       supabase.from("MpSubscriptionEvent")
-        .select("id, event_type, mp_preapproval_id, mp_payment_id, payer_email, status, amount, created_at")
+        .select("id, mp_preapproval_id, payer_email, status, amount, reason, raw_payload, created_at")
         .eq("teacher_id", teacherId)
         .eq("resolved", false)
         .order("created_at", { ascending: false }),

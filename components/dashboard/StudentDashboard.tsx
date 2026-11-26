@@ -95,6 +95,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
   const [monthlyFee, setMonthlyFee] = useState(0)
   const [studentStatus, setStudentStatus] = useState("PROSPECT")
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState<string | null>(null)
+  const [mpSubscriptionStatus, setMpSubscriptionStatus] = useState<string | null>(null)
   const [availableCourses, setAvailableCourses] = useState<any[]>([])
   const [purchases, setPurchases] = useState<any[]>([])
   const [lessons, setLessons] = useState<any[]>([])
@@ -306,7 +307,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
     const [spRes, submRes, allClassesRes, paymentsRes] = await Promise.all([
       supabase
         .from("StudentProfile")
-        .select("teacher_id, monthly_fee, status, subscription_expires_at, paused_months")
+        .select("teacher_id, monthly_fee, status, subscription_expires_at, paused_months, mp_subscription_status")
         .eq("id", profile.studentProfileId!)
         .maybeSingle(),
       supabase
@@ -335,6 +336,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
       setMonthlyFee(Number(studentData.monthly_fee) || 90000)
       setStudentStatus(studentData.status || "PROSPECT")
       setSubscriptionExpiresAt(studentData.subscription_expires_at || null)
+      setMpSubscriptionStatus(studentData.mp_subscription_status || null)
     }
 
     const loadedClasses = allClassesRes.data || []
@@ -569,6 +571,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
           graceDay={graceDay}
           summary={monthSummary}
           gatewayEnabled={gatewayEnabled}
+          mpSubscriptionStatus={mpSubscriptionStatus}
           onPayGateway={handlePayMonthly}
           payingGateway={paying === "monthly"}
           onPaymentRegistered={loadData}
