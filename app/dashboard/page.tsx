@@ -6,6 +6,7 @@ import { useEffect } from "react"
 import TeacherDashboard from "@/components/dashboard/TeacherDashboard"
 import StudentDashboard from "@/components/dashboard/StudentDashboard"
 import AcademyDashboard from "@/components/dashboard/AcademyDashboard"
+import GuardianDashboard from "@/components/dashboard/GuardianDashboard"
 
 export default function DashboardPage() {
   const { profile } = useAuth()
@@ -25,6 +26,10 @@ export default function DashboardPage() {
 
   if (profile.role === "TEACHER") {
     return <TeacherDashboard profile={profile} />
+  }
+
+  if (profile.role === "GUARDIAN") {
+    return <GuardianDashboard profile={profile} />
   }
 
   // Para alumnos, mostramos un indicador de carga corto mientras redirige

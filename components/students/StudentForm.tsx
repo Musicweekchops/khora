@@ -22,6 +22,11 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
     emergency_contact: "", emergency_phone: "",
     billing_contact_name: "", billing_contact_phone: "", billing_contact_email: "",
     payment_frequency: "MONTHLY", payment_day: "5", monthly_fee: "0",
+    is_dependent: false,
+    child_username: "",
+    create_guardian_portal: false,
+    guardian_password: "",
+    guardian_relationship: "Apoderado",
   })
 
   useEffect(() => {
@@ -55,6 +60,11 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
       payment_frequency: data.payment_frequency ?? "MONTHLY",
       payment_day: data.payment_day ? String(data.payment_day) : "5",
       monthly_fee: data.monthly_fee ? String(data.monthly_fee) : "0",
+      is_dependent: Boolean(data.is_dependent),
+      child_username: data.child_username ?? "",
+      create_guardian_portal: Boolean(data.guardian_user_id),
+      guardian_password: "",
+      guardian_relationship: "Apoderado",
     })
   }
 
@@ -72,10 +82,20 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
 
       if (mode === "create") {
         if (!form.name.trim()) throw new Error("El nombre es obligatorio")
-        if (!form.email.trim()) throw new Error("El email es obligatorio")
+        const cleanUsername = form.child_username
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "")
+        let email = form.email.trim().toLowerCase()
+        if (!email && form.is_dependent && cleanUsername) {
+          email = `${cleanUsername}@alumno.khora.cl`
+        }
+        if (!email) throw new Error(form.is_dependent ? "Ingresa un correo del alumno o un usuario simple (ej: mateo.garcia)" : "El email es obligatorio")
         if (!form.modalidad) throw new Error("Debes seleccionar la modalidad de clases")
+        if (form.create_guardian_portal && (!form.billing_contact_email.trim() || !form.billing_contact_name.trim())) {
+          throw new Error("Para crear el Portal de Apoderados debes ingresar nombre y correo del apoderado")
+        }
 
-        const email = form.email.trim().toLowerCase()
         const initialPassword = form.password.trim() || "student123"
 
         console.log("[StudentForm] Creating student via Edge Function:", email)
@@ -98,7 +118,8 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
             phone: form.phone.trim() || null,
             teacher_id: profile.teacherProfileId,
             modalidad: form.modalidad,
-            skipPush: true
+            skipPush: true,
+            skipWelcomeEmail: email.endsWith("@alumno.khora.cl"),
           })
         })
 
@@ -129,6 +150,8 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
             payment_frequency: form.payment_frequency,
             payment_day: parseInt(form.payment_day) || 5,
             monthly_fee: parseFloat(form.monthly_fee) || 0,
+            is_dependent: form.is_dependent,
+            child_username: cleanUsername || null,
           })
           .eq("user_id", newUserId)
           .select()
@@ -145,15 +168,42 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
 
         console.log("[StudentForm] Profile updated successfully:", updatedProfile)
 
-        // 2. Buscar el ID del StudentProfile para redirigir al detalle
+        // 2. Buscar el ID del StudentProfile
         const { data: sp } = await supabase
           .from("StudentProfile")
           .select("id")
           .eq("user_id", newUserId)
           .maybeSingle()
 
+        // 3. Si corresponde, provisionar / vincular la cuenta del Apoderado (GUARDIAN)
+        if (sp && form.is_dependent && form.create_guardian_portal && form.billing_contact_email.trim()) {
+          const gRes = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/manage-guardian-account`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "apikey": anonKey,
+              "Authorization": `Bearer ${token || anonKey}`,
+            },
+            body: JSON.stringify({
+              action: "provision_guardian",
+              student_id: sp.id,
+              teacher_id: profile.teacherProfileId,
+              guardian_email: form.billing_contact_email.trim().toLowerCase(),
+              guardian_name: form.billing_contact_name.trim(),
+              guardian_phone: form.billing_contact_phone.trim() || null,
+              guardian_password: form.guardian_password.trim() || undefined,
+              relationship: form.guardian_relationship || "Apoderado",
+            }),
+          })
+          const gData = await gRes.json()
+          if (!gRes.ok || gData?.error) {
+            console.warn("[StudentForm] Aviso provisionando apoderado:", gData?.error)
+          }
+        }
+
         if (sp) {
-          router.push(`/dashboard/alumnos/detalles?id=${sp.id}&newStudent=true&email=${encodeURIComponent(email)}&password=${encodeURIComponent(initialPassword)}`)
+          const loginDisplay = cleanUsername || email
+          router.push(`/dashboard/alumnos/detalles?id=${sp.id}&newStudent=true&email=${encodeURIComponent(loginDisplay)}&password=${encodeURIComponent(initialPassword)}`)
           return
         }
 
@@ -170,8 +220,12 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
 
         const oldEmail = (sp.User as any)?.email
         const newEmail = form.email.trim().toLowerCase()
+        const cleanUsername = form.child_username
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "")
 
-        if (newEmail !== oldEmail) {
+        if (newEmail && newEmail !== oldEmail) {
           const { error: emailErr } = await supabase.rpc("update_student_email", {
             p_user_id: sp.user_id,
             p_new_email: newEmail
@@ -200,8 +254,38 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
             payment_frequency: form.payment_frequency,
             payment_day: parseInt(form.payment_day) || 5,
             monthly_fee: parseFloat(form.monthly_fee) || 0,
+            is_dependent: form.is_dependent,
+            child_username: cleanUsername || null,
           })
           .eq("id", studentId)
+
+        // Si marcó crear/vincular Portal de Apoderados en modo edición
+        if (studentId && form.is_dependent && form.create_guardian_portal && form.billing_contact_email.trim() && form.billing_contact_name.trim()) {
+          const token = session?.access_token
+          const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+          const gRes = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/manage-guardian-account`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "apikey": anonKey,
+              "Authorization": `Bearer ${token || anonKey}`,
+            },
+            body: JSON.stringify({
+              action: "provision_guardian",
+              student_id: studentId,
+              teacher_id: profile.teacherProfileId,
+              guardian_email: form.billing_contact_email.trim().toLowerCase(),
+              guardian_name: form.billing_contact_name.trim(),
+              guardian_phone: form.billing_contact_phone.trim() || null,
+              guardian_password: form.guardian_password.trim() || undefined,
+              relationship: form.guardian_relationship || "Apoderado",
+            }),
+          })
+          const gData = await gRes.json()
+          if (!gRes.ok || gData?.error) {
+            throw new Error(gData?.error || "Alumno guardado, pero falló la vinculación del apoderado.")
+          }
+        }
       }
 
       router.push("/dashboard/alumnos")
@@ -230,9 +314,27 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
             <Field label="Nombre Completo *" icon="👤">
               <input type="text" required value={form.name} onChange={e => set("name", e.target.value)} className="input-field" placeholder="Ej: Rodrigo Tapia" />
             </Field>
-            <Field label="Correo Electrónico *" icon="✉️">
-              <input type="email" required value={form.email} onChange={e => set("email", e.target.value)} className="input-field" placeholder="nombre@ejemplo.com" />
+            <Field label={form.is_dependent ? "Correo Electrónico del Alumno (opcional si usas usuario simple)" : "Correo Electrónico *"} icon="✉️">
+              <input
+                type="email"
+                required={!form.is_dependent}
+                value={form.email}
+                onChange={e => set("email", e.target.value)}
+                className="input-field"
+                placeholder={form.is_dependent ? "Opcional (se genera automático con el usuario)" : "nombre@ejemplo.com"}
+              />
             </Field>
+            {form.is_dependent && (
+              <Field label="Usuario Simple para el Hijo (sin necesidad de correo)" icon="🎮">
+                <input
+                  type="text"
+                  value={form.child_username}
+                  onChange={e => set("child_username", e.target.value)}
+                  className="input-field"
+                  placeholder="Ej: mateo.garcia"
+                />
+              </Field>
+            )}
             <Field label="Teléfono / WhatsApp" icon="📞">
               <input type="tel" value={form.phone} onChange={e => set("phone", e.target.value)} className="input-field" placeholder="+56 9 ..." />
             </Field>
@@ -326,13 +428,37 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
             </div>
           </Section>
 
-          <div className="bg-neutral-50 rounded-3xl p-8 border border-neutral-100 space-y-4">
+          <div className="bg-neutral-50 rounded-3xl p-8 border border-neutral-100 space-y-5">
             <div>
-              <h3 className="text-lg font-black text-neutral-900">👨‍👩‍👧 Contacto de Pago / Apoderado (Opcional)</h3>
+              <h3 className="text-lg font-black text-neutral-900">👨‍👩‍👧 Apoderado y Cuenta Asociada (Hijo / Menor)</h3>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Si un familiar o apoderado gestiona la mensualidad, los recordatorios de inicio de mes irán dirigidos a esta persona.
+                Si un adulto paga por este alumno, activa la cuenta dependiente para que el hijo practique sin ver pagos ni precios, y el apoderado gestione todo.
               </p>
             </div>
+
+            <label className="flex items-start gap-3 p-4 rounded-2xl bg-white border border-violet-200/80 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.is_dependent}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    is_dependent: e.target.checked,
+                    create_guardian_portal: e.target.checked ? prev.create_guardian_portal : false,
+                  }))
+                }
+                className="mt-1 w-4 h-4 accent-violet-600 rounded"
+              />
+              <div>
+                <span className="text-sm font-black text-neutral-900 block">
+                  Cuenta asociada de Hijo / Menor (sin vista de pagos)
+                </span>
+                <span className="text-[11px] text-neutral-500 block mt-0.5">
+                  Oculta mensualidades, precios, datos bancarios y tienda en la cuenta del alumno. Todos los correos y cobros van al apoderado.
+                </span>
+              </div>
+            </label>
+
             <Field label="Nombre Apoderado / Responsable" icon="👤">
               <input type="text" value={form.billing_contact_name} onChange={e => set("billing_contact_name", e.target.value)} className="input-field" placeholder="Ej: Roberto (Papá)" />
             </Field>
@@ -342,6 +468,55 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
             <Field label="Correo Apoderado" icon="✉️">
               <input type="email" value={form.billing_contact_email} onChange={e => set("billing_contact_email", e.target.value)} className="input-field" placeholder="apoderado@correo.cl" />
             </Field>
+
+            {form.is_dependent && (
+              <div className="pt-2 border-t border-neutral-200/70 space-y-4">
+                <label className="flex items-start gap-3 p-4 rounded-2xl bg-violet-50/70 border border-violet-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.create_guardian_portal}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, create_guardian_portal: e.target.checked }))
+                    }
+                    className="mt-1 w-4 h-4 accent-violet-600 rounded"
+                  />
+                  <div>
+                    <span className="text-sm font-black text-violet-950 block">
+                      Activar Portal de Apoderados para este adulto
+                    </span>
+                    <span className="text-[11px] text-violet-800/80 block mt-0.5">
+                      Crea (o vincula si ya tiene otro hijo) su acceso propio a Khora para ver pagos, asistencia y cambiar la clave de su hijo.
+                    </span>
+                  </div>
+                </label>
+
+                {form.create_guardian_portal && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Field label="Parentesco" icon="🤝">
+                      <select
+                        value={form.guardian_relationship}
+                        onChange={(e) => set("guardian_relationship", e.target.value)}
+                        className="input-field"
+                      >
+                        <option value="Apoderado">Apoderado</option>
+                        <option value="Papá">Papá</option>
+                        <option value="Mamá">Mamá</option>
+                        <option value="Tutor">Tutor</option>
+                      </select>
+                    </Field>
+                    <Field label="Clave Portal Apoderado (si es nuevo)" icon="🔑">
+                      <input
+                        type="text"
+                        value={form.guardian_password}
+                        onChange={(e) => set("guardian_password", e.target.value)}
+                        className="input-field"
+                        placeholder="Vacío = apoderado123"
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

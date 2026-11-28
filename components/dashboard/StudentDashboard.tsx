@@ -96,6 +96,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
   const [studentStatus, setStudentStatus] = useState("PROSPECT")
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState<string | null>(null)
   const [mpSubscriptionStatus, setMpSubscriptionStatus] = useState<string | null>(null)
+  const [isDependent, setIsDependent] = useState(false)
   const [availableCourses, setAvailableCourses] = useState<any[]>([])
   const [purchases, setPurchases] = useState<any[]>([])
   const [lessons, setLessons] = useState<any[]>([])
@@ -307,7 +308,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
     const [spRes, submRes, allClassesRes, paymentsRes] = await Promise.all([
       supabase
         .from("StudentProfile")
-        .select("teacher_id, monthly_fee, status, subscription_expires_at, paused_months, mp_subscription_status")
+        .select("teacher_id, monthly_fee, status, subscription_expires_at, paused_months, mp_subscription_status, is_dependent")
         .eq("id", profile.studentProfileId!)
         .maybeSingle(),
       supabase
@@ -337,6 +338,7 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
       setStudentStatus(studentData.status || "PROSPECT")
       setSubscriptionExpiresAt(studentData.subscription_expires_at || null)
       setMpSubscriptionStatus(studentData.mp_subscription_status || null)
+      setIsDependent(Boolean(studentData.is_dependent))
     }
 
     const loadedClasses = allClassesRes.data || []
@@ -557,8 +559,8 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
         </div>
       )}
 
-      {/* TARJETA DE MENSUALIDAD Y CAJA DE CLASES PENDIENTES POR COORDINAR */}
-      {monthSummary && profile.studentProfileId && (
+      {/* TARJETA DE MENSUALIDAD Y CAJA DE CLASES PENDIENTES POR COORDINAR (oculta para cuentas dependientes / hijos) */}
+      {!isDependent && monthSummary && profile.studentProfileId && (
         <StudentMonthlyPlanCard
           studentId={profile.studentProfileId}
           teacherId={assignedTeacherId}
@@ -774,8 +776,8 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
         </div>
       )}
 
-      {/* SECCIÓN DE CURSOS DE MERCADO PAGO (Pasarela Activa) */}
-      {gatewayEnabled && (
+      {/* SECCIÓN DE CURSOS DE MERCADO PAGO (Pasarela Activa — para cuentas dependientes solo muestra Mis Compras si tiene) */}
+      {gatewayEnabled && (!isDependent || purchases.length > 0) && (
         <div className="grid grid-cols-1 gap-6 pt-2">
           {/* Catálogo de Cursos & Mis Compras */}
           <div className="bg-white rounded-3xl md:rounded-[40px] border border-neutral-100 p-6 md:p-8 shadow-sm flex flex-col justify-between relative overflow-hidden">
@@ -796,17 +798,19 @@ export default function StudentDashboard({ profile }: { profile: UserProfile }) 
                     <Award className="w-3.5 h-3.5" />
                     <span>Mis Compras ({purchases.length})</span>
                   </button>
-                  <button
-                    onClick={() => setActiveTab('store')}
-                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-                      activeTab === 'store'
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-neutral-50 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900'
-                    }`}
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Tienda ({availableCourses.length})</span>
-                  </button>
+                  {!isDependent && (
+                    <button
+                      onClick={() => setActiveTab('store')}
+                      className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
+                        activeTab === 'store'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-neutral-50 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900'
+                      }`}
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                      <span>Tienda ({availableCourses.length})</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

@@ -29,6 +29,10 @@ interface StudentData {
   mp_subscription_amount?: number | null
   mp_subscription_cancelled_at?: string | null
   mp_subscription_payer_email?: string | null
+  is_dependent?: boolean
+  child_username?: string | null
+  billing_contact_name?: string | null
+  billing_contact_email?: string | null
   user: { name: string; email: string; phone: string }
 }
 
@@ -159,6 +163,10 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
         mp_subscription_amount: sp.mp_subscription_amount ?? null,
         mp_subscription_cancelled_at: sp.mp_subscription_cancelled_at ?? null,
         mp_subscription_payer_email: sp.mp_subscription_payer_email ?? null,
+        is_dependent: Boolean(sp.is_dependent),
+        child_username: sp.child_username ?? null,
+        billing_contact_name: sp.billing_contact_name ?? null,
+        billing_contact_email: sp.billing_contact_email ?? null,
         user: { name: sp.User?.name ?? "—", email: sp.User?.email ?? "—", phone: sp.User?.phone ?? "" },
       })
 
@@ -680,6 +688,14 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                 {(student.lead_source === "NEWSLETTER" || student.lead_source === "NEWSLETTER_ONLY") && (
                   <span className="px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-violet-100 text-violet-700 border border-violet-200">
                     🥁 Newsletter
+                  </span>
+                )}
+                {student.is_dependent && (
+                  <span
+                    title={`Cuenta asociada sin vista de pagos${student.billing_contact_name ? ` · Apoderado: ${student.billing_contact_name}` : ""}${student.child_username ? ` · Usuario: ${student.child_username}` : ""}`}
+                    className="px-2.5 py-1 rounded-lg text-xs font-black bg-sky-50 text-sky-700 border border-sky-200"
+                  >
+                    👨‍👩‍👧 Cuenta Hijo (Sin Pagos){student.billing_contact_name ? ` · ${student.billing_contact_name}` : ""}
                   </span>
                 )}
                 {student.mp_subscription_status === "authorized" && (

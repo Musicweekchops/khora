@@ -772,8 +772,19 @@ serve(async (req) => {
           mp_payment_id: paymentId,
         })
 
-        // Recibo al alumno
-        if (payerEmail) {
+        // Recibo al apoderado (si es cuenta dependiente o tiene billing_contact_email) o al alumno
+        let receiptRecipientEmail = payerEmail ? payerEmail.trim().toLowerCase() : ""
+        const { data: billingRow } = await supabaseAdmin
+          .from("StudentProfile")
+          .select("billing_contact_email, is_dependent")
+          .eq("id", targetStudentId)
+          .maybeSingle()
+
+        if (billingRow?.billing_contact_email && billingRow.billing_contact_email.includes("@")) {
+          receiptRecipientEmail = billingRow.billing_contact_email.trim().toLowerCase()
+        }
+
+        if (receiptRecipientEmail && !receiptRecipientEmail.endsWith("@alumno.khora.cl")) {
           await fetch(`${supabaseUrl}/functions/v1/send-email`, {
             method: "POST",
             headers: {
@@ -782,7 +793,7 @@ serve(async (req) => {
               Authorization: `Bearer ${supabaseKey}`,
             },
             body: JSON.stringify({
-              to: payerEmail.trim().toLowerCase(),
+              to: receiptRecipientEmail,
               type: "PAYMENT_CONFIRMATION",
               params: {
                 studentName: payerName || "Estudiante",

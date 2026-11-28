@@ -71,14 +71,14 @@ export default function LoginPage() {
             )}
 
             <div>
-              <label className="kh-label">Email o Nombre Exacto</label>
+              <label className="kh-label">Email, Usuario o Nombre</label>
               <input 
                 type="text" 
                 required 
                 value={emailOrName} 
                 onChange={e => setEmailOrName(e.target.value)} 
                 className="kh-input" 
-                placeholder="tu@email.com" 
+                placeholder="tu@email.com o usuario" 
               />
             </div>
 

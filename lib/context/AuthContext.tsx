@@ -13,7 +13,7 @@ export interface UserProfile {
   email: string
   name: string
   phone: string | null
-  role: 'TEACHER' | 'STUDENT' | 'ACADEMY'
+  role: 'TEACHER' | 'STUDENT' | 'ACADEMY' | 'GUARDIAN'
   is_admin: boolean
   teacherProfileId: string | null
   teacherSlug: string | null
@@ -141,7 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             email: data.email,
             name: data.name,
             phone: data.phone,
-            role: data.role as 'TEACHER' | 'STUDENT' | 'ACADEMY',
+            role: data.role as 'TEACHER' | 'STUDENT' | 'ACADEMY' | 'GUARDIAN',
             is_admin: data.is_admin ?? false,
             teacherProfileId: tp?.id ?? null,
             teacherSlug: tp?.slug ?? null,

@@ -51,6 +51,8 @@ serve(async (req) => {
           id,
           continuity_token,
           mp_subscription_status,
+          billing_contact_email,
+          is_dependent,
           User!inner ( name, email ),
           TeacherProfile!inner ( User!inner ( name ) )
         `)
@@ -64,13 +66,16 @@ serve(async (req) => {
           const teacher = Array.isArray(student.TeacherProfile) ? student.TeacherProfile[0] : student.TeacherProfile
           const tUser = Array.isArray(teacher?.User) ? teacher.User[0] : teacher?.User
 
+          const recipientEmail = (student.billing_contact_email || sUser?.email || "").trim().toLowerCase()
+          if (!recipientEmail || recipientEmail.endsWith("@alumno.khora.cl")) continue
+
           let token = student.continuity_token
           if (!token) {
             token = crypto.randomUUID()
             await supabase.from("StudentProfile").update({ continuity_token: token }).eq("id", student.id)
           }
 
-          if (sUser?.email) {
+          if (recipientEmail) {
             const confirmUrl = `${SITE_URL}/api/confirm-continuity?token=${token}&action=confirm`
             const pauseUrl = `${SITE_URL}/api/confirm-continuity?token=${token}&action=pause`
 
@@ -82,7 +87,7 @@ serve(async (req) => {
               },
               body: JSON.stringify({
                 from: FROM_EMAIL,
-                to: sUser.email,
+                to: recipientEmail,
                 subject: `¿Continúas tus clases de música en ${nextMonthName.toUpperCase()}? 🎵`,
                 html: `
                   <!DOCTYPE html>
@@ -154,6 +159,8 @@ serve(async (req) => {
           id, 
           collection_active,
           mp_subscription_status,
+          billing_contact_email,
+          is_dependent,
           payment_frequency,
           payment_day,
           monthly_fee,
@@ -228,7 +235,8 @@ serve(async (req) => {
             `
           }
 
-          if (sUser?.email) {
+          const payRecipientEmail = (student.billing_contact_email || sUser?.email || "").trim().toLowerCase()
+          if (payRecipientEmail && !payRecipientEmail.endsWith("@alumno.khora.cl")) {
             const resendRes = await fetch("https://api.resend.com/emails", {
               method: "POST",
               headers: {
@@ -237,7 +245,7 @@ serve(async (req) => {
               },
               body: JSON.stringify({
                 from: FROM_EMAIL,
-                to: sUser.email,
+                to: payRecipientEmail,
                 subject: `Resumen de Mensualidad - ${currentMonthName.toUpperCase()}`,
                 html: `
                   <!DOCTYPE html>

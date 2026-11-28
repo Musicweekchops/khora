@@ -138,6 +138,11 @@ const STUDENT_NAV = [
   { name: "Ajustes", href: "/dashboard/ajustes", icon: Icons.settings },
 ]
 
+const GUARDIAN_NAV = [
+  { name: "Mi Familia", href: "/dashboard", icon: Icons.students },
+  { name: "Ajustes", href: "/dashboard/ajustes", icon: Icons.settings },
+]
+
 interface SidebarProps {
   user: { name: string; role: string; is_admin?: boolean }
 }
@@ -183,11 +188,13 @@ export default function Sidebar({ user }: SidebarProps) {
   let navItems =
     user.role === 'ACADEMY'
       ? [...ACADEMY_NAV]
-      : user.role === 'TEACHER' && profile?.academyId
-        ? [...ACADEMY_TEACHER_NAV]
-        : user.role === 'TEACHER'
-          ? [...TEACHER_NAV]
-          : [...STUDENT_NAV]
+      : user.role === 'GUARDIAN'
+        ? [...GUARDIAN_NAV]
+        : user.role === 'TEACHER' && profile?.academyId
+          ? [...ACADEMY_TEACHER_NAV]
+          : user.role === 'TEACHER'
+            ? [...TEACHER_NAV]
+            : [...STUDENT_NAV]
 
   const isArnaldo = profile?.email === 'arnaldoallende@hotmail.com'
   if (isArnaldo && user.role === 'TEACHER' && !profile?.academyId) {

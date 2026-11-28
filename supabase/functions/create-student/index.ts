@@ -12,7 +12,7 @@ serve(async (req) => {
   }
 
   try {
-    const { email, password, name, phone, teacher_id, academy_id, modalidad, skipPush } = await req.json()
+    const { email, password, name, phone, teacher_id, academy_id, modalidad, skipPush, skipWelcomeEmail } = await req.json()
 
     if (!email || !password || !name || !teacher_id) {
       throw new Error("Missing required fields")
@@ -167,31 +167,34 @@ serve(async (req) => {
       console.error("Error fetching teacher details:", err)
     }
 
-    // 4. Enviar correo de bienvenida al estudiante
-    try {
-      const emailRes = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": supabaseKey,
-          "Authorization": `Bearer ${supabaseKey}`,
-        },
-        body: JSON.stringify({
-          to: email.trim().toLowerCase(),
-          type: "WELCOME",
-          params: {
-            studentName: name.trim(),
-            teacherName: teacherName,
-            email: email.trim().toLowerCase(),
-            tempPassword: password,
-          }
+    // 4. Enviar correo de bienvenida al estudiante (omitir si es cuenta virtual @alumno.khora.cl o skipWelcomeEmail)
+    const isVirtualChildEmail = email.trim().toLowerCase().endsWith("@alumno.khora.cl")
+    if (!skipWelcomeEmail && !isVirtualChildEmail) {
+      try {
+        const emailRes = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "apikey": supabaseKey,
+            "Authorization": `Bearer ${supabaseKey}`,
+          },
+          body: JSON.stringify({
+            to: email.trim().toLowerCase(),
+            type: "WELCOME",
+            params: {
+              studentName: name.trim(),
+              teacherName: teacherName,
+              email: email.trim().toLowerCase(),
+              tempPassword: password,
+            }
+          })
         })
-      })
-      if (!emailRes.ok) {
-        console.error("Error response from welcome email to student:", await emailRes.text())
+        if (!emailRes.ok) {
+          console.error("Error response from welcome email to student:", await emailRes.text())
+        }
+      } catch (err) {
+        console.error("Error calling send-email function for student welcome:", err)
       }
-    } catch (err) {
-      console.error("Error calling send-email function for student welcome:", err)
     }
 
     // 5. Enviar correo de notificación al Profesor (Desactivado a petición del usuario: prefiere solo Push)
