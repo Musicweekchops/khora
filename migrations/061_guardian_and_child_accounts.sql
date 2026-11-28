@@ -12,10 +12,15 @@ ALTER TABLE public."User"
   CHECK (role = ANY (ARRAY['TEACHER'::text, 'STUDENT'::text, 'ACADEMY'::text, 'GUARDIAN'::text]));
 
 -- 2. Columnas en StudentProfile para cuentas dependientes (hijos sin vista de pagos)
+-- Nota: guardian_user_id se guarda sin FK directa hacia "User" para no generar ambigüedad PGRST201
+-- en los embeds PostgREST entre "User" y "StudentProfile"; la integridad referencial vive en GuardianStudentLink.
 ALTER TABLE public."StudentProfile"
   ADD COLUMN IF NOT EXISTS is_dependent BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS child_username TEXT,
-  ADD COLUMN IF NOT EXISTS guardian_user_id UUID REFERENCES public."User"(id) ON DELETE SET NULL;
+  ADD COLUMN IF NOT EXISTS guardian_user_id UUID;
+
+ALTER TABLE public."StudentProfile"
+  DROP CONSTRAINT IF EXISTS "StudentProfile_guardian_user_id_fkey";
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_student_child_username_unique
   ON public."StudentProfile" (lower(child_username))
