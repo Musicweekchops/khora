@@ -465,7 +465,6 @@ function detectarChromeSistema() {
 }
 
 const chromePath = detectarChromeSistema()
-console.log(`[Khora WA Bridge] Chrome detectado: ${chromePath || "(default puppeteer)"}`)
 
 const waClient = new Client({
   authStrategy: new LocalAuth({
@@ -479,6 +478,14 @@ const waClient = new Client({
   },
 })
 
+waClient.on("loading_screen", (percent, message) => {
+  console.log(`⏳ Cargando WhatsApp Web: ${percent}% (${message})`)
+})
+
+waClient.on("authenticated", () => {
+  console.log("🔐 Sesión autenticada correctamente. Cargando conversaciones...\n")
+})
+
 waClient.on("qr", (qr) => {
   connectionStatus = "qr"
   currentQr = qr
@@ -488,7 +495,7 @@ waClient.on("qr", (qr) => {
 
 async function sincronizarChatsIniciales(limiteChats = 100) {
   try {
-    console.log(`[Khora WA Bridge] Sincronizando últimos ${limiteChats} chats recientes...`)
+    console.log(`📥 Sincronizando tus últimas ${limiteChats} conversaciones reales de WhatsApp...`)
     const chats = await waClient.getChats()
     const individuales = chats
       .filter((c) => c.id?._serialized && !c.isGroup && c.id._serialized !== "status@broadcast")
@@ -525,7 +532,7 @@ async function sincronizarChatsIniciales(limiteChats = 100) {
       count++
     }
     guardarSyncData()
-    console.log(`✅ [Khora WA Bridge] ${count} conversaciones sincronizadas en bandeja.`)
+    console.log(`✅ ¡Sincronizadas ${count} conversaciones reales de tu WhatsApp! Ya puedes verlas en Khora (/dashboard/whatsapp)`)
     return count
   } catch (err) {
     console.warn("[Khora WA Bridge] Error en sincronización inicial:", err?.message || err)
@@ -540,7 +547,9 @@ waClient.on("ready", () => {
     pushname: waClient.info?.pushname || "Khora Business",
     wid: waClient.info?.wid?.user || "",
   }
-  console.log(`✅ [Khora WA Bridge] Conectado como ${connectedPhoneInfo.pushname} (${connectedPhoneInfo.wid})`)
+  console.log("✅ ¡WhatsApp Conectado Exitosamente!")
+  console.log(`📱 Número activo: +${connectedPhoneInfo.wid} (${connectedPhoneInfo.pushname})`)
+  console.log("👀 Escuchando mensajes entrantes y salientes en vivo...")
   sincronizarChatsIniciales(100)
 })
 
@@ -812,8 +821,15 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(PORT, () => {
-  console.log(`🚀 [Khora WA Bridge] API de control escuchando en http://localhost:${PORT}`)
-  console.log(`🛡️  Modo inicial: ${botConfig.modo} | Kill Switch: ${botConfig.enabled ? "ACTIVO" : "APAGADO"}`)
+  console.log("======================================================")
+  console.log("🥁  KHORA WHATSAPP COPILOT BRIDGE (CHROME LOCAL)")
+  console.log("======================================================")
+  console.log(`🤖 Auto-Bot inicial: ${botConfig.enabled ? "ACTIVO" : "APAGADO"} (${botConfig.modo})`)
+  console.log(`📍 Estado estudio: ${botConfig.enElEstudio ? "EN EL ESTUDIO" : "FUERA DEL ESTUDIO"}`)
+  console.log("📚 Conocimiento por áreas listo en: conocimiento.js")
+  console.log(`🧠 Gemini IA: ${GEMINI_API_KEY ? "Configurado ✅" : "Falta GEMINI_API_KEY ❌"}`)
+  console.log(`🌐 Servidor local activo en: http://localhost:${PORT}`)
+  console.log("======================================================\n")
 })
 
 waClient.initialize()
