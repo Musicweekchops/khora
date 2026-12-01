@@ -1,0 +1,15 @@
+{
+  "enabled": false,
+  "modo": "whitelist",
+  "whitelist": [],
+  "teacherId": "c11c7098-758d-45e2-84cf-f6552af6c5db",
+  "trialBookingUrl": "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+  "mpSubscriptionLink": "",
+  "contactEmail": "arnaldoallendeb@gmail.com",
+  "humanTakeoverAutomatico": false,
+  "delayMinSeg": 1.5,
+  "delayMaxSeg": 3.5,
+  "chatsPausados": [],
+  "reglasPersonalizadas": [],
+  "correcciones": []
+}

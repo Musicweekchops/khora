@@ -36,3 +36,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# whatsapp bridge local session & cache
+.wwebjs_auth*/
+.wwebjs_cache/
+scripts/whatsapp_bridge_khora/sync_data.json
+scripts/whatsapp_bridge_khora/node_modules/

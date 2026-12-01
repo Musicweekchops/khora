@@ -1,0 +1,653 @@
+import fs from "fs"
+import path from "path"
+import http from "http"
+import { fileURLToPath } from "url"
+import dotenv from "dotenv"
+import qrcode from "qrcode-terminal"
+import pkg from "whatsapp-web.js"
+import { construirSystemPrompt, esSaludoPuro } from "./conocimiento.js"
+import {
+  buscarAlumnoPorTelefono,
+  consultarDisponibilidadProxima,
+  crearClienteSupabase,
+  extraerEtiquetasAccion,
+  limpiarEtiquetas,
+  normalizarTelefono,
+  telefonosCoinciden,
+} from "./agendamiento.js"
+import { enviarAlertaAdminPush } from "./notificaciones_push.js"
+
+const { Client, LocalAuth } = pkg
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+// Cargar variables desde .env local del bridge o .env.local de la raíz de Khora
+dotenv.config({ path: path.join(__dirname, ".env") })
+dotenv.config({ path: path.resolve(__dirname, "../../.env.local") })
+
+const PORT = Number(process.env.KHORA_WA_PORT || 3099)
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || ""
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ""
+const SUPABASE_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+
+const CONFIG_PATH = path.join(__dirname, "bot_config.json")
+const SYNC_PATH = path.join(__dirname, "sync_data.json")
+const AUTH_PATH = path.join(__dirname, ".wwebjs_auth_khora")
+
+const supabase = crearClienteSupabase(SUPABASE_URL, SUPABASE_KEY)
+
+// =============================================================================
+// Persistencia de configuración y caché de conversaciones
+// =============================================================================
+function cargarConfig() {
+  try {
+    const raw = fs.readFileSync(CONFIG_PATH, "utf-8")
+    return JSON.parse(raw)
+  } catch {
+    return {
+      enabled: false,
+      modo: "whitelist",
+      whitelist: [],
+      teacherId: "c11c7098-758d-45e2-84cf-f6552af6c5db",
+      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      mpSubscriptionLink: "",
+      contactEmail: "arnaldoallendeb@gmail.com",
+      humanTakeoverAutomatico: false,
+      delayMinSeg: 1.5,
+      delayMaxSeg: 3.5,
+      chatsPausados: [],
+      reglasPersonalizadas: [],
+      correcciones: [],
+    }
+  }
+}
+
+let botConfig = cargarConfig()
+
+function guardarConfig(nuevaConfig) {
+  botConfig = { ...botConfig, ...nuevaConfig }
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(botConfig, null, 2), "utf-8")
+  return botConfig
+}
+
+function cargarSyncData() {
+  try {
+    const raw = fs.readFileSync(SYNC_PATH, "utf-8")
+    return JSON.parse(raw)
+  } catch {
+    return { conversaciones: {} }
+  }
+}
+
+let syncData = cargarSyncData()
+
+function guardarSyncData() {
+  try {
+    fs.writeFileSync(SYNC_PATH, JSON.stringify(syncData, null, 2), "utf-8")
+  } catch (err) {
+    console.warn("[Sync] Error guardando sync_data.json:", err?.message)
+  }
+}
+
+function registrarMensajeEnHistorial(convId, { fromMe, senderName, phone, body, type, timestamp, isBot }) {
+  if (!syncData.conversaciones[convId]) {
+    syncData.conversaciones[convId] = {
+      id: convId,
+      name: senderName || phone || convId,
+      phone: phone || normalizarTelefono(convId),
+      lastMessageAt: timestamp || Date.now(),
+      mensajes: [],
+    }
+  }
+  const conv = syncData.conversaciones[convId]
+  if (senderName && !fromMe) conv.name = senderName
+  if (phone) conv.phone = phone
+  conv.lastMessageAt = timestamp || Date.now()
+  conv.mensajes.push({
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    fromMe: Boolean(fromMe),
+    isBot: Boolean(isBot),
+    body: String(body || ""),
+    type: type || "chat",
+    timestamp: timestamp || Date.now(),
+  })
+  if (conv.mensajes.length > 40) {
+    conv.mensajes = conv.mensajes.slice(-40)
+  }
+  guardarSyncData()
+}
+
+// =============================================================================
+// Estado aislado por conversación (multi-atención simultánea)
+// =============================================================================
+let connectionStatus = "initializing" // initializing | qr | ready | disconnected
+let currentQr = null
+let connectedPhoneInfo = null
+
+const debounceTimers = new Map()
+const respondiendoChats = new Set()
+const chatsPendientesReintentar = new Set()
+const mediaRecientePorChat = new Map() // convId -> { mimeType, base64, isAudio, expiresAt }
+const botSentIds = new Map() // msgId -> expiresAt
+const botPendingTexts = new Map() // convId -> Set<normalizedText>
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function limpiarCachesExpirados() {
+  const now = Date.now()
+  for (const [id, exp] of botSentIds.entries()) {
+    if (exp <= now) botSentIds.delete(id)
+  }
+  for (const [cid, m] of mediaRecientePorChat.entries()) {
+    if (m.expiresAt <= now) mediaRecientePorChat.delete(cid)
+  }
+}
+setInterval(limpiarCachesExpirados, 60_000)
+
+function esNumeroPermitido(phoneRaw) {
+  if (botConfig.modo === "todos") return true
+  const lista = Array.isArray(botConfig.whitelist) ? botConfig.whitelist : []
+  return lista.some((allowed) => telefonosCoinciden(allowed, phoneRaw))
+}
+
+function normalizarMime(mime = "") {
+  const base = String(mime || "").split(";")[0].trim().toLowerCase()
+  if (base === "audio/opus" || base === "audio/ogg") return "audio/ogg"
+  if (base === "audio/m4a" || base === "audio/x-m4a") return "audio/mp4"
+  if (base === "audio/mpeg") return "audio/mp3"
+  return base || "application/octet-stream"
+}
+
+async function descargarMediaConReintentos(msg) {
+  for (let intento = 1; intento <= 3; intento++) {
+    try {
+      const media = await Promise.race([
+        msg.downloadMedia(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout_media")), 12_000)),
+      ])
+      if (media && media.data) {
+        const sizeBytes = Buffer.byteLength(media.data, "base64")
+        if (sizeBytes > 8 * 1024 * 1024) {
+          console.warn("[Media] Archivo supera 8 MB, se omite descarga multimodal.")
+          return null
+        }
+        const mimeType = normalizarMime(media.mimetype)
+        const isAudio = mimeType.startsWith("audio/") || msg.type === "ptt" || msg.type === "audio"
+        return { mimeType, base64: media.data, isAudio }
+      }
+    } catch (err) {
+      console.warn(`[Media] Intento ${intento}/3 falló:`, err?.message || err)
+    }
+    if (intento < 3) await sleep(1200)
+  }
+  return null
+}
+
+// =============================================================================
+// Llamada a Gemini (con ruteo inteligente para audio y timeout adaptativo)
+// =============================================================================
+async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null }) {
+  if (!GEMINI_API_KEY) {
+    throw new Error("Falta GEMINI_API_KEY en el entorno.")
+  }
+
+  const conv = syncData.conversaciones[convId]
+  const phone = conv?.phone || normalizarTelefono(convId)
+
+  const [contextoAlumno, disponibilidadTexto] = await Promise.all([
+    buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone),
+    consultarDisponibilidadProxima(supabase, botConfig.teacherId, 7),
+  ])
+
+  const systemPrompt = construirSystemPrompt({
+    config: botConfig,
+    textoUsuario: ultimoTexto,
+    contextoAlumno,
+    disponibilidadTexto,
+  })
+
+  const historial = (conv?.mensajes || []).slice(-14)
+  const contents = historial.map((m) => ({
+    role: m.fromMe ? "model" : "user",
+    parts: [{ text: m.body || (m.type === "ptt" ? "[Nota de voz]" : "[Mensaje multimedia]") }],
+  }))
+
+  // Adjuntar media reciente (audio o imagen) al último turno del usuario
+  const cachedMedia = mediaInfo || mediaRecientePorChat.get(convId)
+  const hasAudio = Boolean(cachedMedia?.isAudio)
+
+  if (cachedMedia && cachedMedia.base64) {
+    const inlinePart = {
+      inlineData: {
+        mimeType: cachedMedia.mimeType,
+        data: cachedMedia.base64,
+      },
+    }
+    if (contents.length > 0 && contents[contents.length - 1].role === "user") {
+      contents[contents.length - 1].parts.push(inlinePart)
+    } else {
+      contents.push({
+        role: "user",
+        parts: [{ text: ultimoTexto || "Escucha o revisa este archivo adjunto." }, inlinePart],
+      })
+    }
+  }
+
+  // Ruteo obligatorio del Blueprint: NUNCA enviar audio a flash-lite; usar 2.5-flash con 45s timeout
+  const modelos = hasAudio
+    ? ["gemini-2.5-flash", "gemini-flash-latest"]
+    : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+  const timeoutMs = hasAudio ? 45_000 : 15_000
+
+  let lastError = null
+  for (const model of modelos) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: {
+            temperature: 0.45,
+            maxOutputTokens: 450,
+          },
+        }),
+      })
+      clearTimeout(timer)
+
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => "")
+        lastError = new Error(`Gemini ${model} HTTP ${res.status}: ${errTxt.slice(0, 200)}`)
+        continue
+      }
+
+      const data = await res.json()
+      const rawText =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || "")
+          .join("")
+          .trim() || ""
+
+      if (rawText) {
+        return { rawText, model, contextoAlumno }
+      }
+    } catch (err) {
+      clearTimeout(timer)
+      lastError = err
+    }
+  }
+
+  throw lastError || new Error("No se obtuvo respuesta de Gemini.")
+}
+
+function dividirEnBurbujas(textoLimpio) {
+  const partes = textoLimpio
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (partes.length <= 2) return partes
+  return [partes[0], partes.slice(1).join("\n\n")]
+}
+
+async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = null) {
+  // 1. Extraer y ejecutar acciones estructuradas
+  const acciones = extraerEtiquetasAccion(textoCrudo)
+  for (const acc of acciones) {
+    if (acc.tipo === "NOTIFICAR_ADMIN") {
+      const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
+      const nombre = contextoAlumno?.name || syncData.conversaciones[convId]?.name || convId
+      await enviarAlertaAdminPush({
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_KEY,
+        teacherId: botConfig.teacherId,
+        titulo: `💬 WhatsApp Khora · ${nombre}`,
+        mensaje: motivo,
+        url: "/dashboard/whatsapp",
+      })
+    }
+  }
+
+  // 2. Limpieza doble obligatoria de etiquetas antes de enviar
+  const textoLimpio = limpiarEtiquetas(textoCrudo)
+  if (!textoLimpio) return ""
+
+  const chat = await waClient.getChatById(convId)
+  const burbujas = dividirEnBurbujas(textoLimpio)
+
+  const minMs = Math.max(500, Number(botConfig.delayMinSeg || 1.5) * 1000)
+  const maxMs = Math.max(minMs, Number(botConfig.delayMaxSeg || 3.5) * 1000)
+  const delayPrevio = minMs + Math.random() * (maxMs - minMs)
+  await sleep(delayPrevio)
+
+  for (const burbuja of burbujas) {
+    // Segunda limpieza defensiva justo antes de chat.sendMessage
+    const parteFinal = burbuja.replace(/\[\[[A-Z_]+(?::[\s\S]*?)?\]\]/gi, "").trim()
+    if (!parteFinal) continue
+
+    try {
+      await chat.sendStateTyping()
+      const typingMs = Math.min(3200, Math.max(1200, parteFinal.length * 22))
+      await sleep(typingMs)
+    } catch {
+      // Ignorar si sendStateTyping no está disponible en algún chat
+    }
+
+    if (!botPendingTexts.has(convId)) botPendingTexts.set(convId, new Set())
+    botPendingTexts.get(convId).add(parteFinal)
+
+    const sentMsg = await chat.sendMessage(parteFinal)
+    if (sentMsg?.id?._serialized) {
+      botSentIds.set(sentMsg.id._serialized, Date.now() + 5 * 60_000)
+    }
+
+    registrarMensajeEnHistorial(convId, {
+      fromMe: true,
+      isBot: true,
+      body: parteFinal,
+      type: "chat",
+      timestamp: Date.now(),
+    })
+
+    setTimeout(() => {
+      botPendingTexts.get(convId)?.delete(parteFinal)
+    }, 30_000)
+  }
+
+  return textoLimpio
+}
+
+async function procesarTurnoChat(convId) {
+  if (respondiendoChats.has(convId)) {
+    chatsPendientesReintentar.add(convId)
+    return
+  }
+
+  respondiendoChats.add(convId)
+  try {
+    const conv = syncData.conversaciones[convId]
+    const lastUserMsg = [...(conv?.mensajes || [])].reverse().find((m) => !m.fromMe)
+    const ultimoTexto = lastUserMsg?.body || ""
+
+    const { rawText, contextoAlumno } = await generarRespuestaGemini({
+      convId,
+      ultimoTexto,
+    })
+
+    await enviarRespuestaConSeguridad(convId, rawText, contextoAlumno)
+  } catch (err) {
+    console.error(`[Bridge] Error respondiendo a ${convId}:`, err?.message || err)
+  } finally {
+    respondiendoChats.delete(convId)
+    // NOTA CRÍTICA DEL BLUEPRINT: NO borrar mediaRecientePorChat aquí (TTL 6 min)
+    if (chatsPendientesReintentar.has(convId)) {
+      chatsPendientesReintentar.delete(convId)
+      setTimeout(() => procesarTurnoChat(convId), 1500)
+    }
+  }
+}
+
+// =============================================================================
+// Cliente WhatsApp Web (Puppeteer usando Chrome del sistema)
+// =============================================================================
+function detectarChromeSistema() {
+  const candidates = [
+    process.env.CHROME_EXECUTABLE_PATH,
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ].filter(Boolean)
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p
+  }
+  return undefined
+}
+
+const chromePath = detectarChromeSistema()
+console.log(`[Khora WA Bridge] Chrome detectado: ${chromePath || "(default puppeteer)"}`)
+
+const waClient = new Client({
+  authStrategy: new LocalAuth({
+    clientId: "khora-business",
+    dataPath: AUTH_PATH,
+  }),
+  puppeteer: {
+    executablePath: chromePath,
+    headless: true,
+    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+  },
+})
+
+waClient.on("qr", (qr) => {
+  connectionStatus = "qr"
+  currentQr = qr
+  console.log("\n📱 Escanea este código QR desde WhatsApp Business → Dispositivos vinculados:\n")
+  qrcode.generate(qr, { small: true })
+})
+
+waClient.on("ready", () => {
+  connectionStatus = "ready"
+  currentQr = null
+  connectedPhoneInfo = {
+    pushname: waClient.info?.pushname || "Khora Business",
+    wid: waClient.info?.wid?.user || "",
+  }
+  console.log(`✅ [Khora WA Bridge] Conectado como ${connectedPhoneInfo.pushname} (${connectedPhoneInfo.wid})`)
+})
+
+waClient.on("disconnected", (reason) => {
+  connectionStatus = "disconnected"
+  currentQr = null
+  console.warn("⚠️ [Khora WA Bridge] Desconectado:", reason)
+})
+
+waClient.on("message_create", async (msg) => {
+  try {
+    // 1. FILTRO DE MENSAJES ANTIGUOS PRIMERO (regla obligatoria del Blueprint)
+    const edadSeg = msg.timestamp ? Date.now() / 1000 - msg.timestamp : 0
+    if (edadSeg > 90) return
+
+    const convId = msg.fromMe ? msg.to : msg.from
+    if (!convId || convId.endsWith("@g.us") || convId === "status@broadcast") return
+
+    const serializedId = msg.id?._serialized
+    const bodyText = String(msg.body || "").trim()
+
+    // 2. Anti-loop de mensajes propios enviados por el bot
+    if (msg.fromMe) {
+      if (serializedId && botSentIds.has(serializedId)) return
+      if (bodyText && botPendingTexts.get(convId)?.has(bodyText)) return
+
+      // Mensaje escrito por el humano desde el celular: guardar en historial para contexto, SIN pausar el bot
+      registrarMensajeEnHistorial(convId, {
+        fromMe: true,
+        isBot: false,
+        body: bodyText || `[${msg.type}]`,
+        type: msg.type,
+        timestamp: Date.now(),
+      })
+      return
+    }
+
+    // 3. Mensaje entrante de cliente
+    const contact = await msg.getContact().catch(() => null)
+    const senderName = contact?.pushname || contact?.name || ""
+    const phone = normalizarTelefono(contact?.number || convId)
+
+    let mediaInfo = null
+    if (msg.hasMedia) {
+      mediaInfo = await descargarMediaConReintentos(msg)
+      if (mediaInfo) {
+        mediaRecientePorChat.set(convId, {
+          ...mediaInfo,
+          expiresAt: Date.now() + 6 * 60_000,
+        })
+      }
+    }
+
+    registrarMensajeEnHistorial(convId, {
+      fromMe: false,
+      isBot: false,
+      senderName,
+      phone,
+      body: bodyText || (mediaInfo?.isAudio ? "[Nota de voz]" : msg.hasMedia ? "[Imagen/Archivo]" : ""),
+      type: msg.type,
+      timestamp: Date.now(),
+    })
+
+    // 4. Evaluar Kill Switch, pausa manual por chat y Lista Blanca
+    if (!botConfig.enabled) return
+    if (Array.isArray(botConfig.chatsPausados) && botConfig.chatsPausados.includes(convId)) return
+    if (!esNumeroPermitido(phone)) return
+
+    // 5. Smart Gap (Debounce Adaptativo): 20s si es saludo puro, 4.5s si es consulta sustantiva o multimedia
+    const esSaludo = !msg.hasMedia && esSaludoPuro(bodyText)
+    const esperaMs = esSaludo ? 20_000 : 4_500
+
+    if (debounceTimers.has(convId)) {
+      clearTimeout(debounceTimers.get(convId))
+    }
+
+    const timer = setTimeout(() => {
+      debounceTimers.delete(convId)
+      procesarTurnoChat(convId)
+    }, esperaMs)
+    debounceTimers.set(convId, timer)
+  } catch (err) {
+    console.error("[message_create] Error:", err?.message || err)
+  }
+})
+
+// =============================================================================
+// Servidor HTTP Local de Control para el Panel UI de Khora (Puerto 3099)
+// =============================================================================
+function leerBodyJson(req) {
+  return new Promise((resolve) => {
+    let raw = ""
+    req.on("data", (chunk) => {
+      raw += chunk
+    })
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {})
+      } catch {
+        resolve({})
+      }
+    })
+  })
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*")
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type")
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204)
+    res.end()
+    return
+  }
+
+  const url = new URL(req.url || "/", `http://localhost:${PORT}`)
+  const sendJson = (status, data) => {
+    res.writeHead(status, { "Content-Type": "application/json" })
+    res.end(JSON.stringify(data))
+  }
+
+  try {
+    if (req.method === "GET" && url.pathname === "/api/status") {
+      return sendJson(200, {
+        status: connectionStatus,
+        qr: currentQr,
+        phoneInfo: connectedPhoneInfo,
+        port: PORT,
+        config: botConfig,
+      })
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/sync") {
+      const conversaciones = Object.values(syncData.conversaciones).sort(
+        (a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0)
+      )
+      return sendJson(200, {
+        conversaciones,
+        chatsPausados: botConfig.chatsPausados || [],
+      })
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/config") {
+      const patch = await leerBodyJson(req)
+      const allowedKeys = [
+        "enabled",
+        "modo",
+        "whitelist",
+        "trialBookingUrl",
+        "mpSubscriptionLink",
+        "contactEmail",
+        "delayMinSeg",
+        "delayMaxSeg",
+        "reglasPersonalizadas",
+        "correcciones",
+      ]
+      const cleanPatch = {}
+      for (const k of allowedKeys) {
+        if (patch[k] !== undefined) cleanPatch[k] = patch[k]
+      }
+      const updated = guardarConfig(cleanPatch)
+      return sendJson(200, { ok: true, config: updated })
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/chat-toggle") {
+      const { convId } = await leerBodyJson(req)
+      if (!convId) return sendJson(400, { error: "Falta convId" })
+      const actuales = new Set(botConfig.chatsPausados || [])
+      if (actuales.has(convId)) actuales.delete(convId)
+      else actuales.add(convId)
+      const updated = guardarConfig({ chatsPausados: Array.from(actuales) })
+      return sendJson(200, { ok: true, chatsPausados: updated.chatsPausados })
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/sugerir") {
+      const { convId, textoPrueba } = await leerBodyJson(req)
+      const targetConvId = convId || "simulador@c.us"
+      const { rawText, model } = await generarRespuestaGemini({
+        convId: targetConvId,
+        ultimoTexto: textoPrueba || "",
+      })
+      return sendJson(200, {
+        ok: true,
+        sugerencia: limpiarEtiquetas(rawText),
+        acciones: extraerEtiquetasAccion(rawText),
+        model,
+      })
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/enviar") {
+      const { convId, texto } = await leerBodyJson(req)
+      if (!convId || !texto) return sendJson(400, { error: "Falta convId o texto" })
+      if (connectionStatus !== "ready") {
+        return sendJson(400, { error: "WhatsApp Business no está conectado aún." })
+      }
+      const enviado = await enviarRespuestaConSeguridad(convId, texto)
+      return sendJson(200, { ok: true, enviado })
+    }
+
+    sendJson(404, { error: "Ruta no encontrada" })
+  } catch (err) {
+    console.error("[HTTP API Error]:", err)
+    sendJson(500, { error: err?.message || "Error interno" })
+  }
+})
+
+server.listen(PORT, () => {
+  console.log(`🚀 [Khora WA Bridge] API de control escuchando en http://localhost:${PORT}`)
+  console.log(`🛡️  Modo inicial: ${botConfig.modo} | Kill Switch: ${botConfig.enabled ? "ACTIVO" : "APAGADO"}`)
+})
+
+waClient.initialize()
