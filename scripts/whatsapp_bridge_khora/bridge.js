@@ -277,50 +277,59 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
   // Ruteo obligatorio del Blueprint: NUNCA enviar audio a flash-lite; usar 2.5-flash con 45s timeout
   const modelos = hasAudio
     ? ["gemini-2.5-flash", "gemini-flash-latest"]
-    : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+    : ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]
   const timeoutMs = hasAudio ? 45_000 : 15_000
 
   let lastError = null
-  for (const model of modelos) {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: {
-            temperature: 0.45,
-            maxOutputTokens: 450,
-          },
-        }),
-      })
-      clearTimeout(timer)
+  for (let ronda = 1; ronda <= 2; ronda++) {
+    for (const model of modelos) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: {
+              temperature: 0.45,
+              maxOutputTokens: 450,
+            },
+          }),
+        })
+        clearTimeout(timer)
 
-      if (!res.ok) {
-        const errTxt = await res.text().catch(() => "")
-        lastError = new Error(`Gemini ${model} HTTP ${res.status}: ${errTxt.slice(0, 200)}`)
-        continue
+        if (!res.ok) {
+          const errTxt = await res.text().catch(() => "")
+          lastError = new Error(`Gemini ${model} HTTP ${res.status}: ${errTxt.slice(0, 200)}`)
+          if (res.status === 503 || res.status === 429) {
+            console.warn(`⚠️ [Gemini] ${model} ocupado (${res.status}), probando siguiente modelo...`)
+          }
+          continue
+        }
+
+        const data = await res.json()
+        const rawText =
+          data?.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text || "")
+            .join("")
+            .trim() || ""
+
+        if (rawText) {
+          console.log(`🤖 [Gemini] Respuesta generada con ${model} (${rawText.length} chars)`)
+          return { rawText, model, contextoAlumno }
+        }
+      } catch (err) {
+        clearTimeout(timer)
+        lastError = err
       }
-
-      const data = await res.json()
-      const rawText =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text || "")
-          .join("")
-          .trim() || ""
-
-      if (rawText) {
-        console.log(`🤖 [Gemini] Respuesta generada con ${model} (${rawText.length} chars)`)
-        return { rawText, model, contextoAlumno }
-      }
-    } catch (err) {
-      clearTimeout(timer)
-      lastError = err
+    }
+    if (ronda === 1) {
+      console.warn("⏳ [Gemini] Picos de demanda en Google, reintentando en 2.5s...")
+      await sleep(2500)
     }
   }
 
