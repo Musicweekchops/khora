@@ -245,7 +245,9 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     disponibilidadTexto,
   })
 
-  const historial = (conv?.mensajes || []).slice(-14)
+  const cutoffMs = Date.now() - 48 * 60 * 60 * 1000
+  const recientes = (conv?.mensajes || []).filter((m) => (m.timestamp || 0) >= cutoffMs)
+  const historial = (recientes.length > 0 ? recientes : (conv?.mensajes || []).slice(-4)).slice(-10)
   const contents = historial.map((m) => ({
     role: m.fromMe ? "model" : "user",
     parts: [{ text: m.body || (m.type === "ptt" ? "[Nota de voz]" : "[Mensaje multimedia]") }],
