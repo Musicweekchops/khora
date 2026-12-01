@@ -132,8 +132,45 @@ const chatsPendientesReintentar = new Set()
 const mediaRecientePorChat = new Map() // convId -> { mimeType, base64, isAudio, expiresAt }
 const botSentIds = new Map() // msgId -> expiresAt
 const botPendingTexts = new Map() // convId -> Set<normalizedText>
+const lidToPhoneCache = new Map() // convId (@lid) -> real phone digits (e.g. 56956597872)
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function resolverTelefonoReal(convId, contact = null) {
+  if (!convId) return ""
+  if (convId.endsWith("@c.us")) {
+    return normalizarTelefono(convId)
+  }
+  if (lidToPhoneCache.has(convId)) {
+    return lidToPhoneCache.get(convId)
+  }
+
+  // Intentar resolver @lid -> número real mediante whatsapp-web.js getContactLidAndPhone
+  try {
+    if (typeof waClient.getContactLidAndPhone === "function") {
+      const res = await waClient.getContactLidAndPhone([convId])
+      const pn = res?.[0]?.pn
+      if (pn) {
+        const realDigits = normalizarTelefono(pn)
+        if (realDigits.length >= 8) {
+          lidToPhoneCache.set(convId, realDigits)
+          return realDigits
+        }
+      }
+    }
+  } catch {
+    // Fallback a contact.number
+  }
+
+  const fromContact = normalizarTelefono(contact?.number || "")
+  const rawLid = normalizarTelefono(convId)
+  if (fromContact && fromContact !== rawLid && fromContact.length >= 8 && fromContact.length <= 13) {
+    lidToPhoneCache.set(convId, fromContact)
+    return fromContact
+  }
+
+  return rawLid
+}
 
 function limpiarCachesExpirados() {
   const now = Date.now()
@@ -321,6 +358,11 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   if (!textoLimpio) return ""
 
   const chat = await waClient.getChatById(convId)
+  try {
+    await chat.sendSeen()
+  } catch {
+    // Ignorar si sendSeen no está disponible
+  }
   const burbujas = dividirEnBurbujas(textoLimpio)
 
   const minMs = Math.max(500, Number(botConfig.delayMinSeg || 1.5) * 1000)
@@ -374,6 +416,15 @@ async function procesarTurnoChat(convId) {
 
   respondiendoChats.add(convId)
   try {
+    // Marcar visto y mostrar "escribiendo..." mientras Gemini piensa (igual que PodFlow)
+    try {
+      const chat = await waClient.getChatById(convId)
+      await chat.sendSeen()
+      await chat.sendStateTyping()
+    } catch {
+      // Ignorar si el chat no soporta seen/typing
+    }
+
     const conv = syncData.conversaciones[convId]
     const lastUserMsg = [...(conv?.mensajes || [])].reverse().find((m) => !m.fromMe)
     const ultimoTexto = lastUserMsg?.body || ""
@@ -447,7 +498,7 @@ async function sincronizarChatsIniciales(limiteChats = 100) {
     let count = 0
     for (const chat of individuales) {
       const convId = chat.id._serialized
-      const phone = normalizarTelefono(chat.id.user || convId)
+      const phone = await resolverTelefonoReal(convId)
       const msgs = await chat.fetchMessages({ limit: 15 }).catch(() => [])
       const mapped = msgs.map((m) => ({
         id: m.id?._serialized || `${m.timestamp}_${Math.random().toString(36).slice(2, 6)}`,
@@ -531,7 +582,7 @@ waClient.on("message_create", async (msg) => {
     // 3. Mensaje entrante de cliente
     const contact = await msg.getContact().catch(() => null)
     const senderName = contact?.pushname || contact?.name || ""
-    const phone = normalizarTelefono(contact?.number || convId)
+    const phone = await resolverTelefonoReal(convId, contact)
 
     let mediaInfo = null
     if (msg.hasMedia) {

@@ -630,25 +630,43 @@ export default function WhatsAppCopilotPage() {
                 </p>
               </div>
               {activeConv && (
-                <button
-                  type="button"
-                  onClick={() => handleToggleChatPause(activeConv.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-                    isChatPaused
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-amber-50 text-amber-800 border border-amber-200"
-                  }`}
-                >
-                  {isChatPaused ? (
-                    <>
-                      <PlayCircle className="w-3.5 h-3.5" /> Reanudar bot en este chat
-                    </>
-                  ) : (
-                    <>
-                      <PauseCircle className="w-3.5 h-3.5" /> Silenciar este chat
-                    </>
-                  )}
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {config &&
+                    activeConv.phone &&
+                    !config.whitelist.some((w) => w.slice(-8) === activeConv.phone.slice(-8)) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchConfig(
+                            { whitelist: [...config.whitelist, activeConv.phone] },
+                            `${activeConv.name || activeConv.phone} autorizado en Lista Blanca`
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-xl text-xs font-black bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100 flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Autorizar en Pruebas
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleChatPause(activeConv.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                      isChatPaused
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                    }`}
+                  >
+                    {isChatPaused ? (
+                      <>
+                        <PlayCircle className="w-3.5 h-3.5" /> Reanudar bot en este chat
+                      </>
+                    ) : (
+                      <>
+                        <PauseCircle className="w-3.5 h-3.5" /> Silenciar este chat
+                      </>
+                    )}
+                  </button>
+                </div>
               )}
             </div>
 
