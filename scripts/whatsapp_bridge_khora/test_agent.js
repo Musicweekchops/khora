@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {
   construirSystemPrompt,
   detectarModulosRelevantes,
+  esMensajeDeLlegada,
   esSaludoPuro,
 } from "./conocimiento.js"
 import {
@@ -70,4 +71,27 @@ test("calcularBloquesLibresDia descarta bloques con colisión", () => {
 test("telefonosCoinciden compara últimos 8 dígitos con o sin prefijo +569", () => {
   assert.equal(telefonosCoinciden("+56 9 8765 4321", "56987654321@c.us"), true)
   assert.equal(telefonosCoinciden("987654321", "56911112222"), false)
+})
+
+test("esMensajeDeLlegada detecta avisos de llegada y no consultas largas", () => {
+  assert.equal(esMensajeDeLlegada("Llegué"), true)
+  assert.equal(esMensajeDeLlegada("Profe ya llegué!"), true)
+  assert.equal(esMensajeDeLlegada("Estoy afuera"), true)
+  assert.equal(esMensajeDeLlegada("Llegando"), true)
+  assert.equal(esMensajeDeLlegada("Hola, cuánto cuestan las clases?"), false)
+})
+
+test("construirSystemPrompt incluye descuento de prueba en 1ra mensualidad y link comunidad", () => {
+  const prompt = construirSystemPrompt({
+    config: {
+      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      mpSubscriptionLink: "https://mpago.la/test",
+      communityUrl: "https://khora.cl/comunidad",
+      reglasPersonalizadas: [],
+      correcciones: [],
+    },
+    textoUsuario: "Cuánto cuesta y tienen comunidad?",
+  })
+  assert.match(prompt, /se descuentan de tu primera mensualidad/i)
+  assert.match(prompt, /khora\.cl\/comunidad/i)
 })

@@ -4,9 +4,10 @@
 export const MODULOS_CONOCIMIENTO = {
   tarifas: `
 TARIFAS Y PLANES VIGENTES (todos disponibles en modalidad presencial u online):
-- Clase de prueba (60 min): $25.000 CLP. Solo se agenda mediante el link oficial con pago previo.
+- Clase de prueba / evaluación técnica (60 min): $25.000 CLP. Solo se agenda mediante el link oficial con pago previo.
+- BENEFICIO CLAVE: Si empiezas con la clase de prueba ($25.000) y luego continúas en el plan mensual, esos $25.000 se descuentan de tu primera mensualidad (la evaluación queda sin costo adicional si sigues).
 - Clase unitaria / suelta (60 min): $40.000 CLP.
-- Plan mensual regular (1 clase semanal, mes calendario): $90.000 CLP / mes.
+- Plan mensual regular (1 clase semanal de 60 min, mes calendario): $90.000 CLP / mes.
 - Plan mensual con suscripción automática (Mercado Pago): $83.700 CLP / mes (valor rebajado por débito automático).
 - NUNCA ofrezcas descuentos distintos a estos ni inventes promociones.
 `.trim(),
@@ -26,20 +27,35 @@ AGENDAMIENTO, CANCELACIÓN Y RECUPERACIÓN:
 `.trim(),
 
   contacto_comunidad: `
-CONTACTO Y ESCALACIÓN:
+CONTACTO, PERFILES Y COMUNIDAD / NEWSLETTER:
 - Correo oficial de contacto: arnaldoallendeb@gmail.com
-- Si alguien tiene una urgencia, un caso fuera de catálogo, envía un comprobante que requiere revisión o pide algo que requiere aprobación directa, emite la etiqueta [[NOTIFICAR_ADMIN:{"motivo":"...","urgencia":"media"}]] al final de tu respuesta (el cliente nunca verá la etiqueta).
+- PAPÁS / MAMÁS DE NIÑOS (ej. 8 a 14 años): valida altiro con cercanía ("ningún problema, tengo varios alumnos de esa edad y partimos desde cero"), indica Ñuñoa (2 cuadras Metro Ñuñoa L6) u online, y si ayuda menciona que en Khora los papás tienen Portal de Apoderados para pagos mientras su hijo solo ve sus clases y tareas.
+- COMUNIDAD / NEWSLETTER GRATUITA: Si un interesado duda, dice "reviso y te aviso" o "para el próximo mes", invítalo sin presión a sumarse gratis a la comunidad/newsletter donde se envían ejercicios, partituras y avisos de cupos.
+- COMPROBANTES DE TRANSFERENCIA (imagen): agradece breve ("¡Súper, recibido! Lo dejo anotado 🙌") y emite [[NOTIFICAR_ADMIN:{"motivo":"Envió comprobante de pago","urgencia":"media"}]].
+- Si alguien tiene una urgencia, un caso fuera de catálogo o pide algo que requiere aprobación directa, emite [[NOTIFICAR_ADMIN:{"motivo":"...","urgencia":"media"}]] al final de tu respuesta (el cliente nunca verá la etiqueta).
 `.trim(),
 }
 
 const SALUDOS_PUROS_REGEX =
   /^(hola+|buenas?( tardes?| d[ií]as?| noches?)?|holi|wena|alo|al[oó]|hey|hi|hello|qu[eé] tal|c[oó]mo est[aá][sn]?)([,!¡?¿.\s]+(qu[eé] tal|c[oó]mo est[aá][sn]?|todo bien|profe|arnaldo))?[!¡?¿.,\s]*$/i
 
+const LLEGADA_REGEX =
+  /\b(ya\s+)?(llegue|llegando|estoy\s+afuera|ya\s+estoy\s+afuera|estoy\s+aca|estoy\s+aqui|afuera\s+del\s+estudio|en\s+la\s+puerta)\b/i
+
 export function esSaludoPuro(texto = "") {
   const limpio = String(texto || "").trim()
   if (!limpio) return false
   if (limpio.length > 42) return false
   return SALUDOS_PUROS_REGEX.test(limpio)
+}
+
+export function esMensajeDeLlegada(texto = "") {
+  const limpio = String(texto || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  if (!limpio || limpio.length > 80) return false
+  return LLEGADA_REGEX.test(limpio)
 }
 
 export function detectarModulosRelevantes(texto = "", contextoAlumno = null) {
@@ -95,6 +111,7 @@ export function construirSystemPrompt({
 
   const linkPrueba = config.trialBookingUrl || "https://khora.cl/agendar"
   const linkSuscripcion = config.mpSubscriptionLink || ""
+  const linkComunidad = config.communityUrl || "https://khora.cl/comunidad"
 
   const reglasExtra = Array.isArray(config.reglasPersonalizadas) && config.reglasPersonalizadas.length > 0
     ? `\nREGLAS PERSONALIZADAS ADICIONALES:\n${config.reglasPersonalizadas.map((r) => `- ${r}`).join("\n")}`
@@ -129,8 +146,9 @@ PROHIBICIONES ESTRICTAS (CRÍTICO):
 5. JAMÁS inventes disponibilidad de horarios sin basarte en la disponibilidad real entregada abajo.
 
 LINKS OFICIALES:
-- Link obligatorio para agendar y pagar clase de prueba ($25.000): ${linkPrueba}
+- Link obligatorio para agendar y pagar clase de prueba ($25.000, descontable de la 1ra mensualidad): ${linkPrueba}
 ${linkSuscripcion ? `- Link para activar suscripción mensual automática ($83.700): ${linkSuscripcion}` : "- Link de suscripción mensual automática ($83.700): aún no cargado en configuración (si lo piden, avisa que enseguida se lo envías y emite [[NOTIFICAR_ADMIN:{\"motivo\":\"Solicitó link de suscripción automática MP\",\"urgencia\":\"alta\"}]])."}
+- Link de Comunidad / Newsletter gratuita (ejercicios, partituras y avisos de cupos): ${linkComunidad}
 
 ETIQUETAS DE ACCIÓN (opcionales, solo al final del mensaje si corresponde; el cliente nunca las ve):
 - Para avisar por Push a Arnaldo (ej. alumno pide cambio de hora concreto, comprobante, urgencia o duda técnica de clase):

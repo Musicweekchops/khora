@@ -27,7 +27,9 @@ interface BotConfig {
   teacherId: string
   trialBookingUrl: string
   mpSubscriptionLink: string
+  communityUrl?: string
   contactEmail: string
+  enElEstudio?: boolean
   delayMinSeg: number
   delayMaxSeg: number
   chatsPausados: string[]
@@ -273,6 +275,27 @@ export default function WhatsAppCopilotPage() {
         <div className="flex flex-wrap items-center gap-3">
           {config && (
             <>
+              <button
+                type="button"
+                onClick={() =>
+                  patchConfig(
+                    { enElEstudio: !config.enElEstudio },
+                    !config.enElEstudio
+                      ? "📍 Marcado: Ya estás en el estudio"
+                      : "🚗 Marcado: Fuera del estudio (responderá 'Voy en camino!' si avisan que llegaron)"
+                  )
+                }
+                disabled={savingConfig}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-black border transition-all flex items-center gap-2 ${
+                  config.enElEstudio
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
+                    : "bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100"
+                }`}
+                title="Avisa al agente si ya estás en el estudio para gestionar mensajes de 'Llegué'"
+              >
+                <span>{config.enElEstudio ? "📍 Estoy en el estudio" : "🚗 Fuera del estudio"}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() =>

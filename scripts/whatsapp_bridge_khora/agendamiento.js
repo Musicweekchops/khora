@@ -145,6 +145,42 @@ export function calcularBloquesLibresDia(availBlocks = [], busyIntervals = [], d
   return Array.from(new Set(libres)).sort()
 }
 
+export async function estaEnClaseAhora(supabase, teacherId, excludeStudentId = null) {
+  if (!supabase || !teacherId) return false
+  try {
+    const now = new Date()
+    const todayStr = now.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "America/Santiago",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(now)
+    const hh = Number(parts.find((p) => p.type === "hour")?.value || 0)
+    const mm = Number(parts.find((p) => p.type === "minute")?.value || 0)
+    const nowMins = hh * 60 + mm
+
+    const { data: todayClasses } = await supabase
+      .from("Class")
+      .select("id, student_id, start_time, end_time, status")
+      .eq("teacher_id", teacherId)
+      .eq("date", todayStr)
+      .eq("status", "SCHEDULED")
+
+    if (!todayClasses || todayClasses.length === 0) return false
+
+    return todayClasses.some((c) => {
+      if (excludeStudentId && c.student_id === excludeStudentId) return false
+      const start = toMinutes(c.start_time)
+      const end = c.end_time ? toMinutes(c.end_time) : start + 60
+      return nowMins >= start && nowMins < end
+    })
+  } catch (err) {
+    console.warn("[Agenda] Error verificando si hay clase en curso:", err?.message || err)
+    return false
+  }
+}
+
 export async function consultarDisponibilidadProxima(supabase, teacherId, dias = 7) {
   if (!supabase || !teacherId) return ""
 

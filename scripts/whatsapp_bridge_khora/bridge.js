@@ -5,11 +5,12 @@ import { fileURLToPath } from "url"
 import dotenv from "dotenv"
 import qrcode from "qrcode-terminal"
 import pkg from "whatsapp-web.js"
-import { construirSystemPrompt, esSaludoPuro } from "./conocimiento.js"
+import { construirSystemPrompt, esMensajeDeLlegada, esSaludoPuro } from "./conocimiento.js"
 import {
   buscarAlumnoPorTelefono,
   consultarDisponibilidadProxima,
   crearClienteSupabase,
+  estaEnClaseAhora,
   extraerEtiquetasAccion,
   limpiarEtiquetas,
   normalizarTelefono,
@@ -556,6 +557,44 @@ waClient.on("message_create", async (msg) => {
     const labelContacto = senderName || `+${phone}`
     console.log(`📩 [Entrante] ${labelContacto} (+${phone}): "${(bodyText || `[${msg.type}]`).slice(0, 100)}"`)
 
+    // 3.5. Detección inteligente de llegada ("Llegué", "Llegando", "Estoy afuera")
+    if (!msg.hasMedia && esMensajeDeLlegada(bodyText)) {
+      const alumnoLlegando = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone)
+      const nombreLlegada = alumnoLlegando?.name || labelContacto
+      console.log(`🚪 [Llegada] ${nombreLlegada} avisó que llegó. En estudio: ${botConfig.enElEstudio ? "SÍ" : "NO"}`)
+
+      // Siempre avisar por Push al profesor/admin
+      await enviarAlertaAdminPush({
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_KEY,
+        teacherId: botConfig.teacherId,
+        titulo: `🥁 ${nombreLlegada} llegó al estudio`,
+        mensaje: `Escribió: "${bodyText}"`,
+        url: "/dashboard/whatsapp",
+      })
+
+      const puedeResponder =
+        botConfig.enabled &&
+        !(Array.isArray(botConfig.chatsPausados) && botConfig.chatsPausados.includes(convId)) &&
+        esNumeroPermitido(phone)
+
+      if (puedeResponder) {
+        if (!botConfig.enElEstudio) {
+          console.log(`🚗 [Llegada] Botón 'En el estudio' apagado -> respondiendo "Voy en camino!"`)
+          await enviarRespuestaConSeguridad(convId, "Voy en camino!", alumnoLlegando)
+        } else {
+          const enClase = await estaEnClaseAhora(supabase, botConfig.teacherId, alumnoLlegando?.id || null)
+          if (enClase) {
+            console.log(`🥁 [Llegada] Clase en curso detectada en agenda -> respondiendo "Estoy en una clase, voy altiro!"`)
+            await enviarRespuestaConSeguridad(convId, "Estoy en una clase, voy altiro!", alumnoLlegando)
+          } else {
+            console.log(`✅ [Llegada] En el estudio y sin clase en curso -> solo Push enviado.`)
+          }
+        }
+      }
+      return
+    }
+
     // 4. Evaluar Kill Switch, pausa manual por chat y Lista Blanca
     if (!botConfig.enabled) {
       console.log(`⏸️  [Kill Switch OFF] No se responde a ${labelContacto}`)
@@ -654,7 +693,9 @@ const server = http.createServer(async (req, res) => {
         "whitelist",
         "trialBookingUrl",
         "mpSubscriptionLink",
+        "communityUrl",
         "contactEmail",
+        "enElEstudio",
         "delayMinSeg",
         "delayMaxSeg",
         "reglasPersonalizadas",
