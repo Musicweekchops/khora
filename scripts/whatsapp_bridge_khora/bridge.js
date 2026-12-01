@@ -275,6 +275,7 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
           .trim() || ""
 
       if (rawText) {
+        console.log(`🤖 [Gemini] Respuesta generada con ${model} (${rawText.length} chars)`)
         return { rawText, model, contextoAlumno }
       }
     } catch (err) {
@@ -302,6 +303,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
       const nombre = contextoAlumno?.name || syncData.conversaciones[convId]?.name || convId
+      console.log(`🔔 [Push Admin] Alerta para ${nombre}: ${motivo}`)
       await enviarAlertaAdminPush({
         supabaseUrl: SUPABASE_URL,
         supabaseKey: SUPABASE_KEY,
@@ -342,6 +344,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     botPendingTexts.get(convId).add(parteFinal)
 
     const sentMsg = await chat.sendMessage(parteFinal)
+    console.log(`📤 [Enviado] -> ${syncData.conversaciones[convId]?.name || convId}: "${parteFinal.slice(0, 90)}${parteFinal.length > 90 ? "..." : ""}"`)
     if (sentMsg?.id?._serialized) {
       botSentIds.set(sentMsg.id._serialized, Date.now() + 5 * 60_000)
     }
@@ -431,6 +434,53 @@ waClient.on("qr", (qr) => {
   qrcode.generate(qr, { small: true })
 })
 
+async function sincronizarChatsIniciales(limiteChats = 100) {
+  try {
+    console.log(`[Khora WA Bridge] Sincronizando últimos ${limiteChats} chats recientes...`)
+    const chats = await waClient.getChats()
+    const individuales = chats
+      .filter((c) => c.id?._serialized && !c.isGroup && c.id._serialized !== "status@broadcast")
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, limiteChats)
+
+    let count = 0
+    for (const chat of individuales) {
+      const convId = chat.id._serialized
+      const phone = normalizarTelefono(chat.id.user || convId)
+      const msgs = await chat.fetchMessages({ limit: 15 }).catch(() => [])
+      const mapped = msgs.map((m) => ({
+        id: m.id?._serialized || `${m.timestamp}_${Math.random().toString(36).slice(2, 6)}`,
+        fromMe: Boolean(m.fromMe),
+        isBot: false,
+        body:
+          String(m.body || "").trim() ||
+          (m.type === "ptt" || m.type === "audio"
+            ? "[Nota de voz]"
+            : m.hasMedia
+              ? `[${m.type || "Archivo"}]`
+              : ""),
+        type: m.type || "chat",
+        timestamp: m.timestamp ? m.timestamp * 1000 : Date.now(),
+      }))
+
+      syncData.conversaciones[convId] = {
+        id: convId,
+        name: chat.name || phone || convId,
+        phone,
+        lastMessageAt: chat.timestamp ? chat.timestamp * 1000 : mapped[mapped.length - 1]?.timestamp || Date.now(),
+        mensajes: mapped,
+      }
+      count++
+    }
+    guardarSyncData()
+    console.log(`✅ [Khora WA Bridge] ${count} conversaciones sincronizadas en bandeja.`)
+    return count
+  } catch (err) {
+    console.warn("[Khora WA Bridge] Error en sincronización inicial:", err?.message || err)
+    return 0
+  }
+}
+
 waClient.on("ready", () => {
   connectionStatus = "ready"
   currentQr = null
@@ -439,6 +489,7 @@ waClient.on("ready", () => {
     wid: waClient.info?.wid?.user || "",
   }
   console.log(`✅ [Khora WA Bridge] Conectado como ${connectedPhoneInfo.pushname} (${connectedPhoneInfo.wid})`)
+  sincronizarChatsIniciales(100)
 })
 
 waClient.on("disconnected", (reason) => {
@@ -465,6 +516,7 @@ waClient.on("message_create", async (msg) => {
       if (bodyText && botPendingTexts.get(convId)?.has(bodyText)) return
 
       // Mensaje escrito por el humano desde el celular: guardar en historial para contexto, SIN pausar el bot
+      console.log(`👤 [Humano] Mensaje desde teléfono -> ${syncData.conversaciones[convId]?.name || convId}: "${(bodyText || `[${msg.type}]`).slice(0, 70)}"`)
       registrarMensajeEnHistorial(convId, {
         fromMe: true,
         isBot: false,
@@ -501,14 +553,27 @@ waClient.on("message_create", async (msg) => {
       timestamp: Date.now(),
     })
 
+    const labelContacto = senderName || `+${phone}`
+    console.log(`📩 [Entrante] ${labelContacto} (+${phone}): "${(bodyText || `[${msg.type}]`).slice(0, 100)}"`)
+
     // 4. Evaluar Kill Switch, pausa manual por chat y Lista Blanca
-    if (!botConfig.enabled) return
-    if (Array.isArray(botConfig.chatsPausados) && botConfig.chatsPausados.includes(convId)) return
-    if (!esNumeroPermitido(phone)) return
+    if (!botConfig.enabled) {
+      console.log(`⏸️  [Kill Switch OFF] No se responde a ${labelContacto}`)
+      return
+    }
+    if (Array.isArray(botConfig.chatsPausados) && botConfig.chatsPausados.includes(convId)) {
+      console.log(`🔇 [Chat Pausado] No se responde a ${labelContacto}`)
+      return
+    }
+    if (!esNumeroPermitido(phone)) {
+      console.log(`🛡️  [Whitelist] +${phone} (${labelContacto}) no está en Lista Blanca`)
+      return
+    }
 
     // 5. Smart Gap (Debounce Adaptativo): 20s si es saludo puro, 4.5s si es consulta sustantiva o multimedia
     const esSaludo = !msg.hasMedia && esSaludoPuro(bodyText)
     const esperaMs = esSaludo ? 20_000 : 4_500
+    console.log(`⏳ [SmartGap] Esperando ${(esperaMs / 1000).toFixed(1)}s (${esSaludo ? "saludo puro" : "consulta/media"}) para ${labelContacto}...`)
 
     if (debounceTimers.has(convId)) {
       clearTimeout(debounceTimers.get(convId))
@@ -611,6 +676,15 @@ const server = http.createServer(async (req, res) => {
       else actuales.add(convId)
       const updated = guardarConfig({ chatsPausados: Array.from(actuales) })
       return sendJson(200, { ok: true, chatsPausados: updated.chatsPausados })
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/resync") {
+      if (connectionStatus !== "ready") {
+        return sendJson(400, { error: "WhatsApp aún no está conectado." })
+      }
+      const { limit = 100 } = await leerBodyJson(req)
+      const total = await sincronizarChatsIniciales(Number(limit) || 100)
+      return sendJson(200, { ok: true, total })
     }
 
     if (req.method === "POST" && url.pathname === "/api/sugerir") {
