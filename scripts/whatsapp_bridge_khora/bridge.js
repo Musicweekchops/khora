@@ -25,7 +25,7 @@ const __dirname = path.dirname(__filename)
 dotenv.config({ path: path.join(__dirname, ".env") })
 dotenv.config({ path: path.resolve(__dirname, "../../.env.local") })
 
-const PORT = Number(process.env.KHORA_WA_PORT || 3099)
+const PORT = Number(process.env.KHORA_WA_PORT || 3097)
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || ""
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ""
 const SUPABASE_KEY =

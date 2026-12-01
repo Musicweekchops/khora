@@ -52,7 +52,7 @@ interface WaConversation {
   mensajes: WaMessage[]
 }
 
-const DEFAULT_BRIDGE_URL = "http://localhost:3099"
+const DEFAULT_BRIDGE_URL = "http://localhost:3097"
 
 export default function WhatsAppCopilotPage() {
   const [bridgeUrl, setBridgeUrl] = useState(DEFAULT_BRIDGE_URL)
@@ -266,7 +266,7 @@ export default function WhatsAppCopilotPage() {
             Agente WhatsApp de Khora
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium">
-            Controla respuestas automáticas, Lista Blanca de pruebas, links de pago y bandeja en vivo (puerto 3099).
+            Controla respuestas automáticas, Lista Blanca de pruebas, links de pago y bandeja en vivo (puerto 3097).
           </p>
         </div>
 
