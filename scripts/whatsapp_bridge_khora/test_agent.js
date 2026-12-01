@@ -90,8 +90,9 @@ test("construirSystemPrompt incluye descuento de prueba en 1ra mensualidad y lin
       reglasPersonalizadas: [],
       correcciones: [],
     },
-    textoUsuario: "Cuánto cuesta y tienen comunidad?",
+    textoUsuario: "Cuánto cuesta y soy de provincia, tienen online?",
   })
   assert.match(prompt, /se descuentan de tu primera mensualidad/i)
   assert.match(prompt, /khora\.cl\/comunidad/i)
+  assert.match(prompt, /100% ONLINE/i)
 })
