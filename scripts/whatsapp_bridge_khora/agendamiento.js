@@ -177,12 +177,12 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
       await Promise.all([
         supabase
           .from("Class")
-          .select("date, start_time, end_time, modalidad, status")
+          .select("id, date, start_time, end_time, modalidad, status")
           .eq("student_id", match.id)
           .eq("status", "SCHEDULED")
           .gte("date", todayStr)
           .order("date", { ascending: true })
-          .limit(3),
+          .limit(4),
         supabase
           .from("Task")
           .select("title, completed")
@@ -205,8 +205,11 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
     const proximasClasesTexto =
       upcoming && upcoming.length > 0
         ? upcoming
-            .map((c) => `${c.date} ${String(c.start_time || "").slice(0, 5)} (${c.modalidad || "presencial"})`)
-            .join(", ")
+            .map((c) => {
+              const dow = new Date(`${c.date}T12:00:00Z`).getUTCDay()
+              return `${DIAS_ES[dow]} ${c.date} ${String(c.start_time || "").slice(0, 5)} (${c.modalidad || "presencial"}) [class_id:${c.id}]`
+            })
+            .join(" | ")
         : "ninguna agendada"
 
     const tareasPendientesTexto =
@@ -371,5 +374,142 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
   } catch (err) {
     console.warn("[Agenda] Error consultando disponibilidad:", err?.message || err)
     return ""
+  }
+}
+
+export async function reagendarClaseAlumno(
+  supabase,
+  { teacherId, studentId, classId = null, fechaOrigen = null, fechaDestino, horaDestino }
+) {
+  if (!supabase || !teacherId || !studentId) {
+    return { ok: false, motivo: "Faltan datos del alumno o conexión a Khora." }
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fechaDestino || ""))) {
+    return { ok: false, motivo: "La fecha de destino no tiene formato válido (YYYY-MM-DD)." }
+  }
+  const cleanHour = String(horaDestino || "").trim().slice(0, 5)
+  if (!/^\d{2}:\d{2}$/.test(cleanHour)) {
+    return { ok: false, motivo: "La hora de destino no tiene formato válido (HH:MM)." }
+  }
+
+  try {
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
+    if (fechaDestino < todayStr) {
+      return { ok: false, motivo: "No se puede reagendar para una fecha pasada." }
+    }
+
+    // 1. Encontrar la clase de origen del alumno
+    let targetClass = null
+    if (classId) {
+      const { data } = await supabase
+        .from("Class")
+        .select("id, date, start_time, end_time, duration, status")
+        .eq("id", classId)
+        .eq("student_id", studentId)
+        .eq("status", "SCHEDULED")
+        .maybeSingle()
+      targetClass = data
+    }
+    if (!targetClass && fechaOrigen && /^\d{4}-\d{2}-\d{2}$/.test(fechaOrigen)) {
+      const { data } = await supabase
+        .from("Class")
+        .select("id, date, start_time, end_time, duration, status")
+        .eq("student_id", studentId)
+        .eq("date", fechaOrigen)
+        .eq("status", "SCHEDULED")
+        .maybeSingle()
+      targetClass = data
+    }
+    if (!targetClass) {
+      const { data } = await supabase
+        .from("Class")
+        .select("id, date, start_time, end_time, duration, status")
+        .eq("student_id", studentId)
+        .eq("status", "SCHEDULED")
+        .gte("date", todayStr)
+        .order("date", { ascending: true })
+        .limit(1)
+        .maybeSingle()
+      targetClass = data
+    }
+
+    if (!targetClass) {
+      return { ok: false, motivo: "No encontré una clase programada próxima para mover." }
+    }
+
+    const durationMin = Number(targetClass.duration || 60)
+    const slotStartMin = toMinutes(cleanHour)
+    const slotEndMin = slotStartMin + durationMin
+    const newStartTime = `${cleanHour}:00`
+    const newEndTime = `${fromMinutes(slotEndMin)}:00`
+
+    // 2. Validar disponibilidad del profesor ese día de la semana y colisiones reales
+    const dow = new Date(`${fechaDestino}T12:00:00Z`).getUTCDay()
+    const [{ data: avail }, { data: classesSameDay }, { data: bookingsSameDay }] = await Promise.all([
+      supabase
+        .from("TeacherAvailability")
+        .select("start_time, end_time, is_active")
+        .eq("teacher_id", teacherId)
+        .eq("day_of_week", dow)
+        .eq("is_active", true),
+      supabase
+        .from("Class")
+        .select("id, start_time, end_time, status")
+        .eq("teacher_id", teacherId)
+        .eq("date", fechaDestino)
+        .in("status", ["SCHEDULED", "COMPLETED"]),
+      supabase
+        .from("Booking")
+        .select("id, start_time, end_time, status")
+        .eq("teacher_id", teacherId)
+        .eq("date", fechaDestino)
+        .in("status", ["CONFIRMED", "PENDING"]),
+    ])
+
+    const dentroDeHorario = (avail || []).some(
+      (a) => slotStartMin >= toMinutes(a.start_time) && slotEndMin <= toMinutes(a.end_time)
+    )
+    if (!dentroDeHorario) {
+      return { ok: false, motivo: `Ese bloque (${cleanHour}) está fuera del horario de atención del ${DIAS_ES[dow]}.` }
+    }
+
+    const ocupados = [
+      ...(classesSameDay || []).filter((c) => c.id !== targetClass.id),
+      ...(bookingsSameDay || []),
+    ]
+    const choca = ocupados.some((b) => {
+      const bStart = toMinutes(b.start_time)
+      const bEnd = b.end_time ? toMinutes(b.end_time) : bStart + 60
+      return slotStartMin < bEnd && slotEndMin > bStart
+    })
+    if (choca) {
+      return { ok: false, motivo: `El horario ${cleanHour} del ${DIAS_ES[dow]} ${fechaDestino} ya está ocupado.` }
+    }
+
+    // 3. Ejecutar el reagendamiento real en Supabase
+    const { error: updErr } = await supabase
+      .from("Class")
+      .update({
+        date: fechaDestino,
+        start_time: newStartTime,
+        end_time: newEndTime,
+        original_class_date: targetClass.date,
+      })
+      .eq("id", targetClass.id)
+
+    if (updErr) {
+      return { ok: false, motivo: `Error guardando el cambio en Khora: ${updErr.message}` }
+    }
+
+    return {
+      ok: true,
+      classId: targetClass.id,
+      originalDate: targetClass.date,
+      originalStartTime: targetClass.start_time,
+      newDate: fechaDestino,
+      newStartTime,
+    }
+  } catch (err) {
+    return { ok: false, motivo: err?.message || "Error inesperado reagendando clase." }
   }
 }

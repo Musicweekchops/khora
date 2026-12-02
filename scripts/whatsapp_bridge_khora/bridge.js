@@ -20,6 +20,7 @@ import {
   extraerEtiquetasAccion,
   limpiarEtiquetas,
   normalizarTelefono,
+  reagendarClaseAlumno,
   refrescarCacheAlumnos,
   telefonosCoinciden,
 } from "./agendamiento.js"
@@ -262,7 +263,7 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
 
   const [contextoAlumno, disponibilidadTexto] = await Promise.all([
     buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone),
-    consultarDisponibilidadProxima(supabase, botConfig.teacherId, 7),
+    consultarDisponibilidadProxima(supabase, botConfig.teacherId, 10),
   ])
 
   if (contextoAlumno?.isActiveStudent) {
@@ -397,17 +398,63 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     return ""
   }
 
-  // 1. Extraer y ejecutar acciones estructuradas
+  // 1. Extraer y ejecutar acciones estructuradas (con validación dura en Supabase)
   const acciones = extraerEtiquetasAccion(textoCrudo)
+  let textoOverride = null
+
   for (const acc of acciones) {
-    if (acc.tipo === "NOTIFICAR_ADMIN") {
+    if (acc.tipo === "REAGENDAR_CLASE" && contextoAlumno?.id && acc.payload) {
+      const { class_id, fecha_origen, fecha_destino, hora_destino } = acc.payload
+      console.log(
+        `📅 [Reagendando en Khora] ${contextoAlumno.name}: ${fecha_origen || "próxima"} -> ${fecha_destino} ${hora_destino}`
+      )
+      const resReag = await reagendarClaseAlumno(supabase, {
+        teacherId: botConfig.teacherId,
+        studentId: contextoAlumno.id,
+        classId: class_id || null,
+        fechaOrigen: fecha_origen || null,
+        fechaDestino: fecha_destino,
+        horaDestino: hora_destino,
+      })
+
+      if (resReag.ok) {
+        console.log(
+          `✅ [Khora Agenda] Clase ${resReag.classId} movida a ${resReag.newDate} ${resReag.newStartTime.slice(0, 5)}!`
+        )
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: contextoAlumno.name,
+          rescheduleInfo: {
+            classId: resReag.classId,
+            originalDate: resReag.originalDate,
+            originalStartTime: resReag.originalStartTime,
+            newDate: resReag.newDate,
+            newStartTime: resReag.newStartTime,
+          },
+        })
+      } else {
+        console.warn(`⚠️ [Khora Agenda] No se pudo reagendar: ${resReag.motivo}`)
+        const disp = await consultarDisponibilidadProxima(supabase, botConfig.teacherId, 10)
+        const primerasOpciones = disp.split("\n").slice(0, 3).join("\n")
+        textoOverride = `Pucha, revisé mi agenda y ${resReag.motivo.toLowerCase()}\n\nEstos son los espacios libres más cercanos:\n${primerasOpciones}\n¿Cuál te acomoda mejor?`
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: contextoAlumno.name,
+          titulo: `⚠️ Reagendamiento no disponible · ${contextoAlumno.name}`,
+          mensaje: `Pidió ${fecha_destino} ${hora_destino} (${resReag.motivo})`,
+          url: "/dashboard/agenda",
+        })
+      }
+    } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
       const nombre = contextoAlumno?.name || syncData.conversaciones[convId]?.name || convId
       console.log(`🔔 [Push Admin] Alerta para ${nombre}: ${motivo}`)
       await enviarAlertaAdminPush({
         supabaseUrl: SUPABASE_URL,
         supabaseKey: SUPABASE_KEY,
-        teacherId: botConfig.teacherId,
+        studentName: nombre,
         titulo: `💬 WhatsApp Khora · ${nombre}`,
         mensaje: motivo,
         url: "/dashboard/whatsapp",
@@ -416,7 +463,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   }
 
   // 2. Limpieza doble obligatoria de etiquetas antes de enviar
-  const textoLimpio = limpiarEtiquetas(textoCrudo)
+  const textoLimpio = textoOverride || limpiarEtiquetas(textoCrudo)
   if (!textoLimpio) return ""
 
   const chat = await waClient.getChatById(convId)
@@ -720,7 +767,7 @@ waClient.on("message_create", async (msg) => {
       await enviarAlertaAdminPush({
         supabaseUrl: SUPABASE_URL,
         supabaseKey: SUPABASE_KEY,
-        teacherId: botConfig.teacherId,
+        studentName: labelContacto,
         titulo: `❤️ Mensaje personal delicado · ${labelContacto}`,
         mensaje: `Bot silenciado 24h en este chat para que respondas tú personalmente.`,
         url: "/dashboard/whatsapp",
@@ -745,7 +792,7 @@ waClient.on("message_create", async (msg) => {
       await enviarAlertaAdminPush({
         supabaseUrl: SUPABASE_URL,
         supabaseKey: SUPABASE_KEY,
-        teacherId: botConfig.teacherId,
+        studentName: nombreLlegada,
         titulo: `🥁 ${nombreLlegada} llegó al estudio`,
         mensaje: `Escribió: "${bodyText}"`,
         url: "/dashboard/whatsapp",
