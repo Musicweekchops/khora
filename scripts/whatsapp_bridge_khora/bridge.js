@@ -18,6 +18,7 @@ import {
   crearClienteSupabase,
   estaEnClaseAhora,
   extraerEtiquetasAccion,
+  guardarLeadCrmWhatsApp,
   limpiarEtiquetas,
   normalizarTelefono,
   reagendarClaseAlumno,
@@ -160,6 +161,63 @@ function estaSilenciadoTemporalmente(convId) {
     return null
   }
   return entry
+}
+
+async function aplicarEtiquetaWhatsApp(convId, temperatura = "TIBIO") {
+  try {
+    if (typeof waClient.getLabels !== "function") return null
+    const labels = await waClient.getLabels()
+    if (!labels || labels.length === 0) return null
+
+    const norm = (s) =>
+      String(s || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+
+    const temp = String(temperatura || "TIBIO").toUpperCase()
+    const searchPatterns =
+      temp === "CALIENTE"
+        ? [/caliente/, /hot/, /interesad/, /prospecto/, /nuevo/, /lead/]
+        : temp === "TIBIO"
+          ? [/tibio/, /prospecto/, /nuevo/, /lead/, /seguimiento/]
+          : [/frio/, /prospecto/, /nuevo/, /lead/]
+
+    let matched = null
+    for (const rx of searchPatterns) {
+      matched = labels.find((l) => rx.test(norm(l.name)))
+      if (matched) break
+    }
+    if (!matched) return null
+
+    await waClient.addOrRemoveLabels([matched.id], [convId])
+    console.log(`🏷️  [WA Label] Chat ${convId} etiquetado como "${matched.name}"`)
+    return matched.name
+  } catch (err) {
+    console.warn("[WA Label] No se pudo aplicar etiqueta:", err?.message || err)
+    return null
+  }
+}
+
+async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
+  try {
+    if (typeof waClient.saveOrEditAddressbookContact !== "function") return false
+    const cleanPhone = normalizarTelefono(phoneDigits)
+    const cleanName = String(nombreCompleto || "").trim()
+    if (cleanPhone.length < 8 || cleanName.length < 2 || /^\d+$/.test(cleanName)) return false
+
+    const parts = cleanName.split(/\s+/)
+    const firstName = parts[0]
+    const lastName = parts.slice(1).join(" ") || "Lead Khora"
+    const syncToPhone = Boolean(botConfig.syncToAddressbook)
+
+    await waClient.saveOrEditAddressbookContact(cleanPhone, firstName, lastName, syncToPhone)
+    console.log(`📇 [WA Contacto] Guardado "${firstName} ${lastName}" (+${cleanPhone}) [syncTeléfono=${syncToPhone}]`)
+    return true
+  } catch (err) {
+    console.warn("[WA Contacto] No se pudo guardar contacto:", err?.message || err)
+    return false
+  }
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -462,6 +520,36 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
           mensaje: `Pidió ${fecha_destino} ${hora_destino} (${resReag.motivo})`,
           url: "/dashboard/agenda",
         })
+      }
+    } else if (acc.tipo === "CALIFICAR_LEAD" && acc.payload) {
+      const conv = syncData.conversaciones[convId]
+      const phoneLead = conv?.phone || (await resolverTelefonoReal(convId))
+      const leadNombre =
+        acc.payload.nombre && String(acc.payload.nombre).trim().length >= 2
+          ? String(acc.payload.nombre).trim()
+          : conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name)
+            ? conv.name
+            : ""
+      const temp = String(acc.payload.temperatura || "TIBIO").toUpperCase()
+      const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
+      if (leadNombre) {
+        await guardarContactoWhatsApp(phoneLead, leadNombre)
+      }
+      const saved = await guardarLeadCrmWhatsApp(supabase, {
+        teacherId: botConfig.teacherId,
+        phone: phoneLead,
+        waConvId: convId,
+        name: leadNombre || null,
+        temperature: temp,
+        profileType: acc.payload.perfil || null,
+        modalidad: acc.payload.modalidad || null,
+        summary: acc.payload.resumen || null,
+        waLabel: appliedLabel,
+      })
+      if (saved.ok) {
+        console.log(
+          `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead} (${saved.temperature}) · ${acc.payload.resumen || ""}`
+        )
       }
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
@@ -926,6 +1014,17 @@ const server = http.createServer(async (req, res) => {
         phoneInfo: connectedPhoneInfo,
         port: PORT,
         config: botConfig,
+      })
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/labels") {
+      if (connectionStatus !== "ready" || typeof waClient.getLabels !== "function") {
+        return sendJson(200, { ok: true, labels: [] })
+      }
+      const labels = await waClient.getLabels().catch(() => [])
+      return sendJson(200, {
+        ok: true,
+        labels: labels.map((l) => ({ id: l.id, name: l.name, hexColor: l.hexColor })),
       })
     }
 

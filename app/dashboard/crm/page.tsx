@@ -11,6 +11,19 @@ interface Lead {
   lead_source: string; lifetime_value: number; created_at: string; modalidad: string
 }
 
+interface WhatsAppCrmLead {
+  id: string
+  phone: string
+  name: string | null
+  temperature: "CALIENTE" | "TIBIO" | "FRIO"
+  profile_type: string | null
+  modalidad: string | null
+  summary: string | null
+  wa_label: string | null
+  status: "NEW" | "CONTACTED" | "CONVERTED" | "DISCARDED"
+  last_message_at: string
+}
+
 const COLUMNS = [
   { key: "PROSPECT", label: "Prospectos", color: "border-amber-400", bg: "bg-amber-50", icon: "🎯" },
   { key: "TRIAL", label: "Clase Prueba", color: "border-sky-400", bg: "bg-sky-50", icon: "🧪" },
@@ -22,6 +35,7 @@ const COLUMNS = [
 export default function CRMPage() {
   const { profile } = useAuth()
   const [leads, setLeads] = useState<Lead[]>([])
+  const [waLeads, setWaLeads] = useState<WhatsAppCrmLead[]>([])
   const [loading, setLoading] = useState(true)
   const [dragging, setDragging] = useState<string | null>(null)
   const [mobileTab, setMobileTab] = useState(COLUMNS[0].key)
@@ -31,11 +45,19 @@ export default function CRMPage() {
   }, [profile?.teacherProfileId])
 
   async function loadLeads(teacherId: string) {
-    const { data } = await supabase
-      .from("StudentProfile")
-      .select("id, status, lead_source, lifetime_value, created_at, modalidad, User ( name, email, phone )")
-      .eq("teacher_id", teacherId)
-      .order("created_at", { ascending: false })
+    const [{ data }, waRes] = await Promise.all([
+      supabase
+        .from("StudentProfile")
+        .select("id, status, lead_source, lifetime_value, created_at, modalidad, User ( name, email, phone )")
+        .eq("teacher_id", teacherId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("WhatsAppLead")
+        .select("id, phone, name, temperature, profile_type, modalidad, summary, wa_label, status, last_message_at")
+        .eq("teacher_id", teacherId)
+        .in("status", ["NEW", "CONTACTED"])
+        .order("last_message_at", { ascending: false }),
+    ])
 
     if (data) {
       setLeads(data.map((s: any) => ({
@@ -45,7 +67,23 @@ export default function CRMPage() {
         created_at: s.created_at, modalidad: s.modalidad ?? "online",
       })))
     }
+    if (!waRes.error && waRes.data) {
+      const tempOrder: Record<string, number> = { CALIENTE: 0, TIBIO: 1, FRIO: 2 }
+      const sorted = [...(waRes.data as WhatsAppCrmLead[])].sort(
+        (a, b) => (tempOrder[a.temperature] ?? 9) - (tempOrder[b.temperature] ?? 9)
+      )
+      setWaLeads(sorted)
+    }
     setLoading(false)
+  }
+
+  async function updateWaLeadStatus(id: string, nextStatus: "CONTACTED" | "CONVERTED" | "DISCARDED") {
+    if (nextStatus === "DISCARDED" || nextStatus === "CONVERTED") {
+      setWaLeads(prev => prev.filter(l => l.id !== id))
+    } else {
+      setWaLeads(prev => prev.map(l => l.id === id ? { ...l, status: nextStatus } : l))
+    }
+    await supabase.from("WhatsAppLead").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", id)
   }
 
   async function moveCard(leadId: string, newStatus: string) {
@@ -89,6 +127,121 @@ export default function CRMPage() {
           +
         </Link>
       </div>
+
+      {/* Leads Calificados Automáticamente desde WhatsApp Business */}
+      {waLeads.length > 0 && (
+        <div className="bg-white rounded-3xl border border-emerald-200/80 p-5 md:p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  💬 WhatsApp IA
+                </span>
+                <h2 className="text-lg font-black text-neutral-900">
+                  Potenciales Clientes por Contactar ({waLeads.length})
+                </h2>
+              </div>
+              <p className="text-xs text-neutral-500 font-medium mt-0.5">
+                Calificados automáticamente por tu agente de WhatsApp Business según interés real (ordenados por temperatura).
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {waLeads.map((wl) => {
+              const tempBadge =
+                wl.temperature === "CALIENTE"
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : wl.temperature === "TIBIO"
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : "bg-sky-50 text-sky-700 border-sky-200"
+              const tempLabel =
+                wl.temperature === "CALIENTE"
+                  ? "🔥 Caliente"
+                  : wl.temperature === "TIBIO"
+                    ? "🟡 Tibio"
+                    : "❄️ Frío"
+              return (
+                <div
+                  key={wl.id}
+                  className="p-4 rounded-2xl border border-neutral-200/80 bg-neutral-50/50 flex flex-col justify-between gap-3 hover:border-emerald-300 transition-colors"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-black text-sm text-neutral-900 truncate">
+                          {wl.name || `+${wl.phone}`}
+                        </p>
+                        <p className="text-[11px] font-mono text-neutral-500">+{wl.phone}</p>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border shrink-0 ${tempBadge}`}>
+                        {tempLabel}
+                      </span>
+                    </div>
+
+                    {wl.summary && (
+                      <p className="text-xs text-neutral-700 font-medium leading-relaxed">
+                        {wl.summary}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                      {wl.profile_type && (
+                        <span className="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200">
+                          {wl.profile_type === "APODERADO" ? "👨‍👩‍👧 Apoderado" : "🥁 Adulto"}
+                        </span>
+                      )}
+                      {wl.modalidad && (
+                        <span className="px-2 py-0.5 rounded-lg bg-neutral-100 text-neutral-700">
+                          {wl.modalidad === "online" ? "💻 Online" : "🏠 Presencial"}
+                        </span>
+                      )}
+                      {wl.wa_label && (
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          🏷️ {wl.wa_label}
+                        </span>
+                      )}
+                      {wl.status === "CONTACTED" && (
+                        <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700">
+                          ✓ Contactado
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-neutral-200/70">
+                    <a
+                      href={`https://wa.me/${wl.phone}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black text-center transition-colors"
+                    >
+                      💬 WhatsApp
+                    </a>
+                    {wl.status !== "CONTACTED" && (
+                      <button
+                        type="button"
+                        onClick={() => updateWaLeadStatus(wl.id, "CONTACTED")}
+                        className="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold"
+                      >
+                        Contactado
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => updateWaLeadStatus(wl.id, "DISCARDED")}
+                      className="px-2.5 py-1.5 rounded-xl bg-neutral-100 hover:bg-red-50 hover:text-red-600 text-neutral-500 text-[11px] font-bold"
+                      title="Descartar del CRM"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Funnel summary - Hidden on Mobile */}
       <div className="hidden md:flex gap-2 overflow-x-auto pb-2 scrollbar-hide">

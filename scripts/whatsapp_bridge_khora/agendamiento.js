@@ -545,3 +545,46 @@ export async function reagendarClaseAlumno(
     return { ok: false, motivo: err?.message || "Error inesperado reagendando clase." }
   }
 }
+
+export async function guardarLeadCrmWhatsApp(
+  supabase,
+  { teacherId, phone, waConvId, name, temperature, profileType, modalidad, summary, waLabel }
+) {
+  if (!supabase || !teacherId || !phone) return { ok: false, reason: "missing_params" }
+  const cleanPhone = normalizarTelefono(phone)
+  if (cleanPhone.length < 8) return { ok: false, reason: "invalid_phone" }
+
+  const validTemp = ["CALIENTE", "TIBIO", "FRIO"].includes(String(temperature || "").toUpperCase())
+    ? String(temperature).toUpperCase()
+    : "TIBIO"
+
+  try {
+    const nowIso = new Date().toISOString()
+    const payload = {
+      teacher_id: teacherId,
+      phone: cleanPhone,
+      wa_conv_id: waConvId || null,
+      temperature: validTemp,
+      last_message_at: nowIso,
+      updated_at: nowIso,
+    }
+    if (name && String(name).trim().length >= 2) payload.name = String(name).trim()
+    if (profileType) payload.profile_type = String(profileType).trim().toUpperCase()
+    if (modalidad) payload.modalidad = String(modalidad).trim().toLowerCase()
+    if (summary) payload.summary = String(summary).trim().slice(0, 280)
+    if (waLabel) payload.wa_label = String(waLabel).trim()
+
+    const { error } = await supabase
+      .from("WhatsAppLead")
+      .upsert(payload, { onConflict: "teacher_id,phone" })
+
+    if (error) {
+      console.warn("[CRM Lead] Error guardando WhatsAppLead:", error.message)
+      return { ok: false, error: error.message }
+    }
+    return { ok: true, phone: cleanPhone, temperature: validTemp }
+  } catch (err) {
+    console.warn("[CRM Lead] Excepción:", err?.message || err)
+    return { ok: false, error: err?.message }
+  }
+}
