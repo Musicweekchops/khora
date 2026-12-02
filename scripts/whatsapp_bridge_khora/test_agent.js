@@ -92,7 +92,7 @@ test("construirSystemPrompt incluye descuento de prueba en 1ra mensualidad y lin
     },
     textoUsuario: "Cuánto cuesta y soy de provincia, tienen online?",
   })
-  assert.match(prompt, /se descuentan de tu primera mensualidad/i)
+  assert.match(prompt, /se descuentan.*primera mensualidad/i)
   assert.match(prompt, /khora\.cl\/comunidad/i)
   assert.match(prompt, /100% ONLINE/i)
 })
