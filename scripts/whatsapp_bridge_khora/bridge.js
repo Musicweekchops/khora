@@ -934,7 +934,16 @@ const server = http.createServer(async (req, res) => {
   }
 })
 
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
+  let alumnosVisibles = 0
+  if (supabase && botConfig.teacherId) {
+    const { count } = await supabase
+      .from("StudentProfile")
+      .select("id", { count: "exact", head: true })
+      .eq("teacher_id", botConfig.teacherId)
+      .eq("status", "ACTIVE")
+    alumnosVisibles = count || 0
+  }
   console.log("======================================================")
   console.log("🥁  KHORA WHATSAPP COPILOT BRIDGE (CHROME LOCAL)")
   console.log("======================================================")
@@ -942,6 +951,7 @@ server.listen(PORT, () => {
   console.log(`📍 Estado estudio: ${botConfig.enElEstudio ? "EN EL ESTUDIO" : "FUERA DEL ESTUDIO"}`)
   console.log("📚 Conocimiento por áreas listo en: conocimiento.js")
   console.log(`🧠 Gemini IA: ${GEMINI_API_KEY ? "Configurado ✅" : "Falta GEMINI_API_KEY ❌"}`)
+  console.log(`🗄️  Khora BD: ${alumnosVisibles > 0 ? `${alumnosVisibles} alumnos activos reconocidos ✅` : "⚠️ 0 alumnos visibles (revisar SUPABASE_SERVICE_ROLE_KEY)"}`)
   console.log(`🌐 Servidor local activo en: http://localhost:${PORT}`)
   console.log("======================================================\n")
 })
