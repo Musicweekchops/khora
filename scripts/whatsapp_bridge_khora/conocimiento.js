@@ -59,7 +59,7 @@ const REAGENDAMIENTO_ALUMNO_REGEX =
 // Detector estricto de temas sensibles, duelos, salud grave o crisis personales:
 // Ante cualquiera de estos temas, el bot JAMÁS responde y silencia el chat 24h para atención 100% humana.
 const TEMA_SENSIBLE_REGEX =
-  /\b(falleci[oó]|fallecimiento|muri[oó]|murio|muerte|funeral|velorio|entierro|duelo|luto|cancer|c[aá]ncer|hospital|hospitalizad|clinica|cl[ií]nica|urgencia\s+m[eé]dica|accidente|choque|operaci[oó]n|cirug[ií]a|infarto|depresi[oó]n|ansiedad\s+fuerte|divorcio|separando|problema\s+familiar|situaci[oó]n\s+dif[ií]cil|momento\s+dif[ií]cil|estoy\s+mal|pasando\s+mal|despidieron|me\s+echaron|qued[eé]\s+sin\s+pega|mi\s+(papa|pap[aá]|mama|mam[aá]|viejo|vieja|abuelo|abuela|hermano|hermana|hijo|hija|esposa|esposo|pareja).{0,25}(mur|fallec|enferm|hospital|mal|internad))\b/i
+  /\b(fallec\w*|muri[oó]|murio|muerte|funeral|velorio|entierro|duelo|luto|cancer|hospital\w*|clinica|urgencia\s+medica|accidente|choque|operacion|cirugia|infarto|depresion|ansiedad\s+fuerte|divorcio|separando|problema\s+familiar|situacion\s+dificil|momento\s+dificil|estoy\s+mal|pasando\s+mal|despidieron|me\s+echaron|quede\s+sin\s+pega|mi\s+(papa|mama|viejo|vieja|abuelo|abuela|hermano|hermana|hijo|hija|esposa|esposo|pareja).{0,25}(mur|fallec|enferm|hospital|mal|internad))\b/i
 
 export function esSaludoPuro(texto = "") {
   const limpio = String(texto || "").trim()
