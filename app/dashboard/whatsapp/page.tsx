@@ -272,82 +272,126 @@ export default function WhatsAppCopilotPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {config && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  patchConfig(
-                    { enElEstudio: !config.enElEstudio },
-                    !config.enElEstudio
-                      ? "📍 Marcado: Ya estás en el estudio"
-                      : "🚗 Marcado: Fuera del estudio (responderá 'Voy en camino!' si avisan que llegaron)"
-                  )
-                }
-                disabled={savingConfig}
-                className={`px-4 py-2.5 rounded-2xl text-xs font-black border transition-all flex items-center gap-2 ${
-                  config.enElEstudio
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100"
-                    : "bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100"
-                }`}
-                title="Avisa al agente si ya estás en el estudio para gestionar mensajes de 'Llegué'"
-              >
-                <span>{config.enElEstudio ? "📍 Estoy en el estudio" : "🚗 Fuera del estudio"}</span>
-              </button>
+        <div className="flex flex-col items-start lg:items-end gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {config && (
+              <>
+                {/* Selector inequívoco de 2 estados: Fuera vs En el estudio */}
+                <div
+                  className="inline-flex items-center p-1 rounded-2xl bg-neutral-100 border border-neutral-200/80"
+                  role="group"
+                  aria-label="Ubicación actual en el estudio"
+                >
+                  <button
+                    type="button"
+                    disabled={savingConfig}
+                    onClick={() =>
+                      config.enElEstudio &&
+                      patchConfig(
+                        { enElEstudio: false },
+                        "🚗 Marcado: Fuera del estudio (responderá 'Voy en camino!')"
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      !config.enElEstudio
+                        ? "bg-amber-500 text-white shadow-sm"
+                        : "text-neutral-500 hover:text-neutral-800"
+                    }`}
+                  >
+                    <span>🚗 Fuera</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingConfig}
+                    onClick={() =>
+                      !config.enElEstudio &&
+                      patchConfig(
+                        { enElEstudio: true },
+                        "📍 Marcado: Ya estás en el estudio"
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      config.enElEstudio
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-neutral-500 hover:text-neutral-800"
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        config.enElEstudio ? "bg-emerald-200 animate-pulse" : "bg-neutral-300"
+                      }`}
+                    />
+                    <span>📍 En el estudio</span>
+                  </button>
+                </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  patchConfig(
-                    { modo: config.modo === "whitelist" ? "todos" : "whitelist" },
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchConfig(
+                      { modo: config.modo === "whitelist" ? "todos" : "whitelist" },
+                      config.modo === "whitelist"
+                        ? "Modo cambiado a TODOS los chats"
+                        : "Modo cambiado a LISTA BLANCA (solo pruebas)"
+                    )
+                  }
+                  disabled={savingConfig}
+                  className={`px-4 py-2.5 rounded-2xl text-xs font-black border transition-all flex items-center gap-2 ${
                     config.modo === "whitelist"
-                      ? "Modo cambiado a TODOS los chats"
-                      : "Modo cambiado a LISTA BLANCA (solo pruebas)"
-                  )
-                }
-                disabled={savingConfig}
-                className={`px-4 py-2.5 rounded-2xl text-xs font-black border transition-all flex items-center gap-2 ${
-                  config.modo === "whitelist"
-                    ? "bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100"
-                    : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>{config.modo === "whitelist" ? "Modo: Lista Blanca" : "Modo: Todos los Chats"}</span>
-              </button>
+                      ? "bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100"
+                      : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{config.modo === "whitelist" ? "Modo: Lista Blanca" : "Modo: Todos los Chats"}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  patchConfig(
-                    { enabled: !config.enabled },
-                    !config.enabled
-                      ? "Auto-respuesta ENCENDIDA"
-                      : "Kill Switch activado: auto-respuesta APAGADA"
-                  )
-                }
-                disabled={savingConfig}
-                className={`px-5 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 shadow-sm ${
-                  config.enabled
-                    ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                    : "bg-red-600 hover:bg-red-700 text-white"
-                }`}
-              >
-                <Power className="w-4 h-4" />
-                <span>{config.enabled ? "Auto-respuesta: ON" : "Kill Switch: OFF"}</span>
-              </button>
-            </>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchConfig(
+                      { enabled: !config.enabled },
+                      !config.enabled
+                        ? "Auto-respuesta ENCENDIDA"
+                        : "Kill Switch activado: auto-respuesta APAGADA"
+                    )
+                  }
+                  disabled={savingConfig}
+                  className={`px-5 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 shadow-sm ${
+                    config.enabled
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      : "bg-red-600 hover:bg-red-700 text-white"
+                  }`}
+                >
+                  <Power className="w-4 h-4" />
+                  <span>{config.enabled ? "Auto-respuesta: ON" : "Kill Switch: OFF"}</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={fetchBridgeState}
+              className="p-2.5 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-600"
+              title="Refrescar estado"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+
+          {config && (
+            <p className="text-[11px] font-semibold text-neutral-500">
+              {config.enElEstudio ? (
+                <>
+                  Estado actual: <strong className="text-emerald-700">En el estudio</strong> · Si un alumno escribe &ldquo;Llegué&rdquo;: Push (o &ldquo;Estoy en una clase, voy altiro!&rdquo; si estás en clase).
+                </>
+              ) : (
+                <>
+                  Estado actual: <strong className="text-amber-700">Fuera del estudio</strong> · Si un alumno escribe &ldquo;Llegué&rdquo;: Push + responde &ldquo;Voy en camino!&rdquo;.
+                </>
+              )}
+            </p>
           )}
-
-          <button
-            type="button"
-            onClick={fetchBridgeState}
-            className="p-2.5 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-600"
-            title="Refrescar estado"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
