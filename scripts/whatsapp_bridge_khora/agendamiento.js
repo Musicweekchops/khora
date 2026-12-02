@@ -1,8 +1,85 @@
 // Conexión con Supabase Khora: consulta de alumnos por teléfono, disponibilidad real de agenda y limpieza/extracción de etiquetas
 
+import fs from "fs"
+import path from "path"
+import { fileURLToPath } from "url"
 import { createClient } from "@supabase/supabase-js"
 
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const STUDENTS_CACHE_PATH = path.join(__dirname, "students_cache.json")
 const DIAS_ES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
+
+let studentsCache = []
+let studentsCacheLoadedAt = 0
+
+// Cargar respaldo en disco al iniciar (protege contra micro-cortes de red)
+try {
+  if (fs.existsSync(STUDENTS_CACHE_PATH)) {
+    const parsed = JSON.parse(fs.readFileSync(STUDENTS_CACHE_PATH, "utf-8"))
+    if (Array.isArray(parsed?.students)) {
+      studentsCache = parsed.students
+      studentsCacheLoadedAt = parsed.updatedAt || 0
+    }
+  }
+} catch {
+  // Ignorar si no existe o está vacío
+}
+
+export async function refrescarCacheAlumnos(supabase, teacherId) {
+  if (!supabase || !teacherId) return { total: studentsCache.length, active: 0, returning: 0 }
+  try {
+    const { data: students, error } = await supabase
+      .from("StudentProfile")
+      .select(
+        "id, status, modalidad, monthly_fee, mp_subscription_status, billing_contact_phone, emergency_phone, User ( name, email, phone )"
+      )
+      .eq("teacher_id", teacherId)
+
+    if (error || !students) {
+      console.warn("[Cache Alumnos] No se pudo refrescar desde Supabase, usando caché previo:", error?.message)
+      return resumenCacheAlumnos()
+    }
+
+    studentsCache = students.map((s) => {
+      const u = Array.isArray(s.User) ? s.User[0] : s.User
+      return {
+        id: s.id,
+        status: s.status || "PROSPECT",
+        modalidad: s.modalidad || "presencial",
+        monthly_fee: Number(s.monthly_fee || 90000),
+        mp_subscription_status: s.mp_subscription_status || null,
+        name: u?.name || "Alumno",
+        email: u?.email || "",
+        phones: [u?.phone, s.billing_contact_phone, s.emergency_phone]
+          .map((p) => normalizarTelefono(p))
+          .filter((p) => p.length >= 8),
+      }
+    })
+    studentsCacheLoadedAt = Date.now()
+
+    try {
+      fs.writeFileSync(
+        STUDENTS_CACHE_PATH,
+        JSON.stringify({ updatedAt: studentsCacheLoadedAt, students: studentsCache }, null, 2),
+        "utf-8"
+      )
+    } catch {
+      // No bloquear si falla escritura en disco
+    }
+
+    return resumenCacheAlumnos()
+  } catch (err) {
+    console.warn("[Cache Alumnos] Error inesperado:", err?.message || err)
+    return resumenCacheAlumnos()
+  }
+}
+
+export function resumenCacheAlumnos() {
+  const active = studentsCache.filter((s) => s.status === "ACTIVE" || s.status === "TRIAL").length
+  const returning = studentsCache.filter((s) => s.status === "PAUSED" || s.status === "INACTIVE").length
+  return { total: studentsCache.length, active, returning }
+}
 
 export function crearClienteSupabase(url, key) {
   if (!url || !key) return null
@@ -52,34 +129,47 @@ export function telefonosCoinciden(a = "", b = "") {
   return tailA.length === 8 && tailA === tailB
 }
 
-export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw) {
-  if (!supabase || !teacherId || !phoneRaw) return null
+export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { incluirDetallesVivos = true } = {}) {
+  if (!phoneRaw) return null
   const digits = normalizarTelefono(phoneRaw)
   if (digits.length < 8) return null
   const tail = digits.slice(-8)
 
   try {
-    const { data: students } = await supabase
-      .from("StudentProfile")
-      .select(
-        "id, status, modalidad, monthly_fee, mp_subscription_status, billing_contact_phone, emergency_phone, User ( name, email, phone )"
-      )
-      .eq("teacher_id", teacherId)
+    // Si el caché está vacío o tiene más de 5 minutos, refrescarlo una vez
+    if (supabase && teacherId && (studentsCache.length === 0 || Date.now() - studentsCacheLoadedAt > 5 * 60_000)) {
+      await refrescarCacheAlumnos(supabase, teacherId)
+    }
 
-    if (!students || students.length === 0) return null
+    // Priorizar match ACTIVE/TRIAL > PAUSED/INACTIVE > PROSPECT si hubiera duplicados
+    const matches = studentsCache.filter((s) => s.phones.some((p) => telefonosCoinciden(p, tail)))
+    if (matches.length === 0) return null
 
-    const match = students.find((s) => {
-      const u = Array.isArray(s.User) ? s.User[0] : s.User
-      return (
-        telefonosCoinciden(u?.phone, tail) ||
-        telefonosCoinciden(s.billing_contact_phone, tail) ||
-        telefonosCoinciden(s.emergency_phone, tail)
-      )
-    })
+    const priority = { ACTIVE: 0, TRIAL: 1, PAUSED: 2, INACTIVE: 3, PROSPECT: 4 }
+    matches.sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9))
+    const match = matches[0]
 
-    if (!match) return null
+    const isActiveStudent = match.status === "ACTIVE" || match.status === "TRIAL"
+    const isReturningStudent = match.status === "PAUSED" || match.status === "INACTIVE"
 
-    const u = Array.isArray(match.User) ? match.User[0] : match.User
+    if (!incluirDetallesVivos || !supabase || !isActiveStudent) {
+      return {
+        id: match.id,
+        name: match.name,
+        email: match.email,
+        status: match.status,
+        isActiveStudent,
+        isReturningStudent,
+        modalidad: match.modalidad,
+        monthly_fee: match.monthly_fee,
+        mp_subscription_status: match.mp_subscription_status,
+        proximasClasesTexto: "ninguna agendada",
+        tareasPendientesTexto: "ninguna tarea pendiente",
+        estadoPagoMes: "—",
+        recuperacionesPendientes: 0,
+      }
+    }
+
     const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
     const currentMonthKey = todayStr.slice(0, 7)
 
@@ -135,13 +225,14 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw) {
 
     return {
       id: match.id,
-      name: u?.name || "Alumno",
-      email: u?.email || "",
-      status: match.status || "ACTIVE",
-      isActiveStudent: match.status === "ACTIVE" || match.status === "TRIAL",
-      modalidad: match.modalidad || "presencial",
-      monthly_fee: Number(match.monthly_fee || 90000),
-      mp_subscription_status: match.mp_subscription_status || null,
+      name: match.name,
+      email: match.email,
+      status: match.status,
+      isActiveStudent,
+      isReturningStudent,
+      modalidad: match.modalidad,
+      monthly_fee: match.monthly_fee,
+      mp_subscription_status: match.mp_subscription_status,
       proximasClasesTexto,
       tareasPendientesTexto,
       estadoPagoMes,

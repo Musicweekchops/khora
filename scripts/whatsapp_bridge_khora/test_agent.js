@@ -125,3 +125,26 @@ test("esTemaSensibleOPersonal detecta duelos, salud y crisis personales para gua
   assert.equal(esTemaSensibleOPersonal("estoy pasando por un momento difícil familiar"), true)
   assert.equal(esTemaSensibleOPersonal("Hola quiero información sobre las clases de batería"), false)
 })
+
+test("construirSystemPrompt activa Modo EX-ALUMNO con saludo 'Tanto tiempo' para PAUSED/INACTIVE", () => {
+  const prompt = construirSystemPrompt({
+    config: {
+      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      mpSubscriptionLink: "https://mpago.la/test",
+      reglasPersonalizadas: [],
+      correcciones: [],
+    },
+    textoUsuario: "Hola profe!",
+    contextoAlumno: {
+      id: "std-2",
+      name: "Diego Perez",
+      status: "PAUSED",
+      isActiveStudent: false,
+      isReturningStudent: true,
+      modalidad: "presencial",
+    },
+  })
+  assert.match(prompt, /MODO ACTIVO: EX-ALUMNO/i)
+  assert.match(prompt, /Tanto tiempo/i)
+  assert.match(prompt, /PROHIBIDO.*clase de prueba/i)
+})

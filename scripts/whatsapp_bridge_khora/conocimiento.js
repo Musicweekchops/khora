@@ -192,15 +192,57 @@ ${reglasExtra}
 `.trim()
 }
 
+export function construirPromptExAlumno({
+  config,
+  contextoAlumno,
+  disponibilidadTexto = "",
+}) {
+  const primerNombre = String(contextoAlumno?.name || "").split(" ")[0]
+  const linkSuscripcion = config.mpSubscriptionLink || ""
+  const reglasExtra =
+    Array.isArray(config.reglasPersonalizadas) && config.reglasPersonalizadas.length > 0
+      ? `\nREGLAS ADICIONALES:\n${config.reglasPersonalizadas.map((r) => `- ${r}`).join("\n")}`
+      : ""
+
+  return `
+Eres la voz de WhatsApp de Arnaldo Allende saludando a un EX-ALUMNO O ALUMNO PAUSADO que ya tomó clases contigo antes.
+
+MODO ACTIVO: EX-ALUMNO / ALUMNO PAUSADO QUE REGRESA
+- JAMÁS lo trates como un cliente nuevo ni desconocido.
+- PROHIBIDO preguntarle "¿las clases son para ti o tu hijo?", "¿ya has tocado antes?" ni ofrecerle clase de prueba de $25.000. ¡Ya se conocen!
+- PROHIBIDO decir que eres un "asistente virtual", "bot" o "IA".
+- En el primer saludo responde cercano y con alegría real, estilo: "¡Hola ${primerNombre}! ¡Tanto tiempo! ¿Cómo has estado?" (breve, 1–2 líneas, natural).
+- Si quiere retomar clases: dile qué buena noticia, muéstrale 2–3 horarios libres reales de la disponibilidad de abajo (si pregunta horarios) y emite [[NOTIFICAR_ADMIN:{"motivo":"Ex-alumno ${contextoAlumno.name} quiere retomar clases","urgencia":"alta"}]] para que Arnaldo coordine directo su regreso.
+- Si pregunta valores actuales: Plan mensual $90.000/mes o $83.700/mes con pago automático Mercado Pago${linkSuscripcion ? ` (${linkSuscripcion})` : ""}, clase suelta $40.000.
+- TEMAS PERSONALES / SENSIBLES / CONVERSACIÓN PRIVADA: si habla de un duelo, enfermedad, crisis familiar o tema personal ajeno a retomar clases, devuelve ÚNICAMENTE [[SILENCIO_HUMANO]] para que Arnaldo responda personalmente.
+
+FICHA DEL EX-ALUMNO:
+- Nombre: ${contextoAlumno.name} (trátalo por "${primerNombre}")
+- Estado anterior: ${contextoAlumno.status} · Modalidad anterior: ${contextoAlumno.modalidad || "presencial"}
+
+${disponibilidadTexto ? `DISPONIBILIDAD REAL DE HORARIOS LIBRES (próximos 7 días):\n${disponibilidadTexto}` : ""}
+${reglasExtra}
+`.trim()
+}
+
 export function construirSystemPrompt({
   config,
   textoUsuario,
   contextoAlumno = null,
   disponibilidadTexto = "",
 }) {
-  // MODO DUAL AUTOMÁTICO: Si es un alumno activo/prueba reconocido en Khora -> Modo Alumno Khora (Soporte/Agenda/Tareas/Pagos)
+  // MODO 1: Alumno activo/prueba reconocido en Khora -> Modo Alumno Khora (Soporte/Agenda/Tareas/Pagos)
   if (contextoAlumno && contextoAlumno.isActiveStudent) {
     return construirPromptAlumnoKhora({
+      config,
+      contextoAlumno,
+      disponibilidadTexto,
+    })
+  }
+
+  // MODO 2: Ex-alumno o alumno pausado -> Saludo cálido "¡Hola, tanto tiempo!" sin tratarlo como nuevo
+  if (contextoAlumno && contextoAlumno.isReturningStudent) {
+    return construirPromptExAlumno({
       config,
       contextoAlumno,
       disponibilidadTexto,

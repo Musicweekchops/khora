@@ -20,6 +20,7 @@ import {
   extraerEtiquetasAccion,
   limpiarEtiquetas,
   normalizarTelefono,
+  refrescarCacheAlumnos,
   telefonosCoinciden,
 } from "./agendamiento.js"
 import { enviarAlertaAdminPush } from "./notificaciones_push.js"
@@ -268,6 +269,8 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     console.log(
       `🎓 [Modo ALUMNO KHORA] ${contextoAlumno.name} (${contextoAlumno.status}) · Pago: ${contextoAlumno.estadoPagoMes}`
     )
+  } else if (contextoAlumno?.isReturningStudent) {
+    console.log(`👋 [Modo EX-ALUMNO] ${contextoAlumno.name} (${contextoAlumno.status}) — saludo cálido "tanto tiempo"`)
   } else {
     console.log(`🎯 [Modo PROSPECTO] ${conv?.name || phone} (+${phone})`)
   }
@@ -772,10 +775,12 @@ waClient.on("message_create", async (msg) => {
       return
     }
 
-    // 4.5. Filtro estricto para ALUMNOS ACTIVOS de Khora:
+    // 4.5. Filtro estricto para ALUMNOS ACTIVOS de Khora (instantáneo desde caché local):
     // Si es alumno activo y NO escribió nada relacionado con reagendar/mover/cancelar/recuperar clase,
     // el bot NO responde y espera a que Arnaldo le hable personalmente.
-    const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone)
+    const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
+      incluirDetallesVivos: false,
+    })
     if (alumnoCheck?.isActiveStudent && !esConsultaReagendamientoAlumno(bodyText)) {
       console.log(
         `🤫 [Alumno Khora] ${alumnoCheck.name} escribió un mensaje que no es de reagendamiento -> esperando a que Arnaldo responda.`
@@ -935,15 +940,14 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(PORT, async () => {
-  let alumnosVisibles = 0
-  if (supabase && botConfig.teacherId) {
-    const { count } = await supabase
-      .from("StudentProfile")
-      .select("id", { count: "exact", head: true })
-      .eq("teacher_id", botConfig.teacherId)
-      .eq("status", "ACTIVE")
-    alumnosVisibles = count || 0
-  }
+  const resumen = await refrescarCacheAlumnos(supabase, botConfig.teacherId)
+  // Refresco automático cada 5 minutos del caché local de alumnos/ex-alumnos
+  setInterval(() => {
+    refrescarCacheAlumnos(supabase, botConfig.teacherId).then((r) => {
+      console.log(`🔄 [Cache Khora] Actualizado: ${r.active} activos · ${r.returning} pausados/ex-alumnos`)
+    })
+  }, 5 * 60_000)
+
   console.log("======================================================")
   console.log("🥁  KHORA WHATSAPP COPILOT BRIDGE (CHROME LOCAL)")
   console.log("======================================================")
@@ -951,7 +955,13 @@ server.listen(PORT, async () => {
   console.log(`📍 Estado estudio: ${botConfig.enElEstudio ? "EN EL ESTUDIO" : "FUERA DEL ESTUDIO"}`)
   console.log("📚 Conocimiento por áreas listo en: conocimiento.js")
   console.log(`🧠 Gemini IA: ${GEMINI_API_KEY ? "Configurado ✅" : "Falta GEMINI_API_KEY ❌"}`)
-  console.log(`🗄️  Khora BD: ${alumnosVisibles > 0 ? `${alumnosVisibles} alumnos activos reconocidos ✅` : "⚠️ 0 alumnos visibles (revisar SUPABASE_SERVICE_ROLE_KEY)"}`)
+  console.log(
+    `🗄️  Khora BD (caché 5m): ${
+      resumen.total > 0
+        ? `${resumen.active} activos · ${resumen.returning} ex-alumnos/pausados reconocidos ✅`
+        : "⚠️ 0 alumnos visibles (revisar SUPABASE_SERVICE_ROLE_KEY)"
+    }`
+  )
   console.log(`🌐 Servidor local activo en: http://localhost:${PORT}`)
   console.log("======================================================\n")
 })
