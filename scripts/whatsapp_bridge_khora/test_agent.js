@@ -81,18 +81,30 @@ test("esMensajeDeLlegada detecta avisos de llegada y no consultas largas", () =>
   assert.equal(esMensajeDeLlegada("Hola, cuánto cuestan las clases?"), false)
 })
 
-test("construirSystemPrompt incluye descuento de prueba en 1ra mensualidad y link comunidad", () => {
+test("construirSystemPrompt activa Modo ALUMNO KHORA con tareas, agenda y cero ventas para alumnos activos", () => {
   const prompt = construirSystemPrompt({
     config: {
       trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
       mpSubscriptionLink: "https://mpago.la/test",
-      communityUrl: "https://khora.cl/comunidad",
       reglasPersonalizadas: [],
       correcciones: [],
     },
-    textoUsuario: "Cuánto cuesta y soy de provincia, tienen online?",
+    textoUsuario: "Profe qué tarea tenía para esta semana?",
+    contextoAlumno: {
+      id: "std-1",
+      name: "Cesar Sarria",
+      status: "ACTIVE",
+      isActiveStudent: true,
+      modalidad: "presencial",
+      proximasClasesTexto: "2026-12-03 19:00 (presencial)",
+      tareasPendientesTexto: "Groove de funk 90 bpm | Paradiddle en hi-hat",
+      estadoPagoMes: "Al día este mes",
+      recuperacionesPendientes: 1,
+      mp_subscription_status: "authorized",
+    },
   })
-  assert.match(prompt, /se descuentan.*primera mensualidad/i)
-  assert.match(prompt, /khora\.cl\/comunidad/i)
-  assert.match(prompt, /100% ONLINE/i)
+  assert.match(prompt, /MODO ACTIVO: ALUMNO KHORA/i)
+  assert.match(prompt, /Groove de funk 90 bpm/i)
+  assert.match(prompt, /Al día este mes/i)
+  assert.match(prompt, /PROHIBIDO hacer preguntas de prospección/i)
 })

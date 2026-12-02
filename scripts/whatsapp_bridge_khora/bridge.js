@@ -238,6 +238,14 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     consultarDisponibilidadProxima(supabase, botConfig.teacherId, 7),
   ])
 
+  if (contextoAlumno?.isActiveStudent) {
+    console.log(
+      `🎓 [Modo ALUMNO KHORA] ${contextoAlumno.name} (${contextoAlumno.status}) · Pago: ${contextoAlumno.estadoPagoMes}`
+    )
+  } else {
+    console.log(`🎯 [Modo PROSPECTO] ${conv?.name || phone} (+${phone})`)
+  }
+
   const systemPrompt = construirSystemPrompt({
     config: botConfig,
     textoUsuario: ultimoTexto,

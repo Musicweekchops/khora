@@ -81,15 +81,36 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw) {
 
     const u = Array.isArray(match.User) ? match.User[0] : match.User
     const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
+    const currentMonthKey = todayStr.slice(0, 7)
 
-    const { data: upcoming } = await supabase
-      .from("Class")
-      .select("date, start_time, end_time, modalidad, status")
-      .eq("student_id", match.id)
-      .eq("status", "SCHEDULED")
-      .gte("date", todayStr)
-      .order("date", { ascending: true })
-      .limit(3)
+    const [{ data: upcoming }, { data: pendingTasks }, { data: monthPayments }, { data: pendingRecoveries }] =
+      await Promise.all([
+        supabase
+          .from("Class")
+          .select("date, start_time, end_time, modalidad, status")
+          .eq("student_id", match.id)
+          .eq("status", "SCHEDULED")
+          .gte("date", todayStr)
+          .order("date", { ascending: true })
+          .limit(3),
+        supabase
+          .from("Task")
+          .select("title, completed")
+          .eq("student_id", match.id)
+          .eq("completed", false)
+          .order("created_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("Payment")
+          .select("amount, date, billing_month, method")
+          .eq("student_id", match.id)
+          .or(`billing_month.eq.${currentMonthKey},date.gte.${currentMonthKey}-01`),
+        supabase
+          .from("Class")
+          .select("date, original_class_date")
+          .eq("student_id", match.id)
+          .eq("is_recovery_pending", true),
+      ])
 
     const proximasClasesTexto =
       upcoming && upcoming.length > 0
@@ -98,14 +119,33 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw) {
             .join(", ")
         : "ninguna agendada"
 
+    const tareasPendientesTexto =
+      pendingTasks && pendingTasks.length > 0
+        ? pendingTasks.map((t) => t.title).join(" | ")
+        : "ninguna tarea pendiente"
+
+    const pagoEsteMes = Boolean(monthPayments && monthPayments.length > 0)
+    const estadoPagoMes = pagoEsteMes
+      ? "Al día este mes"
+      : match.mp_subscription_status === "authorized"
+        ? "Con débito automático Mercado Pago activo (no necesita transferir)"
+        : "Pendiente este mes"
+
+    const recuperacionesPendientes = pendingRecoveries ? pendingRecoveries.length : 0
+
     return {
       id: match.id,
       name: u?.name || "Alumno",
       email: u?.email || "",
       status: match.status || "ACTIVE",
+      isActiveStudent: match.status === "ACTIVE" || match.status === "TRIAL",
       modalidad: match.modalidad || "presencial",
+      monthly_fee: Number(match.monthly_fee || 90000),
       mp_subscription_status: match.mp_subscription_status || null,
       proximasClasesTexto,
+      tareasPendientesTexto,
+      estadoPagoMes,
+      recuperacionesPendientes,
     }
   } catch (err) {
     console.warn("[Agenda] Error buscando alumno por teléfono:", err?.message || err)
