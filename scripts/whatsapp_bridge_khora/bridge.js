@@ -10,6 +10,7 @@ import {
   esConsultaReagendamientoAlumno,
   esMensajeDeLlegada,
   esSaludoPuro,
+  esTemaSensibleOPersonal,
 } from "./conocimiento.js"
 import {
   buscarAlumnoPorTelefono,
@@ -138,6 +139,26 @@ const mediaRecientePorChat = new Map() // convId -> { mimeType, base64, isAudio,
 const botSentIds = new Map() // msgId -> expiresAt
 const botPendingTexts = new Map() // convId -> Set<normalizedText>
 const lidToPhoneCache = new Map() // convId (@lid) -> real phone digits (e.g. 56956597872)
+const silencioTemporalPorChat = new Map() // convId -> { until: number, motivo: string }
+const ultimoMensajeHumanoPorChat = new Map() // convId -> timestamp ms
+
+function silenciarChatTemporalmente(convId, duracionMs, motivo) {
+  const until = Date.now() + duracionMs
+  const existente = silencioTemporalPorChat.get(convId)
+  if (!existente || until > existente.until) {
+    silencioTemporalPorChat.set(convId, { until, motivo })
+  }
+}
+
+function estaSilenciadoTemporalmente(convId) {
+  const entry = silencioTemporalPorChat.get(convId)
+  if (!entry) return null
+  if (Date.now() >= entry.until) {
+    silencioTemporalPorChat.delete(convId)
+    return null
+  }
+  return entry
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -358,7 +379,21 @@ function dividirEnBurbujas(textoLimpio) {
   return [partes[0], partes.slice(1).join("\n\n")]
 }
 
-async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = null) {
+async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = null, turnoIniciadoEn = 0) {
+  // 0. Si Gemini decidió silencio humano (tema sensible/personal), abortar sin enviar nada
+  if (/\[\[SILENCIO_HUMANO\]\]/i.test(String(textoCrudo || ""))) {
+    console.log(`🤫 [Silencio IA] Gemini detectó tema personal/sensible en ${convId} -> NO se envía nada (silenciado 24h).`)
+    silenciarChatTemporalmente(convId, 24 * 60 * 60_000, "tema_personal_ia")
+    return ""
+  }
+
+  // 0.5. Si Arnaldo intervino manualmente desde su teléfono mientras Gemini generaba, ABORTAR envío
+  const lastHuman = ultimoMensajeHumanoPorChat.get(convId) || 0
+  if (turnoIniciadoEn > 0 && lastHuman >= turnoIniciadoEn) {
+    console.log(`🛑 [Abortado] Arnaldo ya respondió manualmente en ${convId} mientras se redactaba -> respuesta IA descartada.`)
+    return ""
+  }
+
   // 1. Extraer y ejecutar acciones estructuradas
   const acciones = extraerEtiquetasAccion(textoCrudo)
   for (const acc of acciones) {
@@ -439,7 +474,15 @@ async function procesarTurnoChat(convId) {
   }
 
   respondiendoChats.add(convId)
+  const turnoIniciadoEn = Date.now()
   try {
+    // Verificar si el chat fue silenciado mientras esperaba el SmartGap
+    const silencio = estaSilenciadoTemporalmente(convId)
+    if (silencio) {
+      console.log(`🤫 [Silencio activo: ${silencio.motivo}] Abortando respuesta para ${convId}.`)
+      return
+    }
+
     // Marcar visto y mostrar "escribiendo..." mientras Gemini piensa (igual que PodFlow)
     try {
       const chat = await waClient.getChatById(convId)
@@ -458,7 +501,7 @@ async function procesarTurnoChat(convId) {
       ultimoTexto,
     })
 
-    await enviarRespuestaConSeguridad(convId, rawText, contextoAlumno)
+    await enviarRespuestaConSeguridad(convId, rawText, contextoAlumno, turnoIniciadoEn)
   } catch (err) {
     console.error(`[Bridge] Error respondiendo a ${convId}:`, err?.message || err)
   } finally {
@@ -600,8 +643,17 @@ waClient.on("message_create", async (msg) => {
       if (serializedId && botSentIds.has(serializedId)) return
       if (bodyText && botPendingTexts.get(convId)?.has(bodyText)) return
 
-      // Mensaje escrito por el humano desde el celular: guardar en historial para contexto, SIN pausar el bot
-      console.log(`👤 [Humano] Mensaje desde teléfono -> ${syncData.conversaciones[convId]?.name || convId}: "${(bodyText || `[${msg.type}]`).slice(0, 70)}"`)
+      // Mensaje escrito por el humano desde el celular:
+      // 1) Guardar en historial para contexto
+      // 2) Cancelar cualquier timer pendiente en ESTE chat y silenciar SOLO este chat por 2h (no afecta otros chats)
+      ultimoMensajeHumanoPorChat.set(convId, Date.now())
+      if (debounceTimers.has(convId)) {
+        clearTimeout(debounceTimers.get(convId))
+        debounceTimers.delete(convId)
+      }
+      chatsPendientesReintentar.delete(convId)
+      silenciarChatTemporalmente(convId, 2 * 60 * 60_000, "intervencion_humana_en_vivo")
+      console.log(`👤 [Humano] Mensaje desde teléfono -> ${syncData.conversaciones[convId]?.name || convId}: "${(bodyText || `[${msg.type}]`).slice(0, 70)}" (solo este chat silenciado 2h)`)
       registrarMensajeEnHistorial(convId, {
         fromMe: true,
         isBot: false,
@@ -640,6 +692,33 @@ waClient.on("message_create", async (msg) => {
 
     const labelContacto = senderName || `+${phone}`
     console.log(`📩 [Entrante] ${labelContacto} (+${phone}): "${(bodyText || `[${msg.type}]`).slice(0, 100)}"`)
+
+    // 3.1. BLINDAJE CRÍTICO: Temas sensibles / duelo / salud / crisis personal -> SILENCIO ABSOLUTO 24h + Push
+    if (esTemaSensibleOPersonal(bodyText)) {
+      if (debounceTimers.has(convId)) {
+        clearTimeout(debounceTimers.get(convId))
+        debounceTimers.delete(convId)
+      }
+      chatsPendientesReintentar.delete(convId)
+      silenciarChatTemporalmente(convId, 24 * 60 * 60_000, "tema_sensible_personal")
+      console.log(`❤️ [Tema Sensible] ${labelContacto} compartió algo personal/delicado -> Bot silenciado 24h en este chat.`)
+      await enviarAlertaAdminPush({
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_KEY,
+        teacherId: botConfig.teacherId,
+        titulo: `❤️ Mensaje personal delicado · ${labelContacto}`,
+        mensaje: `Bot silenciado 24h en este chat para que respondas tú personalmente.`,
+        url: "/dashboard/whatsapp",
+      })
+      return
+    }
+
+    // 3.2. Si el chat está silenciado temporalmente (por intervención humana en vivo 2h o tema sensible 24h)
+    const silencioActivo = estaSilenciadoTemporalmente(convId)
+    if (silencioActivo) {
+      console.log(`🤫 [Silencio temporal: ${silencioActivo.motivo}] Ignorando auto-respuesta para ${labelContacto}`)
+      return
+    }
 
     // 3.5. Detección inteligente de llegada ("Llegué", "Llegando", "Estoy afuera")
     if (!msg.hasMedia && esMensajeDeLlegada(bodyText)) {

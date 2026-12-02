@@ -56,6 +56,11 @@ const LLEGADA_REGEX =
 const REAGENDAMIENTO_ALUMNO_REGEX =
   /\b(reagendar|re-agendar|cambiar|mover|correr|postergar|posponer|cancelar|suspender|recuperar|no\s+puedo\s+ir|no\s+alcanzo|no\s+voy\s+a\s+poder|faltar|espacio|disponib|horario|horarios|proxima\s+clase|cuando\s+tengo\s+clase|que\s+hora\s+tengo|agendar)\b/i
 
+// Detector estricto de temas sensibles, duelos, salud grave o crisis personales:
+// Ante cualquiera de estos temas, el bot JAMÁS responde y silencia el chat 24h para atención 100% humana.
+const TEMA_SENSIBLE_REGEX =
+  /\b(falleci[oó]|fallecimiento|muri[oó]|murio|muerte|funeral|velorio|entierro|duelo|luto|cancer|c[aá]ncer|hospital|hospitalizad|clinica|cl[ií]nica|urgencia\s+m[eé]dica|accidente|choque|operaci[oó]n|cirug[ií]a|infarto|depresi[oó]n|ansiedad\s+fuerte|divorcio|separando|problema\s+familiar|situaci[oó]n\s+dif[ií]cil|momento\s+dif[ií]cil|estoy\s+mal|pasando\s+mal|despidieron|me\s+echaron|qued[eé]\s+sin\s+pega|mi\s+(papa|pap[aá]|mama|mam[aá]|viejo|vieja|abuelo|abuela|hermano|hermana|hijo|hija|esposa|esposo|pareja).{0,25}(mur|fallec|enferm|hospital|mal|internad))\b/i
+
 export function esSaludoPuro(texto = "") {
   const limpio = String(texto || "").trim()
   if (!limpio) return false
@@ -79,6 +84,15 @@ export function esConsultaReagendamientoAlumno(texto = "") {
     .replace(/[\u0300-\u036f]/g, "")
   if (!limpio) return false
   return REAGENDAMIENTO_ALUMNO_REGEX.test(limpio)
+}
+
+export function esTemaSensibleOPersonal(texto = "") {
+  const limpio = String(texto || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  if (!limpio) return false
+  return TEMA_SENSIBLE_REGEX.test(limpio)
 }
 
 export function detectarModulosRelevantes(texto = "", contextoAlumno = null) {
@@ -244,6 +258,7 @@ PROHIBICIONES ESTRICTAS (CRÍTICO):
 3. JAMÁS des correcciones técnicas de batería ni feedback musical de clases (eso solo lo hace Arnaldo en persona o en Khora).
 4. JAMÁS entregues datos personales del profesor que no estén autorizados (solo correo oficial arnaldoallendeb@gmail.com si lo piden).
 5. JAMÁS inventes disponibilidad de horarios sin basarte en la disponibilidad real entregada abajo.
+6. TEMAS PERSONALES, DUELO, SALUD O CONVERSACIÓN PRIVADA (CRÍTICO): Si el mensaje trata sobre un fallecimiento, enfermedad, problema familiar/personal, despedida ("gracias profe", "te llamo después") o cualquier asunto personal que NO sea consultar o agendar clases de batería, NO RESPONDAS NADA — devuelve ÚNICAMENTE la etiqueta exacta [[SILENCIO_HUMANO]] para que el sistema guarde silencio absoluto y Arnaldo responda personalmente.
 
 LINKS OFICIALES:
 - Link obligatorio para agendar y pagar clase de prueba ($25.000, descontable de la 1ra mensualidad): ${linkPrueba}

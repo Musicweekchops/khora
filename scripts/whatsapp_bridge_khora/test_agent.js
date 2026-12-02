@@ -6,6 +6,7 @@ import {
   esConsultaReagendamientoAlumno,
   esMensajeDeLlegada,
   esSaludoPuro,
+  esTemaSensibleOPersonal,
 } from "./conocimiento.js"
 import {
   calcularBloquesLibresDia,
@@ -116,4 +117,11 @@ test("esConsultaReagendamientoAlumno solo activa auto-respuesta en temas de agen
   assert.equal(esConsultaReagendamientoAlumno("Qué horarios disponibles tienes para recuperar?"), true)
   assert.equal(esConsultaReagendamientoAlumno("Buena Master! Mira este temazo en Spotify"), false)
   assert.equal(esConsultaReagendamientoAlumno("Profe una duda sobre la canción que vimos"), false)
+})
+
+test("esTemaSensibleOPersonal detecta duelos, salud y crisis personales para guardar silencio absoluto", () => {
+  assert.equal(esTemaSensibleOPersonal("mi viejo fallecio hace un par de años"), true)
+  assert.equal(esTemaSensibleOPersonal("hospitalizaron a mi mamá hoy"), true)
+  assert.equal(esTemaSensibleOPersonal("estoy pasando por un momento difícil familiar"), true)
+  assert.equal(esTemaSensibleOPersonal("Hola quiero información sobre las clases de batería"), false)
 })
