@@ -650,15 +650,25 @@ waClient.on("message_create", async (msg) => {
 
       // Mensaje escrito por el humano desde el celular:
       // 1) Guardar en historial para contexto
-      // 2) Cancelar cualquier timer pendiente en ESTE chat y silenciar SOLO este chat por 2h (no afecta otros chats)
+      // 2) Cancelar cualquier timer pendiente en ESTE chat y abortar respuesta en curso
+      // 3) Silencio diferenciado: 2h para alumnos/ex-alumnos de Khora, 5 min para prospectos nuevos
       ultimoMensajeHumanoPorChat.set(convId, Date.now())
       if (debounceTimers.has(convId)) {
         clearTimeout(debounceTimers.get(convId))
         debounceTimers.delete(convId)
       }
       chatsPendientesReintentar.delete(convId)
-      silenciarChatTemporalmente(convId, 2 * 60 * 60_000, "intervencion_humana_en_vivo")
-      console.log(`👤 [Humano] Mensaje desde teléfono -> ${syncData.conversaciones[convId]?.name || convId}: "${(bodyText || `[${msg.type}]`).slice(0, 70)}" (solo este chat silenciado 2h)`)
+
+      const phoneHumanTarget = await resolverTelefonoReal(convId)
+      const conocidoEnKhora = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phoneHumanTarget, {
+        incluirDetallesVivos: false,
+      })
+      const esAlumnoOEx = Boolean(conocidoEnKhora?.isActiveStudent || conocidoEnKhora?.isReturningStudent)
+      const duracionSilencioMs = esAlumnoOEx ? 2 * 60 * 60_000 : 5 * 60_000
+      const etiquetaSilencio = esAlumnoOEx ? "2h (alumno/ex-alumno Khora)" : "5m (prospecto nuevo)"
+
+      silenciarChatTemporalmente(convId, duracionSilencioMs, "intervencion_humana_en_vivo")
+      console.log(`👤 [Humano] Mensaje desde teléfono -> ${syncData.conversaciones[convId]?.name || convId}: "${(bodyText || `[${msg.type}]`).slice(0, 70)}" (silenciado ${etiquetaSilencio})`)
       registrarMensajeEnHistorial(convId, {
         fromMe: true,
         isBot: false,
