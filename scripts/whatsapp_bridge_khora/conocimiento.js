@@ -186,7 +186,7 @@ CÓMO REAGENDAR EN KHORA (ACCIÓN REAL EN BASE DE DATOS):
    [[REAGENDAR_CLASE:{"class_id":"ID_DE_LA_CLASE_SI_APARECE","fecha_origen":"YYYY-MM-DD","fecha_destino":"YYYY-MM-DD","hora_destino":"HH:MM"}]]
    (El sistema validará en Khora que el bloque esté libre, moverá la clase en la agenda y avisará por Push automáticamente).
 3. Si el horario que pidió NO aparece libre en la disponibilidad real de abajo, NO emitas [[REAGENDAR_CLASE]] — dile amablemente que esa hora ya está ocupada y ofrécele 2 horarios reales que SÍ estén libres.
-4. Recuerda con tacto la política de 24h de anticipación solo si está avisando el mismo día.
+4. Si el alumno avisa con menos de 24 horas de anticipación, IGUAL emite [[REAGENDAR_CLASE:{...}]] si el horario destino está libre (el sistema lo dejará pre-agendado como "pendiente de aprobación" y le avisará al alumno y a ti automáticamente).
 5. Si escribe sobre un tema personal/sensible fuera de agenda, devuelve ÚNICAMENTE [[SILENCIO_HUMANO]].
 
 ${disponibilidadTexto ? `DISPONIBILIDAD REAL DE HORARIOS LIBRES (próximos 10 días, usa SOLO estos):\n${disponibilidadTexto}` : ""}

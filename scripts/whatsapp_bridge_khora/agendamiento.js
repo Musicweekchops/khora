@@ -486,15 +486,45 @@ export async function reagendarClaseAlumno(
       return { ok: false, motivo: `El horario ${cleanHour} del ${DIAS_ES[dow]} ${fechaDestino} ya está ocupado.` }
     }
 
-    // 3. Ejecutar el reagendamiento real en Supabase
+    // 3. Calcular si avisa con menos de 24 horas de anticipación (hora Chile)
+    let menosDe24h = false
+    let horasAnticipacion = 999
+    try {
+      const nowSantiagoStr = new Date().toLocaleString("en-CA", {
+        timeZone: "America/Santiago",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+      // Format: "YYYY-MM-DD, HH:MM"
+      const [dPart, tPart] = nowSantiagoStr.split(",").map((s) => s.trim())
+      const nowMs = new Date(`${dPart}T${tPart}:00Z`).getTime()
+      const origTime = String(targetClass.start_time || "12:00").slice(0, 5)
+      const classMs = new Date(`${targetClass.date}T${origTime}:00Z`).getTime()
+      horasAnticipacion = (classMs - nowMs) / (1000 * 60 * 60)
+      menosDe24h = horasAnticipacion < 24
+    } catch {
+      menosDe24h = false
+    }
+
+    // 4. Ejecutar el reagendamiento en Supabase (si es <24h, queda pre-agendado pendiente de aprobación del profesor)
+    const updatePayload = {
+      date: fechaDestino,
+      start_time: newStartTime,
+      end_time: newEndTime,
+      original_class_date: targetClass.date,
+    }
+    if (menosDe24h) {
+      updatePayload.is_special = true
+      updatePayload.special_note = `⏳ Pendiente de aprobación (reagendado por WhatsApp con <24h de aviso; clase original ${targetClass.date} ${String(targetClass.start_time || "").slice(0, 5)})`
+    }
+
     const { error: updErr } = await supabase
       .from("Class")
-      .update({
-        date: fechaDestino,
-        start_time: newStartTime,
-        end_time: newEndTime,
-        original_class_date: targetClass.date,
-      })
+      .update(updatePayload)
       .eq("id", targetClass.id)
 
     if (updErr) {
@@ -503,6 +533,8 @@ export async function reagendarClaseAlumno(
 
     return {
       ok: true,
+      pendingApproval: menosDe24h,
+      horasAnticipacion: Math.round(horasAnticipacion * 10) / 10,
       classId: targetClass.id,
       originalDate: targetClass.date,
       originalStartTime: targetClass.start_time,

@@ -418,21 +418,37 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       })
 
       if (resReag.ok) {
-        console.log(
-          `✅ [Khora Agenda] Clase ${resReag.classId} movida a ${resReag.newDate} ${resReag.newStartTime.slice(0, 5)}!`
-        )
-        await enviarAlertaAdminPush({
-          supabaseUrl: SUPABASE_URL,
-          supabaseKey: SUPABASE_KEY,
-          studentName: contextoAlumno.name,
-          rescheduleInfo: {
-            classId: resReag.classId,
-            originalDate: resReag.originalDate,
-            originalStartTime: resReag.originalStartTime,
-            newDate: resReag.newDate,
-            newStartTime: resReag.newStartTime,
-          },
-        })
+        if (resReag.pendingApproval) {
+          console.log(
+            `⏳ [Khora Agenda] Clase ${resReag.classId} pre-agendada (${resReag.newDate} ${resReag.newStartTime.slice(0, 5)}) PENDIENTE DE APROBACIÓN (<24h: ${resReag.horasAnticipacion}h).`
+          )
+          const horaCorta = resReag.newStartTime.slice(0, 5)
+          textoOverride = `¡Dale! Te dejé pre-agendado el cambio para el ${resReag.newDate} a las ${horaCorta}, pero como es con menos de 24 hrs de aviso queda pendiente de que te lo confirme yo. Te aviso enseguida!`
+          await enviarAlertaAdminPush({
+            supabaseUrl: SUPABASE_URL,
+            supabaseKey: SUPABASE_KEY,
+            studentName: contextoAlumno.name,
+            titulo: `⏳ Aprobación requerida (<24h) · ${contextoAlumno.name}`,
+            mensaje: `Pre-agendó cambio del ${resReag.originalDate} al ${resReag.newDate} ${horaCorta} (avisó con ${Math.max(0, resReag.horasAnticipacion)}h). Entra para aprobar o ajustar.`,
+            url: `/dashboard/clases/detalles?id=${resReag.classId}`,
+          })
+        } else {
+          console.log(
+            `✅ [Khora Agenda] Clase ${resReag.classId} movida a ${resReag.newDate} ${resReag.newStartTime.slice(0, 5)}!`
+          )
+          await enviarAlertaAdminPush({
+            supabaseUrl: SUPABASE_URL,
+            supabaseKey: SUPABASE_KEY,
+            studentName: contextoAlumno.name,
+            rescheduleInfo: {
+              classId: resReag.classId,
+              originalDate: resReag.originalDate,
+              originalStartTime: resReag.originalStartTime,
+              newDate: resReag.newDate,
+              newStartTime: resReag.newStartTime,
+            },
+          })
+        }
       } else {
         console.warn(`⚠️ [Khora Agenda] No se pudo reagendar: ${resReag.motivo}`)
         const disp = await consultarDisponibilidadProxima(supabase, botConfig.teacherId, 10)
