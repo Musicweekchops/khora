@@ -138,7 +138,7 @@ const respondiendoChats = new Set()
 const chatsPendientesReintentar = new Set()
 const mediaRecientePorChat = new Map() // convId -> { mimeType, base64, isAudio, expiresAt }
 const botSentIds = new Map() // msgId -> expiresAt
-const botPendingTexts = new Map() // convId -> Set<normalizedText>
+const botPendingTexts = new Map() // normalizedText -> expiresAt (global 60s para cubrir @lid vs @c.us)
 const lidToPhoneCache = new Map() // convId (@lid) -> real phone digits (e.g. 56956597872)
 const silencioTemporalPorChat = new Map() // convId -> { until: number, motivo: string }
 const ultimoMensajeHumanoPorChat = new Map() // convId -> timestamp ms
@@ -445,8 +445,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       // Ignorar si sendStateTyping no está disponible en algún chat
     }
 
-    if (!botPendingTexts.has(convId)) botPendingTexts.set(convId, new Set())
-    botPendingTexts.get(convId).add(parteFinal)
+    botPendingTexts.set(parteFinal, Date.now() + 60_000)
 
     const sentMsg = await chat.sendMessage(parteFinal)
     console.log(`📤 [Enviado] -> ${syncData.conversaciones[convId]?.name || convId}: "${parteFinal.slice(0, 90)}${parteFinal.length > 90 ? "..." : ""}"`)
@@ -461,10 +460,6 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       type: "chat",
       timestamp: Date.now(),
     })
-
-    setTimeout(() => {
-      botPendingTexts.get(convId)?.delete(parteFinal)
-    }, 30_000)
   }
 
   return textoLimpio
@@ -641,10 +636,17 @@ waClient.on("message_create", async (msg) => {
     const serializedId = msg.id?._serialized
     const bodyText = String(msg.body || "").trim()
 
-    // 2. Anti-loop de mensajes propios enviados por el bot
+    // 2. Anti-loop de mensajes propios enviados por el bot (cubre diferencias @lid vs @c.us)
     if (msg.fromMe) {
       if (serializedId && botSentIds.has(serializedId)) return
-      if (bodyText && botPendingTexts.get(convId)?.has(bodyText)) return
+      const pendingExp = bodyText ? botPendingTexts.get(bodyText) : 0
+      if (pendingExp && pendingExp > Date.now()) return
+
+      // Ignorar saludo automático integrado de WhatsApp Business ("Hola!") para no silenciar leads nuevos
+      if (/^hola!?$/i.test(bodyText)) {
+        console.log(`👋 [Auto-saludo WA Business] Ignorando "${bodyText}" para no activar silencio en ${convId}`)
+        return
+      }
 
       // Mensaje escrito por el humano desde el celular:
       // 1) Guardar en historial para contexto
@@ -928,6 +930,8 @@ const server = http.createServer(async (req, res) => {
       if (connectionStatus !== "ready") {
         return sendJson(400, { error: "WhatsApp Business no está conectado aún." })
       }
+      // Si se envía desde Khora Copilot, limpiar cualquier silencio temporal previo en este chat
+      silencioTemporalPorChat.delete(convId)
       const enviado = await enviarRespuestaConSeguridad(convId, texto)
       return sendJson(200, { ok: true, enviado })
     }
