@@ -53,6 +53,9 @@ const SALUDOS_PUROS_REGEX =
 const LLEGADA_REGEX =
   /\b(ya\s+)?(llegue|llegando|estoy\s+afuera|ya\s+estoy\s+afuera|estoy\s+aca|estoy\s+aqui|afuera\s+del\s+estudio|en\s+la\s+puerta)\b/i
 
+const REAGENDAMIENTO_ALUMNO_REGEX =
+  /\b(reagendar|re-agendar|cambiar|mover|correr|postergar|posponer|cancelar|suspender|recuperar|no\s+puedo\s+ir|no\s+alcanzo|no\s+voy\s+a\s+poder|faltar|espacio|disponib|horario|horarios|proxima\s+clase|cuando\s+tengo\s+clase|que\s+hora\s+tengo|agendar)\b/i
+
 export function esSaludoPuro(texto = "") {
   const limpio = String(texto || "").trim()
   if (!limpio) return false
@@ -67,6 +70,15 @@ export function esMensajeDeLlegada(texto = "") {
     .replace(/[\u0300-\u036f]/g, "")
   if (!limpio || limpio.length > 80) return false
   return LLEGADA_REGEX.test(limpio)
+}
+
+export function esConsultaReagendamientoAlumno(texto = "") {
+  const limpio = String(texto || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  if (!limpio) return false
+  return REAGENDAMIENTO_ALUMNO_REGEX.test(limpio)
 }
 
 export function detectarModulosRelevantes(texto = "", contextoAlumno = null) {

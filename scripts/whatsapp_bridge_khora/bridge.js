@@ -5,7 +5,12 @@ import { fileURLToPath } from "url"
 import dotenv from "dotenv"
 import qrcode from "qrcode-terminal"
 import pkg from "whatsapp-web.js"
-import { construirSystemPrompt, esMensajeDeLlegada, esSaludoPuro } from "./conocimiento.js"
+import {
+  construirSystemPrompt,
+  esConsultaReagendamientoAlumno,
+  esMensajeDeLlegada,
+  esSaludoPuro,
+} from "./conocimiento.js"
 import {
   buscarAlumnoPorTelefono,
   consultarDisponibilidadProxima,
@@ -685,6 +690,17 @@ waClient.on("message_create", async (msg) => {
     }
     if (!esNumeroPermitido(phone)) {
       console.log(`🛡️  [Whitelist] +${phone} (${labelContacto}) no está en Lista Blanca`)
+      return
+    }
+
+    // 4.5. Filtro estricto para ALUMNOS ACTIVOS de Khora:
+    // Si es alumno activo y NO escribió nada relacionado con reagendar/mover/cancelar/recuperar clase,
+    // el bot NO responde y espera a que Arnaldo le hable personalmente.
+    const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone)
+    if (alumnoCheck?.isActiveStudent && !esConsultaReagendamientoAlumno(bodyText)) {
+      console.log(
+        `🤫 [Alumno Khora] ${alumnoCheck.name} escribió un mensaje que no es de reagendamiento -> esperando a que Arnaldo responda.`
+      )
       return
     }
 

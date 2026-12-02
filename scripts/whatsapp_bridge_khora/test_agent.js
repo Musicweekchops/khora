@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {
   construirSystemPrompt,
   detectarModulosRelevantes,
+  esConsultaReagendamientoAlumno,
   esMensajeDeLlegada,
   esSaludoPuro,
 } from "./conocimiento.js"
@@ -107,4 +108,12 @@ test("construirSystemPrompt activa Modo ALUMNO KHORA con tareas, agenda y cero v
   assert.match(prompt, /Groove de funk 90 bpm/i)
   assert.match(prompt, /Al día este mes/i)
   assert.match(prompt, /PROHIBIDO hacer preguntas de prospección/i)
+})
+
+test("esConsultaReagendamientoAlumno solo activa auto-respuesta en temas de agenda/reagendamiento", () => {
+  assert.equal(esConsultaReagendamientoAlumno("Profe puedo cambiar mi clase del jueves?"), true)
+  assert.equal(esConsultaReagendamientoAlumno("Hoy no alcanzo a ir, podemos reagendar?"), true)
+  assert.equal(esConsultaReagendamientoAlumno("Qué horarios disponibles tienes para recuperar?"), true)
+  assert.equal(esConsultaReagendamientoAlumno("Buena Master! Mira este temazo en Spotify"), false)
+  assert.equal(esConsultaReagendamientoAlumno("Profe una duda sobre la canción que vimos"), false)
 })
