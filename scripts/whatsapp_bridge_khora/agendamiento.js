@@ -326,10 +326,9 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
 
     const [{ data: avail }, { data: classes }, { data: bookings }] = await Promise.all([
       supabase
-        .from("TeacherAvailability")
-        .select("day_of_week, start_time, end_time, is_active")
-        .eq("teacher_id", teacherId)
-        .eq("is_active", true),
+        .from("Availability")
+        .select("day_of_week, start_time, end_time")
+        .eq("teacher_id", teacherId),
       supabase
         .from("Class")
         .select("date, start_time, end_time, status")
@@ -364,13 +363,13 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
       ]
       const libres = calcularBloquesLibresDia(dayAvail, busy, 60)
       if (libres.length > 0) {
-        lines.push(`- ${DIAS_ES[dow]} ${dateStr}: ${libres.slice(0, 6).join(", ")}`)
+        lines.push(`- ${DIAS_ES[dow]} ${dateStr}: ${libres.join(", ")}`)
       }
     }
 
     return lines.length > 0
       ? lines.join("\n")
-      : "No hay espacios libres en los próximos 7 días."
+      : `No hay espacios libres en los próximos ${dias} días.`
   } catch (err) {
     console.warn("[Agenda] Error consultando disponibilidad:", err?.message || err)
     return ""
@@ -447,11 +446,10 @@ export async function reagendarClaseAlumno(
     const dow = new Date(`${fechaDestino}T12:00:00Z`).getUTCDay()
     const [{ data: avail }, { data: classesSameDay }, { data: bookingsSameDay }] = await Promise.all([
       supabase
-        .from("TeacherAvailability")
-        .select("start_time, end_time, is_active")
+        .from("Availability")
+        .select("start_time, end_time")
         .eq("teacher_id", teacherId)
-        .eq("day_of_week", dow)
-        .eq("is_active", true),
+        .eq("day_of_week", dow),
       supabase
         .from("Class")
         .select("id, start_time, end_time, status")
