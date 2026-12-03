@@ -218,7 +218,6 @@ async function aplicarEtiquetaWhatsApp(convId, temperatura = "TIBIO") {
 
 async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
   try {
-    if (typeof waClient.saveOrEditAddressbookContact !== "function") return false
     const cleanPhone = normalizarTelefono(phoneDigits)
     const cleanName = String(nombreCompleto || "").trim()
     if (cleanPhone.length < 8 || cleanName.length < 2 || /^\d+$/.test(cleanName)) return false
@@ -226,11 +225,46 @@ async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
     const parts = cleanName.split(/\s+/)
     const firstName = parts[0]
     const lastName = parts.slice(1).join(" ") || "Lead Khora"
-    const syncToPhone = Boolean(botConfig.syncToAddressbook)
+    const syncToPhone = botConfig.syncToAddressbook !== false
 
-    await waClient.saveOrEditAddressbookContact(cleanPhone, firstName, lastName, syncToPhone)
-    console.log(`📇 [WA Contacto] Guardado "${firstName} ${lastName}" (+${cleanPhone}) [syncTeléfono=${syncToPhone}]`)
-    return true
+    // 1. Intentar API oficial de whatsapp-web.js
+    if (typeof waClient.saveOrEditAddressbookContact === "function") {
+      try {
+        await waClient.saveOrEditAddressbookContact(cleanPhone, firstName, lastName, syncToPhone)
+        console.log(`📇 [WA Contacto] Guardado "${firstName} ${lastName}" (+${cleanPhone}) [syncTeléfono=${syncToPhone}]`)
+        return true
+      } catch (err1) {
+        console.warn(`[WA Contacto] saveOrEditAddressbookContact falló (${err1?.message || err1}), probando fallback nuevo contacto...`)
+      }
+    }
+
+    // 2. Fallback directo en Puppeteer con prevPhoneNumber: null (requerido por WA Web para contactos nuevos)
+    if (waClient.pupPage) {
+      await waClient.pupPage.evaluate(
+        async (phoneNumber, fName, lName, sync) => {
+          const mod = window.require("WAWebSaveContactAction")
+          if (!mod || typeof mod.saveContactAction !== "function") {
+            throw new Error("WAWebSaveContactAction no disponible en esta versión de WA Web")
+          }
+          return await mod.saveContactAction({
+            firstName: fName,
+            lastName: lName,
+            phoneNumber,
+            prevPhoneNumber: null,
+            syncToAddressbook: sync,
+            username: undefined,
+          })
+        },
+        cleanPhone,
+        firstName,
+        lastName,
+        syncToPhone
+      )
+      console.log(`📇 [WA Contacto] Guardado (fallback) "${firstName} ${lastName}" (+${cleanPhone}) [syncTeléfono=${syncToPhone}]`)
+      return true
+    }
+
+    return false
   } catch (err) {
     console.warn("[WA Contacto] No se pudo guardar contacto:", err?.message || err)
     return false
@@ -716,7 +750,18 @@ async function procesarTurnoChat(convId) {
 function detectarChromeSistema() {
   const candidates = [
     process.env.CHROME_EXECUTABLE_PATH,
+    process.env.PUPPETEER_EXECUTABLE_PATH,
+    // Windows
+    process.env.PROGRAMFILES ? path.join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe") : "",
+    process.env["PROGRAMFILES(X86)"] ? path.join(process.env["PROGRAMFILES(X86)"], "Google", "Chrome", "Application", "chrome.exe") : "",
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe") : "",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    process.env["PROGRAMFILES(X86)"] ? path.join(process.env["PROGRAMFILES(X86)"], "Microsoft", "Edge", "Application", "msedge.exe") : "",
+    process.env.PROGRAMFILES ? path.join(process.env.PROGRAMFILES, "Microsoft", "Edge", "Application", "msedge.exe") : "",
+    // macOS
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    // Linux
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
