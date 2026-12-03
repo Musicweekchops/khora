@@ -666,12 +666,37 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     const parteFinal = burbuja.replace(/\[\[[A-Z_]+(?::[\s\S]*?)?\]\]/gi, "").trim()
     if (!parteFinal) continue
 
+    // Si llegó un mensaje nuevo del cliente mientras esperábamos/escribíamos, abortar esta respuesta vieja
+    // y dejar que el reintento responda con el contexto actualizado (evita preguntas repetidas)
+    if (turnoIniciadoEn > 0) {
+      const llegoMientrasEscribia = (syncData.conversaciones[convId]?.mensajes || []).some(
+        (m) => !m.fromMe && (m.timestamp || 0) > turnoIniciadoEn
+      )
+      if (llegoMientrasEscribia) {
+        console.log(`♻️  [Abortado] Llegó mensaje nuevo de ${syncData.conversaciones[convId]?.name || convId} antes de enviar -> descartando burbuja vieja.`)
+        chatsPendientesReintentar.add(convId)
+        break
+      }
+    }
+
     try {
       await chat.sendStateTyping()
       const typingMs = Math.min(3200, Math.max(1200, parteFinal.length * 22))
       await sleep(typingMs)
     } catch {
       // Ignorar si sendStateTyping no está disponible en algún chat
+    }
+
+    // Re-chequear tras el delay de "escribiendo..."
+    if (turnoIniciadoEn > 0) {
+      const llegoTrasTyping = (syncData.conversaciones[convId]?.mensajes || []).some(
+        (m) => !m.fromMe && (m.timestamp || 0) > turnoIniciadoEn
+      )
+      if (llegoTrasTyping) {
+        console.log(`♻️  [Abortado] Llegó mensaje nuevo durante typing en ${syncData.conversaciones[convId]?.name || convId} -> descartando burbuja vieja.`)
+        chatsPendientesReintentar.add(convId)
+        break
+      }
     }
 
     botPendingTexts.set(parteFinal, Date.now() + 60_000)
@@ -742,7 +767,7 @@ async function procesarTurnoChat(convId) {
     // Un solo turno procesado: evitar reintento duplicado ya cubierto
     chatsPendientesReintentar.delete(convId)
 
-    await enviarRespuestaConSeguridad(convId, resultado.rawText, resultado.contextoAlumno, turnoIniciadoEn)
+    await enviarRespuestaConSeguridad(convId, resultado.rawText, resultado.contextoAlumno, inicioGeneracion)
   } catch (err) {
     console.error(`[Bridge] Error respondiendo a ${convId}:`, err?.message || err)
   } finally {
