@@ -63,6 +63,7 @@ function cargarConfig() {
       trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
       mpSubscriptionLink: "",
       contactEmail: "arnaldoallendeb@gmail.com",
+      syncToAddressbook: true,
       humanTakeoverAutomatico: false,
       delayMinSeg: 1.5,
       delayMaxSeg: 3.5,
@@ -178,10 +179,10 @@ async function aplicarEtiquetaWhatsApp(convId, temperatura = "TIBIO") {
     const temp = String(temperatura || "TIBIO").toUpperCase()
     const searchPatterns =
       temp === "CALIENTE"
-        ? [/caliente/, /hot/, /interesad/, /prospecto/, /nuevo/, /lead/]
+        ? [/cliente potencial/, /caliente/, /hot/, /interesad/, /prospecto/, /lead/]
         : temp === "TIBIO"
-          ? [/tibio/, /prospecto/, /nuevo/, /lead/, /seguimiento/]
-          : [/frio/, /prospecto/, /nuevo/, /lead/]
+          ? [/seguimiento/, /cliente potencial/, /tibio/, /prospecto/, /lead/]
+          : [/seguimiento/, /cliente potencial/, /frio/, /prospecto/, /lead/]
 
     let matched = null
     for (const rx of searchPatterns) {
@@ -1049,6 +1050,7 @@ const server = http.createServer(async (req, res) => {
         "communityUrl",
         "contactEmail",
         "enElEstudio",
+        "syncToAddressbook",
         "delayMinSeg",
         "delayMaxSeg",
         "reglasPersonalizadas",
