@@ -512,11 +512,11 @@ function dividirEnBurbujas(textoLimpio) {
 }
 
 async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = null, turnoIniciadoEn = 0) {
-  // 0. Si Gemini decidió silencio humano (tema sensible/personal), abortar sin enviar nada
+  // 0. Si Gemini decidió no responder este turno (ej. "muchas gracias", despedida o tema fuera de clases),
+  // omitir envío SOLO en este turno SIN bloquear el chat 24h (los temas sensibles graves ya los bloquea esTemaSensibleOPersonal).
   if (/\[\[SILENCIO_HUMANO\]\]/i.test(String(textoCrudo || ""))) {
-    console.log(`🤫 [Silencio IA] Gemini detectó tema fuera de clases/sensible en ${convId} -> NO se envía nada.`)
+    console.log(`🤫 [Silencio IA] Gemini decidió no responder este turno en ${convId} -> sin envío (chat sigue abierto para nuevos mensajes).`)
     const esAlumnoActivo = Boolean(contextoAlumno?.isActiveStudent)
-    silenciarChatTemporalmente(convId, esAlumnoActivo ? 20 * 60_000 : 24 * 60 * 60_000, "tema_personal_ia")
     if (esAlumnoActivo) {
       await enviarAlertaAdminPush({
         supabaseUrl: SUPABASE_URL,
