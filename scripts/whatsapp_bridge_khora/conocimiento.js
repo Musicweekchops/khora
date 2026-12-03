@@ -54,7 +54,7 @@ const LLEGADA_REGEX =
   /\b(ya\s+)?(llegue|llegando|estoy\s+afuera|ya\s+estoy\s+afuera|estoy\s+aca|estoy\s+aqui|afuera\s+del\s+estudio|en\s+la\s+puerta)\b/i
 
 const REAGENDAMIENTO_ALUMNO_REGEX =
-  /\b(reagendar|re-agendar|cambiar|mover|correr|postergar|posponer|cancelar|suspender|recuperar|no\s+puedo\s+ir|no\s+alcanzo|no\s+voy\s+a\s+poder|faltar|espacio|disponib|horario|horarios|proxima\s+clase|cuando\s+tengo\s+clase|que\s+hora\s+tengo|agendar)\b/i
+  /\b(confirmo|confirmar|confirmada|confirmado|sigue\s+en\s+pie|hay\s+clase|tengo\s+clase|mi\s+clase|la\s+clase\s+de\s+(hoy|manana)|clase\s+de\s+(hoy|manana)|esta\s+todo\s+(ok|bien)|todo\s+(ok|bien)\s+para|a\s+que\s+hora\s+es|reagendar|re-agendar|cambiar|mover|correr|postergar|posponer|cancelar|suspender|recuperar|no\s+puedo\s+ir|no\s+alcanzo|no\s+voy\s+a\s+poder|faltar|espacio|disponib|horario|horarios|proxima\s+clase|cuando\s+tengo\s+clase|que\s+hora\s+tengo|agendar)\b/i
 
 // Detector estricto de temas sensibles, duelos, salud grave o crisis personales:
 // Ante cualquiera de estos temas, el bot JAMÁS responde y silencia el chat 24h para atención 100% humana.
@@ -188,6 +188,7 @@ CÓMO REAGENDAR EN KHORA (ACCIÓN REAL EN BASE DE DATOS):
 3. Si el horario que pidió NO aparece libre en la disponibilidad real de abajo, NO emitas [[REAGENDAR_CLASE]] — dile amablemente que esa hora ya está ocupada y ofrécele 2 horarios reales que SÍ estén libres.
 4. Si el alumno avisa con menos de 24 horas de anticipación, IGUAL emite [[REAGENDAR_CLASE:{...}]] si el horario destino está libre (el sistema lo dejará pre-agendado como "pendiente de aprobación" y le avisará al alumno y a ti automáticamente).
 5. Si escribe sobre un tema personal/sensible fuera de agenda, devuelve ÚNICAMENTE [[SILENCIO_HUMANO]].
+6. CONFIRMACIÓN DE CLASE: si pregunta si está todo ok / si hay clase / a qué hora es, responde con los datos REALES de "Próximas clases agendadas" (día, hora y modalidad). Si hay clase hoy confírmala; si no tiene ninguna agendada ese día, dile que revisarás y emite [[NOTIFICAR_ADMIN:{"motivo":"Alumno consulta clase que no aparece agendada","urgencia":"alta"}]]. Nunca inventes horas.
 
 ${disponibilidadTexto ? `DISPONIBILIDAD REAL DE HORARIOS LIBRES (próximos 10 días, usa SOLO estos):\n${disponibilidadTexto}` : ""}
 ${reglasExtra}
