@@ -101,7 +101,21 @@ function guardarSyncData() {
   }
 }
 
-function registrarMensajeEnHistorial(convId, { fromMe, senderName, phone, body, type, timestamp, isBot }) {
+// Limpia nombres de perfil sucios ("Francisco Javier. ' 87.-" -> "Francisco Javier")
+function limpiarNombreContacto(raw) {
+  const soloLetras = String(raw || "")
+    .replace(/[^\p{L}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (soloLetras.length < 2) return ""
+  return soloLetras
+    .split(" ")
+    .slice(0, 3)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ")
+}
+
+function registrarMensajeEnHistorial(convId, { fromMe, senderName, phone, body, type, timestamp, isBot, quotedBody }) {
   if (!syncData.conversaciones[convId]) {
     syncData.conversaciones[convId] = {
       id: convId,
@@ -120,6 +134,7 @@ function registrarMensajeEnHistorial(convId, { fromMe, senderName, phone, body, 
     fromMe: Boolean(fromMe),
     isBot: Boolean(isBot),
     body: String(body || ""),
+    quotedBody: quotedBody ? String(quotedBody).slice(0, 300) : undefined,
     type: type || "chat",
     timestamp: timestamp || Date.now(),
   })
@@ -347,7 +362,13 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
   const historial = (recientes.length > 0 ? recientes : (conv?.mensajes || []).slice(-4)).slice(-10)
   const contents = historial.map((m) => ({
     role: m.fromMe ? "model" : "user",
-    parts: [{ text: m.body || (m.type === "ptt" ? "[Nota de voz]" : "[Mensaje multimedia]") }],
+    parts: [
+      {
+        text:
+          (m.quotedBody ? `(Respondiendo a este mensaje: "${m.quotedBody}")\n` : "") +
+          (m.body || (m.type === "ptt" ? "[Nota de voz]" : "[Mensaje multimedia]")),
+      },
+    ],
   }))
 
   // Adjuntar media reciente (audio o imagen) al último turno del usuario
@@ -526,11 +547,8 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       const conv = syncData.conversaciones[convId]
       const phoneLead = conv?.phone || (await resolverTelefonoReal(convId))
       const leadNombre =
-        acc.payload.nombre && String(acc.payload.nombre).trim().length >= 2
-          ? String(acc.payload.nombre).trim()
-          : conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name)
-            ? conv.name
-            : ""
+        limpiarNombreContacto(acc.payload.nombre) ||
+        (conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : "")
       const temp = String(acc.payload.temperatura || "TIBIO").toUpperCase()
       const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
       if (leadNombre) {
@@ -646,12 +664,26 @@ async function procesarTurnoChat(convId) {
     const lastUserMsg = [...(conv?.mensajes || [])].reverse().find((m) => !m.fromMe)
     const ultimoTexto = lastUserMsg?.body || ""
 
-    const { rawText, contextoAlumno } = await generarRespuestaGemini({
-      convId,
-      ultimoTexto,
-    })
+    let resultado = null
+    let inicioGeneracion = turnoIniciadoEn
+    for (let intento = 1; intento <= 3; intento++) {
+      inicioGeneracion = Date.now()
+      resultado = await generarRespuestaGemini({
+        convId,
+        ultimoTexto: [...(syncData.conversaciones[convId]?.mensajes || [])].reverse().find((m) => !m.fromMe)?.body || ultimoTexto,
+      })
+      // Si el cliente escribió más mientras Gemini pensaba, descartar y regenerar con todo el contexto
+      const llegoNuevo = (syncData.conversaciones[convId]?.mensajes || []).some(
+        (m) => !m.fromMe && (m.timestamp || 0) > inicioGeneracion
+      )
+      if (!llegoNuevo) break
+      console.log(`♻️  [Turno] Llegó un mensaje nuevo mientras se generaba la respuesta -> regenerando (${intento}/3)`)
+      if (intento === 3) break
+    }
+    // Un solo turno procesado: evitar reintento duplicado ya cubierto
+    chatsPendientesReintentar.delete(convId)
 
-    await enviarRespuestaConSeguridad(convId, rawText, contextoAlumno, turnoIniciadoEn)
+    await enviarRespuestaConSeguridad(convId, resultado.rawText, resultado.contextoAlumno, turnoIniciadoEn)
   } catch (err) {
     console.error(`[Bridge] Error respondiendo a ${convId}:`, err?.message || err)
   } finally {
@@ -847,11 +879,18 @@ waClient.on("message_create", async (msg) => {
       }
     }
 
+    let quotedBody = ""
+    if (msg.hasQuotedMsg) {
+      const q = await msg.getQuotedMessage().catch(() => null)
+      quotedBody = String(q?.body || "").trim()
+    }
+
     registrarMensajeEnHistorial(convId, {
       fromMe: false,
       isBot: false,
       senderName,
       phone,
+      quotedBody,
       body: bodyText || (mediaInfo?.isAudio ? "[Nota de voz]" : msg.hasMedia ? "[Imagen/Archivo]" : ""),
       type: msg.type,
       timestamp: Date.now(),
