@@ -1093,6 +1093,7 @@ const server = http.createServer(async (req, res) => {
         "delayMinSeg",
         "delayMaxSeg",
         "reglasPersonalizadas",
+        "gustosArnaldo",
         "correcciones",
       ]
       const cleanPatch = {}

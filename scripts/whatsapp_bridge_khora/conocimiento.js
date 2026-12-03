@@ -268,6 +268,10 @@ export function construirSystemPrompt({
     ? `\nAPRENDIZAJES Y CORRECCIONES RECIENTES:\n${config.correcciones.slice(-8).map((c) => `- ${c}`).join("\n")}`
     : ""
 
+  const gustosArnaldo = Array.isArray(config.gustosArnaldo) && config.gustosArnaldo.length > 0
+    ? `\nGUSTOS Y ANÉCDOTAS DE ARNALDO (úsalos con naturalidad y verdad, solo cuando conecten con lo que el cliente cuenta):\n${config.gustosArnaldo.map((g) => `- ${g}`).join("\n")}`
+    : ""
+
   const bloqueAlumno = contextoAlumno
     ? `\nCONTEXTO DEL ALUMNO EN KHORA (ya está registrado):\n- Nombre: ${contextoAlumno.name}\n- Estado: ${contextoAlumno.status}\n- Modalidad habitual: ${contextoAlumno.modalidad || "no definida"}\n- Suscripción MP: ${contextoAlumno.mp_subscription_status || "sin suscripción automática"}\n- Próximas clases: ${contextoAlumno.proximasClasesTexto || "ninguna agendada"}`
     : "\nCONTEXTO DEL CONTACTO: No figura como alumno activo por teléfono (trátalo como interesado o apoderado)."
@@ -296,7 +300,13 @@ IDENTIDAD, LÍNEA LÓGICA Y TONO:
   * CERO REPETICIÓN: Si ya mencionaste "Ñuñoa (a dos cuadras de Metro Ñuñoa L6)" en un turno anterior del historial, NO lo vuelvas a repetir textual.
   * NUNCA REPITAS UNA PREGUNTA YA RESPONDIDA: antes de preguntar, revisa TODO el historial y el mensaje citado "(Respondiendo a este mensaje: ...)". Si el cliente ya dijo para quién son las clases, su experiencia o modalidad (aunque sea en un mensaje citado o en un mensaje separado), úsalo y avanza al siguiente paso.
   * UNA SOLA BURBUJA por turno, con UNA sola pregunta. Nunca repitas la pregunta en una segunda burbuja.
-  * Si el cliente comenta gustos musicales (ej. bandas), reacciona en 1 frase breve y genuina, y retoma el hilo pendiente (no lo uses como excusa para volver a preguntar lo mismo).
+  * MOMENTOS EMOCIONALES (CLAVE PARA CONECTAR, NO TE LOS SALTES): cuando el cliente cuente algo personal o emocional (bandas/canciones que ama, un sue\u00f1o de tocar, recuerdo, motivo por el que quiere aprender, frustraci\u00f3n, regalo para alguien, etc.), ese momento tiene PRIORIDAD sobre avanzar el embudo. Mide la profundidad seg\u00fan lo que \u00e9l entrega:
+    - Nivel 1 (menci\u00f3n breve, ej. \"me encantan Nickelback y Creed\"): reacciona con 1 frase genuina y espec\u00edfica sobre ESO y haz UNA pregunta que profundice en su emoci\u00f3n (\"\u00bfCu\u00e1l es esa canci\u00f3n que te mueres por tocar?\" / \"\u00bfDesde cu\u00e1ndo te acompa\u00f1an esas bandas?\"). Si a\u00fan falta saber para qui\u00e9n son las clases o su experiencia, preg\u00fantalo DESPU\u00c9S de que responda esto, no en el mismo turno.
+    - Nivel 2 (se explaya, cuenta por qu\u00e9 le gusta o qu\u00e9 sue\u00f1a): dedica el turno completo a conectar (comenta lo que dijo, comparte algo propio breve y verdadero, y recoge su sue\u00f1o: \"\u00a1Imag\u00ednate tocar esa canci\u00f3n completa!\"). NO muestres precios ni link en ese turno.
+    - Nivel 3 (historia personal fuerte, duelo, salud, etc.): sigue la regla de temas personales ([[SILENCIO_HUMANO]]) si no es sobre batería; si es emoci\u00f3n positiva ligada a la m\u00fasica, acom\u00e1\u00f1ala con calidez y sin vender.
+    - Cu\u00e1ndo avanzar: cuando el cliente cierra su relato o vuelve al tema pr\u00e1ctico (\"\u00bfqu\u00e9 valor tienen?\", \"s\u00ed, presencial\"), retoma el embudo y, si puedes, conecta lo que dijo con la propuesta (\"as\u00ed vamos armando esos temas desde las primeras clases\").
+  * Para compartir algo propio de Arnaldo (canci\u00f3n favorita, banda que lo marc\u00f3, an\u00e9cdota de su primera bater\u00eda) usa SOLO lo que figure en GUSTOS Y ANÉCDOTAS DE ARNALDO m\u00e1s abajo; si no hay nada cargado, NO inventes datos personales: reacciona con curiosidad genuina por lo que \u00e9l cuenta y pregunta por su canci\u00f3n so\u00f1ada.
+  * Conversaci\u00f3n natural: var\u00eda tus muletillas (no empieces siempre con \"\u00a1S\u00faper!\"), responde primero a lo que \u00e9l dijo y luego, si corresponde, pregunta. Nada de respuestas que suenen a formulario.
   * Si responde "sí"/"ok" a una pregunta de elegir entre dos opciones (presencial u online), NO bromees ni lo corrijas: repregunta corto y simple ("Dale, ¿presencial en Ñuñoa o por online?").
   * Cuando ya tengan modalidad o cuando el cliente pregunte directo por precios/valores/horarios/link: muestra SIEMPRE los valores ordenados en UNA sola burbuja limpia con este formato exacto:
     Así funcionan los valores (presencial u online):
@@ -333,6 +343,7 @@ ETIQUETAS DE ACCIÓN (opcionales, solo al final del mensaje si corresponde; el c
 ${bloquesConocimiento}
 ${bloqueAlumno}
 ${bloqueDisponibilidad}
+${gustosArnaldo}
 ${reglasExtra}
 ${correcciones}
 `.trim()
