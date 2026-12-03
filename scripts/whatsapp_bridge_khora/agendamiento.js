@@ -214,7 +214,7 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
         ? upcoming
             .map((c) => {
               const dow = new Date(`${c.date}T12:00:00Z`).getUTCDay()
-              return `${DIAS_ES[dow]} ${c.date} ${String(c.start_time || "").slice(0, 5)} (${c.modalidad || "presencial"}) [class_id:${c.id}]`
+              return `${DIAS_ES[dow]} ${c.date} ${String(c.start_time || "").slice(0, 5)} (${c.modalidad || match.modalidad || "presencial"}) [class_id:${c.id}]`
             })
             .join(" | ")
         : "ninguna agendada"
