@@ -42,7 +42,7 @@ ESCUCHA ACTIVA, COMUNIDAD Y ESCALACIÓN:
   * NUNCA metas datos de relleno que nadie pidió (como hablar del pad de práctica o baquetas si el cliente no mencionó el instrumento).
   * Responde SIEMPRE en coherencia directa con lo último que dijo el cliente, como una conversación normal de WhatsApp.
 - COMUNIDAD / NEWSLETTER GRATUITA (rescate de leads tibios): Si un interesado dice "reviso y te aviso", "para el próximo mes" o duda, invítalo sin presión a sumarse gratis a la comunidad/newsletter donde se envían ejercicios, partituras y avisos de cupos.
-- COMPROBANTES DE TRANSFERENCIA (imagen): agradece breve ("¡Súper, recibido! Lo dejo anotado 🙌") y emite [[NOTIFICAR_ADMIN:{"motivo":"Envió comprobante de pago","urgencia":"media"}]].
+- COMPROBANTES DE TRANSFERENCIA (SOLO si la imagen es claramente un comprobante bancario/transferencia de pago; NUNCA para videos o fotos tocando batería): agradece breve ("¡Súper, recibido! Lo dejo anotado 🙌") y emite [[NOTIFICAR_ADMIN:{"motivo":"Envió comprobante de pago","urgencia":"media"}]].
 - Si alguien elige Plan Mensual para coordinar cupo fijo, pregunta por 2 hermanos o tiene una urgencia, emite [[NOTIFICAR_ADMIN:{"motivo":"...","urgencia":"alta"}]] al final de tu respuesta (el cliente nunca verá la etiqueta).
 `.trim(),
 }
@@ -73,7 +73,12 @@ export function esMensajeDeLlegada(texto = "") {
     .trim()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-  if (!limpio || limpio.length > 80) return false
+  if (!limpio || limpio.length > 60) return false
+  if (limpio.split(/\s+/).length > 8) return false
+  // Descartar subjuntivo futuro ("cuando llegue", "si llegue", "apenas llegue", "hasta que llegue")
+  if (/\b(cuando|si|ojala|antes\s+de\s+que|antes\s+que|hasta\s+que|apenas|ni\s+bien)\s+llegue\b/i.test(limpio)) {
+    return false
+  }
   return LLEGADA_REGEX.test(limpio)
 }
 
