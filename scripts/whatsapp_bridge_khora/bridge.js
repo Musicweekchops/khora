@@ -334,29 +334,40 @@ function normalizarMime(mime = "") {
   return base || "application/octet-stream"
 }
 
+let mediaDownloadQueue = Promise.resolve()
+
 async function descargarMediaConReintentos(msg) {
-  for (let intento = 1; intento <= 3; intento++) {
-    try {
-      const media = await Promise.race([
-        msg.downloadMedia(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout_media")), 12_000)),
-      ])
-      if (media && media.data) {
-        const sizeBytes = Buffer.byteLength(media.data, "base64")
-        if (sizeBytes > 8 * 1024 * 1024) {
-          console.warn("[Media] Archivo supera 8 MB, se omite descarga multimodal.")
-          return null
+  // Serializar descargas de media en Puppeteer para evitar colisiones cuando escriben 2+ chats a la vez
+  const run = async () => {
+    for (let intento = 1; intento <= 3; intento++) {
+      try {
+        const media = await Promise.race([
+          msg.downloadMedia(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout_media")), 20_000)),
+        ])
+        if (media && media.data) {
+          const sizeBytes = Buffer.byteLength(media.data, "base64")
+          if (sizeBytes > 8 * 1024 * 1024) {
+            console.warn("[Media] Archivo supera 8 MB, se omite descarga multimodal.")
+            return null
+          }
+          const mimeType = normalizarMime(media.mimetype)
+          const isAudio = mimeType.startsWith("audio/") || msg.type === "ptt" || msg.type === "audio"
+          console.log(`🎙️ [Media] Descargado OK (${Math.round(sizeBytes / 1024)} KB · ${mimeType}${isAudio ? " · AUDIO" : ""})`)
+          return { mimeType, base64: media.data, isAudio, downloadedAt: Date.now() }
         }
-        const mimeType = normalizarMime(media.mimetype)
-        const isAudio = mimeType.startsWith("audio/") || msg.type === "ptt" || msg.type === "audio"
-        return { mimeType, base64: media.data, isAudio }
+        console.warn(`[Media] Intento ${intento}/3 devolvió vacío (type=${msg.type})`)
+      } catch (err) {
+        console.warn(`[Media] Intento ${intento}/3 falló:`, err?.message || err)
       }
-    } catch (err) {
-      console.warn(`[Media] Intento ${intento}/3 falló:`, err?.message || err)
+      if (intento < 3) await sleep(1500)
     }
-    if (intento < 3) await sleep(1200)
+    console.warn(`❌ [Media] No se pudo descargar media tras 3 intentos (type=${msg.type})`)
+    return null
   }
-  return null
+  const job = mediaDownloadQueue.then(run, run)
+  mediaDownloadQueue = job.catch(() => {})
+  return job
 }
 
 // =============================================================================
@@ -429,9 +440,9 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     }
   }
 
-  // Ruteo obligatorio del Blueprint: NUNCA enviar audio a flash-lite; usar 2.5-flash con 45s timeout
+  // Ruteo obligatorio del Blueprint: NUNCA enviar audio a flash-lite; usar 2.5-flash (y 2.0-flash) con 45s timeout
   const modelos = hasAudio
-    ? ["gemini-2.5-flash", "gemini-flash-latest"]
+    ? ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
     : ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]
   const timeoutMs = hasAudio ? 45_000 : 15_000
 
@@ -928,14 +939,28 @@ waClient.on("message_create", async (msg) => {
     const senderName = contact?.pushname || contact?.name || ""
     const phone = await resolverTelefonoReal(convId, contact)
 
+    const esAudioEntrante = msg.type === "ptt" || msg.type === "audio"
     let mediaInfo = null
-    if (msg.hasMedia) {
+    if (msg.hasMedia || esAudioEntrante) {
       mediaInfo = await descargarMediaConReintentos(msg)
       if (mediaInfo) {
         mediaRecientePorChat.set(convId, {
           ...mediaInfo,
           expiresAt: Date.now() + 6 * 60_000,
         })
+      } else if (esAudioEntrante) {
+        // Si falló la descarga del audio, NO enviar "[Nota de voz]" vacío a Gemini (alucinaría):
+        // avisar a Arnaldo por Push para que lo escuche.
+        console.warn(`⚠️ [Audio] No se pudo descargar la nota de voz de ${senderName || phone} -> avisando por Push y omitiendo respuesta a ciegas.`)
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: senderName || `+${phone}`,
+          titulo: `🎙️ Audio sin procesar · ${senderName || `+${phone}`}`,
+          mensaje: "WhatsApp no entregó el archivo de audio al bridge. Escúchalo directo en tu teléfono.",
+          url: "/dashboard/whatsapp",
+        }).catch(() => {})
+        return
       }
     }
 
