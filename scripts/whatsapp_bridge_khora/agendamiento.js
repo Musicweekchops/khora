@@ -173,7 +173,7 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
     const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
     const currentMonthKey = todayStr.slice(0, 7)
 
-    const [{ data: upcoming }, { data: pendingTasks }, { data: monthPayments }, { data: pendingRecoveries }] =
+    const [{ data: upcoming }, { data: pendingTasks }, { data: monthPayments }, { data: pendingRecoveries }, { data: doneTasks }] =
       await Promise.all([
         supabase
           .from("Class")
@@ -185,11 +185,11 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
           .limit(4),
         supabase
           .from("Task")
-          .select("title, completed")
+          .select("title, description, completed")
           .eq("student_id", match.id)
           .eq("completed", false)
           .order("created_at", { ascending: false })
-          .limit(5),
+          .limit(8),
         supabase
           .from("Payment")
           .select("amount, date, billing_month, method")
@@ -200,6 +200,13 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
           .select("date, original_class_date")
           .eq("student_id", match.id)
           .eq("is_recovery_pending", true),
+        supabase
+          .from("Task")
+          .select("title")
+          .eq("student_id", match.id)
+          .eq("completed", true)
+          .order("created_at", { ascending: false })
+          .limit(5),
       ])
 
     const proximasClasesTexto =
@@ -214,8 +221,43 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
 
     const tareasPendientesTexto =
       pendingTasks && pendingTasks.length > 0
-        ? pendingTasks.map((t) => t.title).join(" | ")
+        ? pendingTasks
+            .map((t) => `${t.title}${t.description ? ` (${String(t.description).replace(/\s+/g, " ").slice(0, 160)})` : ""}`)
+            .join(" | ")
         : "ninguna tarea pendiente"
+
+    const tareasCompletadasTexto =
+      doneTasks && doneTasks.length > 0
+        ? doneTasks.map((t) => t.title).join(" | ")
+        : "ninguna registrada"
+
+    // Anotaciones recientes de clases (canciones, ejercicios, acuerdos)
+    let anotacionesTexto = "sin anotaciones recientes"
+    try {
+      const { data: recentClasses } = await supabase
+        .from("Class")
+        .select("id, date")
+        .eq("student_id", match.id)
+        .order("date", { ascending: false })
+        .limit(6)
+      const classIds = (recentClasses || []).map((c) => c.id)
+      if (classIds.length > 0) {
+        const { data: notes } = await supabase
+          .from("ClassNote")
+          .select("class_id, content, created_at")
+          .in("class_id", classIds)
+          .order("created_at", { ascending: false })
+          .limit(6)
+        if (notes && notes.length > 0) {
+          const fechaPorClase = Object.fromEntries((recentClasses || []).map((c) => [c.id, c.date]))
+          anotacionesTexto = notes
+            .map((n) => `[${fechaPorClase[n.class_id] || ""}] ${String(n.content || "").replace(/\s+/g, " ").slice(0, 220)}`)
+            .join(" | ")
+        }
+      }
+    } catch {
+      // anotaciones opcionales
+    }
 
     const pagoEsteMes = Boolean(monthPayments && monthPayments.length > 0)
     const estadoPagoMes = pagoEsteMes
@@ -238,6 +280,8 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
       mp_subscription_status: match.mp_subscription_status,
       proximasClasesTexto,
       tareasPendientesTexto,
+      tareasCompletadasTexto,
+      anotacionesTexto,
       estadoPagoMes,
       recuperacionesPendientes,
     }

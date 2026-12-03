@@ -466,8 +466,19 @@ function dividirEnBurbujas(textoLimpio) {
 async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = null, turnoIniciadoEn = 0) {
   // 0. Si Gemini decidió silencio humano (tema sensible/personal), abortar sin enviar nada
   if (/\[\[SILENCIO_HUMANO\]\]/i.test(String(textoCrudo || ""))) {
-    console.log(`🤫 [Silencio IA] Gemini detectó tema personal/sensible en ${convId} -> NO se envía nada (silenciado 24h).`)
-    silenciarChatTemporalmente(convId, 24 * 60 * 60_000, "tema_personal_ia")
+    console.log(`🤫 [Silencio IA] Gemini detectó tema fuera de clases/sensible en ${convId} -> NO se envía nada.`)
+    const esAlumnoActivo = Boolean(contextoAlumno?.isActiveStudent)
+    silenciarChatTemporalmente(convId, esAlumnoActivo ? 20 * 60_000 : 24 * 60 * 60_000, "tema_personal_ia")
+    if (esAlumnoActivo) {
+      await enviarAlertaAdminPush({
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_KEY,
+        studentName: contextoAlumno.name,
+        titulo: `💬 ${contextoAlumno.name} escribió por WhatsApp`,
+        mensaje: "Mensaje fuera de clases/agenda: responde tú personalmente.",
+        url: "/dashboard/whatsapp",
+      }).catch(() => {})
+    }
     return ""
   }
 
@@ -819,6 +830,7 @@ waClient.on("message_create", async (msg) => {
 
     const serializedId = msg.id?._serialized
     const bodyText = String(msg.body || "").trim()
+    if (msg.type === "notification_template" || bodyText === "[notification_template]") return
 
     // 2. Anti-loop de mensajes propios enviados por el bot (cubre diferencias @lid vs @c.us)
     if (msg.fromMe) {
@@ -978,17 +990,14 @@ waClient.on("message_create", async (msg) => {
       return
     }
 
-    // 4.5. Filtro estricto para ALUMNOS ACTIVOS de Khora (instantáneo desde caché local):
-    // Si es alumno activo y NO escribió nada relacionado con reagendar/mover/cancelar/recuperar clase,
-    // el bot NO responde y espera a que Arnaldo le hable personalmente.
+    // 4.5. ALUMNOS ACTIVOS de Khora: el agente atiende TODO lo relacionado con sus clases
+    // (tareas, canciones, anotaciones, confirmar, cancelar, reagendar, audios). Si el tema no es de clases,
+    // la IA devuelve [[SILENCIO_HUMANO]] y avisa por Push (silencio corto, no 24h).
     const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
       incluirDetallesVivos: false,
     })
-    if (alumnoCheck?.isActiveStudent && !esConsultaReagendamientoAlumno(bodyText)) {
-      console.log(
-        `🤫 [Alumno Khora] ${alumnoCheck.name} escribió un mensaje que no es de reagendamiento -> esperando a que Arnaldo responda.`
-      )
-      return
+    if (alumnoCheck?.isActiveStudent) {
+      console.log(`🎓 [Alumno Khora] ${alumnoCheck.name} escribió -> el agente atenderá su consulta de clases.`)
     }
 
     // 5. Smart Gap (Debounce Adaptativo): 20s si es saludo puro, 4.5s si es consulta sustantiva o multimedia
