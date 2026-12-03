@@ -86,6 +86,18 @@ export function esConsultaReagendamientoAlumno(texto = "") {
   return REAGENDAMIENTO_ALUMNO_REGEX.test(limpio)
 }
 
+export function esAgradecimientoODespedida(texto = "") {
+  const limpio = String(texto || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (!limpio || limpio.split(" ").length > 6) return false
+  return /^(muchas |mil |muy |super )?(gracias|grax|gracia|ok|oka|okey|listo|perfecto|genial|dale|vale|buenisimo|excelente|chao|chau|nos vemos|hasta luego|un abrazo|abrazo|saludos|bendiciones)( profe| arnaldo| muchas gracias| por todo)*$/.test(limpio)
+}
+
 export function esTemaSensibleOPersonal(texto = "") {
   const limpio = String(texto || "")
     .trim()
@@ -175,7 +187,7 @@ MODO ACTIVO: ALUMNO KHORA (TODO LO RELACIONADO CON SUS CLASES — CERO VENTAS)
 - Respuestas cortas estilo WhatsApp real (1 a 2 líneas).
 
 FICHA EN VIVO DEL ALUMNO EN KHORA:
-- Nombre: ${contextoAlumno.name} (trátalo por "${primerNombre}")
+- Nombre: ${contextoAlumno.name} (trátalo por "${contextoAlumno.nombreWhatsApp || primerNombre}" — así se hace llamar en WhatsApp)
 - Estado: ${contextoAlumno.status} · Modalidad: ${contextoAlumno.modalidad}
 - Próximas clases agendadas: ${contextoAlumno.proximasClasesTexto || "ninguna agendada"}
 - Clases pendientes por recuperar: ${contextoAlumno.recuperacionesPendientes || 0}
@@ -226,7 +238,7 @@ MODO ACTIVO: EX-ALUMNO / ALUMNO PAUSADO QUE REGRESA
 - TEMAS PERSONALES / SENSIBLES / CONVERSACIÓN PRIVADA: si habla de un duelo, enfermedad, crisis familiar o tema personal ajeno a retomar clases, devuelve ÚNICAMENTE [[SILENCIO_HUMANO]] para que Arnaldo responda personalmente.
 
 FICHA DEL EX-ALUMNO:
-- Nombre: ${contextoAlumno.name} (trátalo por "${primerNombre}")
+- Nombre: ${contextoAlumno.name} (trátalo por "${contextoAlumno.nombreWhatsApp || primerNombre}" — así se hace llamar en WhatsApp)
 - Estado anterior: ${contextoAlumno.status} · Modalidad anterior: ${contextoAlumno.modalidad || "presencial"}
 
 ${disponibilidadTexto ? `DISPONIBILIDAD REAL DE HORARIOS LIBRES (próximos 7 días):\n${disponibilidadTexto}` : ""}

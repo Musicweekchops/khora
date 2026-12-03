@@ -8,6 +8,7 @@ import pkg from "whatsapp-web.js"
 import {
   construirSystemPrompt,
   esConsultaReagendamientoAlumno,
+  esAgradecimientoODespedida,
   esMensajeDeLlegada,
   esSaludoPuro,
   esTemaSensibleOPersonal,
@@ -341,6 +342,8 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
   ])
 
   if (contextoAlumno?.isActiveStudent) {
+    const apodo = limpiarNombreContacto(conv?.name || "").split(" ")[0]
+    if (apodo && apodo.length >= 2) contextoAlumno.nombreWhatsApp = apodo
     console.log(
       `🎓 [Modo ALUMNO KHORA] ${contextoAlumno.name} (${contextoAlumno.status}) · Pago: ${contextoAlumno.estadoPagoMes}`
     )
@@ -996,6 +999,10 @@ waClient.on("message_create", async (msg) => {
     const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
       incluirDetallesVivos: false,
     })
+    if (alumnoCheck?.isActiveStudent && !msg.hasMedia && esAgradecimientoODespedida(bodyText)) {
+      console.log(`🙏 [Alumno Khora] ${alumnoCheck.name} solo agradeció/se despidió -> sin respuesta.`)
+      return
+    }
     if (alumnoCheck?.isActiveStudent) {
       console.log(`🎓 [Alumno Khora] ${alumnoCheck.name} escribió -> el agente atenderá su consulta de clases.`)
     }
