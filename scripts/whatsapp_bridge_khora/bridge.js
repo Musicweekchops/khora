@@ -535,7 +535,7 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
             contents,
             generationConfig: {
               temperature: 0.45,
-              maxOutputTokens: 450,
+              maxOutputTokens: 2048,
             },
           }),
         })
