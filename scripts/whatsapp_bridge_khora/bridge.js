@@ -1396,6 +1396,14 @@ const server = http.createServer(async (req, res) => {
       })
     }
 
+    if (req.method === "POST" && url.pathname === "/api/guardar-contacto") {
+      const { phone, name, profileType = "", studentName = "" } = await leerBodyJson(req)
+      if (!phone || !name) return sendJson(400, { error: "Falta phone o name" })
+      if (connectionStatus !== "ready") return sendJson(400, { error: "WhatsApp no conectado" })
+      const ok = await guardarContactoWhatsApp(phone, name, { profileType, studentName })
+      return sendJson(200, { ok })
+    }
+
     if (req.method === "POST" && url.pathname === "/api/enviar") {
       const { convId, texto } = await leerBodyJson(req)
       if (!convId || !texto) return sendJson(400, { error: "Falta convId o texto" })
