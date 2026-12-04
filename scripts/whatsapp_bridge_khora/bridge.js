@@ -217,7 +217,7 @@ async function aplicarEtiquetaWhatsApp(convId, temperatura = "TIBIO") {
   }
 }
 
-async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
+async function guardarContactoWhatsApp(phoneDigits, nombreCompleto, { profileType = "", studentName = "" } = {}) {
   try {
     const cleanPhone = normalizarTelefono(phoneDigits)
     const cleanName = String(nombreCompleto || "").trim()
@@ -225,6 +225,7 @@ async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
 
     const parts = cleanName
       .replace(/\blead\s+khora\b/gi, "")
+      .replace(/\(apod\.?[^)]*\)/gi, "")
       .replace(/[·\-–—]+/g, " ")
       .trim()
       .split(/\s+/)
@@ -232,7 +233,15 @@ async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
     if (parts.length === 0) return false
     const firstName = parts[0]
     const resto = parts.slice(1).join(" ")
-    const lastName = resto ? `${resto} · Lead Khora` : "Lead Khora"
+    const isApoderado = String(profileType || "").toUpperCase() === "APODERADO"
+    const studentFirst = limpiarNombreContacto(studentName).split(" ")[0] || ""
+    let lastName = ""
+    if (isApoderado) {
+      const tagApod = studentFirst ? `(Apod. ${studentFirst})` : "(Apod.)"
+      lastName = resto ? `${resto} ${tagApod} · Lead Khora` : `${tagApod} · Lead Khora`
+    } else {
+      lastName = resto ? `${resto} · Lead Khora` : "Lead Khora"
+    }
     const syncToPhone = botConfig.syncToAddressbook !== false
 
     // 1. Intentar API oficial de whatsapp-web.js
@@ -575,6 +584,42 @@ function dividirEnBurbujas(textoLimpio) {
   return [partes[0], partes.slice(1).join("\n\n")]
 }
 
+async function procesarCalificacionLead(convId, payload) {
+  if (!payload) return
+  const conv = syncData.conversaciones[convId]
+  const phoneLead = conv?.phone || (await resolverTelefonoReal(convId))
+  const leadNombre =
+    limpiarNombreContacto(payload.nombre) ||
+    (conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : "")
+  const studentNombre = limpiarNombreContacto(payload.nombre_alumno)
+  const profileType = payload.perfil ? String(payload.perfil).toUpperCase() : null
+  const temp = String(payload.temperatura || "TIBIO").toUpperCase()
+  const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
+  if (leadNombre) {
+    await guardarContactoWhatsApp(phoneLead, leadNombre, {
+      profileType: profileType || "",
+      studentName: studentNombre,
+    })
+  }
+  const saved = await guardarLeadCrmWhatsApp(supabase, {
+    teacherId: botConfig.teacherId,
+    phone: phoneLead,
+    waConvId: convId,
+    name: leadNombre || null,
+    studentName: studentNombre || null,
+    temperature: temp,
+    profileType,
+    modalidad: payload.modalidad || null,
+    summary: payload.resumen || null,
+    waLabel: appliedLabel,
+  })
+  if (saved.ok) {
+    console.log(
+      `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead}${studentNombre ? ` (Alumno: ${studentNombre})` : ""} (${saved.temperature}) · ${payload.resumen || ""}`
+    )
+  }
+}
+
 async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = null, turnoIniciadoEn = 0) {
   // 0. Si Gemini decidió no responder este turno (ej. "muchas gracias", despedida o tema fuera de clases),
   // omitir envío SOLO en este turno SIN bloquear el chat 24h (los temas sensibles graves ya los bloquea esTemaSensibleOPersonal).
@@ -594,9 +639,16 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     return ""
   }
 
-  // 0.5. Si Arnaldo intervino manualmente desde su teléfono mientras Gemini generaba, ABORTAR envío
+  // 0.5. Si Arnaldo intervino manualmente desde su teléfono mientras Gemini generaba, ABORTAR envío de texto
+  // pero igual ejecutar CALIFICAR_LEAD en silencio para no perder el nombre/contacto recién dicho por el lead.
   const lastHuman = ultimoMensajeHumanoPorChat.get(convId) || 0
   if (turnoIniciadoEn > 0 && lastHuman >= turnoIniciadoEn) {
+    const accionesSilenciosas = extraerEtiquetasAccion(textoCrudo)
+    for (const acc of accionesSilenciosas) {
+      if (acc.tipo === "CALIFICAR_LEAD" && acc.payload) {
+        await procesarCalificacionLead(convId, acc.payload).catch(() => {})
+      }
+    }
     console.log(`🛑 [Abortado] Arnaldo ya respondió manualmente en ${convId} mientras se redactaba -> respuesta IA descartada.`)
     return ""
   }
@@ -667,32 +719,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
         })
       }
     } else if (acc.tipo === "CALIFICAR_LEAD" && acc.payload) {
-      const conv = syncData.conversaciones[convId]
-      const phoneLead = conv?.phone || (await resolverTelefonoReal(convId))
-      const leadNombre =
-        limpiarNombreContacto(acc.payload.nombre) ||
-        (conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : "")
-      const temp = String(acc.payload.temperatura || "TIBIO").toUpperCase()
-      const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
-      if (leadNombre) {
-        await guardarContactoWhatsApp(phoneLead, leadNombre)
-      }
-      const saved = await guardarLeadCrmWhatsApp(supabase, {
-        teacherId: botConfig.teacherId,
-        phone: phoneLead,
-        waConvId: convId,
-        name: leadNombre || null,
-        temperature: temp,
-        profileType: acc.payload.perfil || null,
-        modalidad: acc.payload.modalidad || null,
-        summary: acc.payload.resumen || null,
-        waLabel: appliedLabel,
-      })
-      if (saved.ok) {
-        console.log(
-          `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead} (${saved.temperature}) · ${acc.payload.resumen || ""}`
-        )
-      }
+      await procesarCalificacionLead(convId, acc.payload)
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
       const nombre = contextoAlumno?.name || syncData.conversaciones[convId]?.name || convId

@@ -592,7 +592,7 @@ export async function reagendarClaseAlumno(
 
 export async function guardarLeadCrmWhatsApp(
   supabase,
-  { teacherId, phone, waConvId, name, temperature, profileType, modalidad, summary, waLabel }
+  { teacherId, phone, waConvId, name, studentName, temperature, profileType, modalidad, summary, waLabel }
 ) {
   if (!supabase || !teacherId || !phone) return { ok: false, reason: "missing_params" }
   const cleanPhone = normalizarTelefono(phone)
@@ -613,14 +613,22 @@ export async function guardarLeadCrmWhatsApp(
       updated_at: nowIso,
     }
     if (name && String(name).trim().length >= 2) payload.name = String(name).trim()
+    if (studentName && String(studentName).trim().length >= 2) payload.student_name = String(studentName).trim()
     if (profileType) payload.profile_type = String(profileType).trim().toUpperCase()
     if (modalidad) payload.modalidad = String(modalidad).trim().toLowerCase()
     if (summary) payload.summary = String(summary).trim().slice(0, 280)
     if (waLabel) payload.wa_label = String(waLabel).trim()
 
-    const { error } = await supabase
+    let { error } = await supabase
       .from("WhatsAppLead")
       .upsert(payload, { onConflict: "teacher_id,phone" })
+
+    // Respaldo si aún no se aplica la migración 063 (columna student_name)
+    if (error && payload.student_name && /student_name/i.test(error.message || "")) {
+      delete payload.student_name
+      const retry = await supabase.from("WhatsAppLead").upsert(payload, { onConflict: "teacher_id,phone" })
+      error = retry.error
+    }
 
     if (error) {
       console.warn("[CRM Lead] Error guardando WhatsAppLead:", error.message)

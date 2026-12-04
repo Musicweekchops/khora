@@ -15,6 +15,7 @@ interface WhatsAppCrmLead {
   id: string
   phone: string
   name: string | null
+  student_name?: string | null
   temperature: "CALIENTE" | "TIBIO" | "FRIO"
   profile_type: string | null
   modalidad: string | null
@@ -53,7 +54,7 @@ export default function CRMPage() {
         .order("created_at", { ascending: false }),
       supabase
         .from("WhatsAppLead")
-        .select("id, phone, name, temperature, profile_type, modalidad, summary, wa_label, status, last_message_at")
+        .select("*")
         .eq("teacher_id", teacherId)
         .in("status", ["NEW", "CONTACTED"])
         .order("last_message_at", { ascending: false }),
@@ -188,7 +189,11 @@ export default function CRMPage() {
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
                       {wl.profile_type && (
                         <span className="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200">
-                          {wl.profile_type === "APODERADO" ? "👨‍👩‍👧 Apoderado" : "🥁 Adulto"}
+                          {wl.profile_type === "APODERADO"
+                            ? wl.student_name
+                              ? `👨‍👩‍👧 Apoderado de ${wl.student_name}`
+                              : "👨‍👩‍👧 Apoderado"
+                            : "🥁 Adulto"}
                         </span>
                       )}
                       {wl.modalidad && (
