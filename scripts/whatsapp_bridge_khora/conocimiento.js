@@ -82,6 +82,21 @@ export function esMensajeDeLlegada(texto = "") {
   return LLEGADA_REGEX.test(limpio)
 }
 
+// Filtro estricto para ALUMNOS ACTIVOS: el agente SOLO responde mensajes que traten explícitamente
+// de sus clases (agenda, confirmar, cancelar, reagendar, tareas, canciones, anotaciones, pagos o plataforma).
+// Cualquier charla personal o casual ("jaja sipo", "volcanita", "me dejaste loco") se ignora para que responda Arnaldo.
+const CONSULTA_CLASES_ALUMNO_REGEX =
+  /\b(clase|clases|confirmo|confirmar|confirmada|confirmado|sigue\s+en\s+pie|hay\s+clase|tengo\s+clase|esta\s+todo\s+(ok|bien)|todo\s+(ok|bien)\s+para|a\s+que\s+hora|reagendar|re-agendar|cambiar|mover|correr|postergar|posponer|cancelar|suspender|recuperar|recuperacion|no\s+puedo\s+ir|no\s+alcanzo|no\s+voy\s+a\s+poder|faltar|espacio|disponib|horario|horarios|agendar|tarea|tareas|cancion|canciones|tema|temas|repertorio|ejercicio|ejercicios|partitura|partituras|anotacion|anotaciones|apunte|apuntes|nota\s+de\s+clase|notas\s+de\s+clase|khora|plataforma|clave|contrasena|acceso|zoom|meet|link|enlace|pago|pagar|pague|mensualidad|transferencia|transferi|comprobante|suscripcion|mercado\s+pago|boleta|cuota|pendiente)\b/i
+
+export function esConsultaDeClasesAlumno(texto = "") {
+  const limpio = String(texto || "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  if (!limpio) return false
+  return REAGENDAMIENTO_ALUMNO_REGEX.test(limpio) || CONSULTA_CLASES_ALUMNO_REGEX.test(limpio)
+}
+
 export function esConsultaReagendamientoAlumno(texto = "") {
   const limpio = String(texto || "")
     .trim()

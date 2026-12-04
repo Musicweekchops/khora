@@ -7,6 +7,7 @@ import qrcode from "qrcode-terminal"
 import pkg from "whatsapp-web.js"
 import {
   construirSystemPrompt,
+  esConsultaDeClasesAlumno,
   esConsultaReagendamientoAlumno,
   esAgradecimientoODespedida,
   esMensajeDeLlegada,
@@ -1168,18 +1169,31 @@ waClient.on("message_create", async (msg) => {
       return
     }
 
-    // 4.5. ALUMNOS ACTIVOS de Khora: el agente atiende TODO lo relacionado con sus clases
-    // (tareas, canciones, anotaciones, confirmar, cancelar, reagendar, audios). Si el tema no es de clases,
-    // la IA devuelve [[SILENCIO_HUMANO]] y avisa por Push (silencio corto, no 24h).
+    // 4.5. ALUMNOS ACTIVOS de Khora: filtro DURO — el agente SOLO responde si el mensaje (texto o audio transcrito)
+    // trata explícitamente de sus clases (agenda, confirmar, cancelar, reagendar, tareas, canciones, anotaciones, pagos, plataforma).
+    // Cualquier charla personal/casual ("jaja sipo", "volcanita", chistes) se ignora sin llamar a Gemini.
     const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
       incluirDetallesVivos: false,
     })
-    if (alumnoCheck?.isActiveStudent && !msg.hasMedia && esAgradecimientoODespedida(bodyText)) {
-      console.log(`🙏 [Alumno Khora] ${alumnoCheck.name} solo agradeció/se despidió -> sin respuesta.`)
-      return
-    }
     if (alumnoCheck?.isActiveStudent) {
-      console.log(`🎓 [Alumno Khora] ${alumnoCheck.name} escribió -> el agente atenderá su consulta de clases.`)
+      // Si Arnaldo escribió manualmente en este chat hace menos de 2h (incluso tras reiniciar el bridge), respetar conversación humana
+      const ultimoHumanoPersistido = [...(syncData.conversaciones[convId]?.mensajes || [])]
+        .reverse()
+        .find((m) => m.fromMe && !m.isBot)
+      if (ultimoHumanoPersistido && Date.now() - (ultimoHumanoPersistido.timestamp || 0) < 2 * 60 * 60_000) {
+        console.log(`🤫 [Alumno Khora] Arnaldo habló manualmente con ${alumnoCheck.name} hace <2h -> silencio para no interrumpir.`)
+        return
+      }
+      if (!msg.hasMedia && esAgradecimientoODespedida(textoEfectivo)) {
+        console.log(`🙏 [Alumno Khora] ${alumnoCheck.name} solo agradeció/se despidió -> sin respuesta.`)
+        return
+      }
+      const esImagenSinTexto = msg.hasMedia && !esAudioEntrante && !textoEfectivo
+      if (!esImagenSinTexto && !esConsultaDeClasesAlumno(textoEfectivo)) {
+        console.log(`🤫 [Alumno Khora] ${alumnoCheck.name} escribió algo fuera de clases ("${textoEfectivo.slice(0, 60)}") -> silencio, responde Arnaldo.`)
+        return
+      }
+      console.log(`🎓 [Alumno Khora] ${alumnoCheck.name} consultó sobre sus clases -> atendiendo.`)
     }
 
     // 5. Smart Gap (Debounce Adaptativo): 20s si es saludo puro, 4.5s si es consulta sustantiva o multimedia
