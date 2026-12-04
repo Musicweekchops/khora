@@ -261,6 +261,7 @@ export function construirSystemPrompt({
   contextoAlumno = null,
   disponibilidadTexto = "",
   nombrePerfilLimpio = "",
+  turnosCliente = 0,
 }) {
   // MODO 1: Alumno activo/prueba reconocido en Khora -> Modo Alumno Khora (Soporte/Agenda/Tareas/Pagos)
   if (contextoAlumno && contextoAlumno.isActiveStudent) {
@@ -306,7 +307,9 @@ export function construirSystemPrompt({
     : `\nCONTEXTO DEL CONTACTO: No figura como alumno activo por teléfono (trátalo como interesado o apoderado).\n${
         nombrePerfilLimpio
           ? `- NOMBRE VISIBLE EN WHATSAPP: "${nombrePerfilLimpio}" (ya sabes cómo se llama — NO le preguntes cómo se llama; trátalo por su primer nombre de forma natural).`
-          : `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE (su perfil solo muestra emojis, símbolos o su número). Si aún no ha dicho su nombre en el historial, pregúntale naturalmente ("¿Con quién hablo?" o "¿Cómo te llamas?") una vez que ya esté conversando (a partir del Paso 2 o 3, nunca en el saludo inicial ni juntándolo con otra pregunta).`
+          : turnosCliente >= 3
+            ? `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE (su perfil solo muestra emojis, símbolos o número) y ya llevan ${turnosCliente} interacciones. Si aún no ha dicho su nombre en el historial, aprovecha este turno para preguntárselo con naturalidad y cercanía (ej. "Sorry, nunca te pregunté tu nombre 😅").`
+            : `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE todavía, pero recién van empezando (${turnosCliente} mensajes) — NO preguntes su nombre todavía; enfócate en conversar.`
       }`
 
   const ahoraPrompt = new Date()

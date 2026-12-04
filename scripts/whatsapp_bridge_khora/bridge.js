@@ -448,6 +448,9 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
 
   const nombrePerfilLimpio =
     conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : ""
+  const turnosCliente = (conv?.mensajes || []).filter(
+    (m) => !m.fromMe && m.type !== "notification_template" && (m.body || "").trim() !== ""
+  ).length
 
   const systemPrompt = construirSystemPrompt({
     config: botConfig,
@@ -455,6 +458,7 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     contextoAlumno,
     disponibilidadTexto,
     nombrePerfilLimpio,
+    turnosCliente,
   })
 
   const cutoffMs = Date.now() - 48 * 60 * 60 * 1000
