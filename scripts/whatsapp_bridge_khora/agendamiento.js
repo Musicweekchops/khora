@@ -379,7 +379,8 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
         .eq("teacher_id", teacherId)
         .gte("date", todayStr)
         .lte("date", endStr)
-        .in("status", ["SCHEDULED", "COMPLETED"]),
+        .neq("status", "CANCELLED")
+        .neq("status", "CANCELLED_BY_STUDENT"),
       supabase
         .from("Booking")
         .select("date, start_time, end_time, status")
@@ -499,7 +500,8 @@ export async function reagendarClaseAlumno(
         .select("id, start_time, end_time, status")
         .eq("teacher_id", teacherId)
         .eq("date", fechaDestino)
-        .in("status", ["SCHEDULED", "COMPLETED"]),
+        .neq("status", "CANCELLED")
+        .neq("status", "CANCELLED_BY_STUDENT"),
       supabase
         .from("Booking")
         .select("id, start_time, end_time, status")
