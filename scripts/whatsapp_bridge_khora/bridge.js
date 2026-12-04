@@ -370,6 +370,54 @@ async function descargarMediaConReintentos(msg) {
   return job
 }
 
+async function transcribirAudioGemini(mediaInfo) {
+  if (!GEMINI_API_KEY || !mediaInfo?.base64) return ""
+  const modelos = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+  for (const model of modelos) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 35_000)
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: "Transcribe literalmente palabra por palabra este audio en español (Chile). Respeta términos musicales o de batería (hi-hat, ride, crash, caja, bombo, toms, doble pedal, platillos, etc.). Devuelve ÚNICAMENTE la transcripción exacta, sin comentarios, sin comillas y sin resumir.",
+                },
+                {
+                  inlineData: {
+                    mimeType: mediaInfo.mimeType,
+                    data: mediaInfo.base64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.0, maxOutputTokens: 600 },
+        }),
+      })
+      clearTimeout(timer)
+      if (!res.ok) continue
+      const data = await res.json()
+      const txt = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || "")
+        .join("")
+        .trim()
+      if (txt) return txt
+    } catch (err) {
+      clearTimeout(timer)
+      console.warn(`[Audio STT] Error con ${model}:`, err?.message || err)
+    }
+  }
+  return ""
+}
+
 // =============================================================================
 // Llamada a Gemini (con ruteo inteligente para audio y timeout adaptativo)
 // =============================================================================
@@ -966,13 +1014,29 @@ waClient.on("message_create", async (msg) => {
 
     const esAudioEntrante = msg.type === "ptt" || msg.type === "audio"
     let mediaInfo = null
+    let transcripcionAudio = ""
     if (msg.hasMedia || esAudioEntrante) {
       mediaInfo = await descargarMediaConReintentos(msg)
       if (mediaInfo) {
-        mediaRecientePorChat.set(convId, {
-          ...mediaInfo,
-          expiresAt: Date.now() + 6 * 60_000,
-        })
+        if (mediaInfo.isAudio) {
+          // PASO 1: Transcribir literalmente palabra por palabra ANTES de analizar/responder
+          transcripcionAudio = await transcribirAudioGemini(mediaInfo)
+          if (transcripcionAudio) {
+            console.log(`📝 [Audio transcrito] ${senderName || phone}: "${transcripcionAudio}"`)
+          } else {
+            console.warn(`⚠️ [Audio STT] Transcripción vacía, se adjuntará audio crudo como respaldo.`)
+            mediaRecientePorChat.set(convId, {
+              ...mediaInfo,
+              expiresAt: Date.now() + 6 * 60_000,
+            })
+          }
+        } else {
+          // Imágenes / documentos: mantener en caché para análisis multimodal
+          mediaRecientePorChat.set(convId, {
+            ...mediaInfo,
+            expiresAt: Date.now() + 6 * 60_000,
+          })
+        }
       } else if (esAudioEntrante) {
         // Si falló la descarga del audio, NO enviar "[Nota de voz]" vacío a Gemini (alucinaría):
         // avisar a Arnaldo por Push para que lo escuche.
@@ -995,22 +1059,25 @@ waClient.on("message_create", async (msg) => {
       quotedBody = String(q?.body || "").trim()
     }
 
+    const textoEfectivo = bodyText || transcripcionAudio
     registrarMensajeEnHistorial(convId, {
       fromMe: false,
       isBot: false,
       senderName,
       phone,
       quotedBody,
-      body: bodyText || (mediaInfo?.isAudio ? "[Nota de voz]" : msg.hasMedia ? "[Imagen/Archivo]" : ""),
+      body: transcripcionAudio
+        ? `[Audio transcrito]: ${transcripcionAudio}`
+        : bodyText || (mediaInfo?.isAudio ? "[Nota de voz]" : msg.hasMedia ? "[Imagen/Archivo]" : ""),
       type: msg.type,
       timestamp: Date.now(),
     })
 
     const labelContacto = senderName || `+${phone}`
-    console.log(`📩 [Entrante] ${labelContacto} (+${phone}): "${(bodyText || `[${msg.type}]`).slice(0, 100)}"`)
+    console.log(`📩 [Entrante] ${labelContacto} (+${phone}): "${(textoEfectivo || `[${msg.type}]`).slice(0, 120)}"`)
 
     // 3.1. BLINDAJE CRÍTICO: Temas sensibles / duelo / salud / crisis personal -> SILENCIO ABSOLUTO 24h + Push
-    if (esTemaSensibleOPersonal(bodyText)) {
+    if (esTemaSensibleOPersonal(textoEfectivo)) {
       if (debounceTimers.has(convId)) {
         clearTimeout(debounceTimers.get(convId))
         debounceTimers.delete(convId)
@@ -1251,6 +1318,24 @@ const server = http.createServer(async (req, res) => {
         sugerencia: limpiarEtiquetas(rawText),
         acciones: extraerEtiquetasAccion(rawText),
         model,
+      })
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/transcribir-ultimo-audio") {
+      const { convId } = await leerBodyJson(req)
+      if (!convId) return sendJson(400, { error: "Falta convId" })
+      if (connectionStatus !== "ready") return sendJson(400, { error: "WhatsApp no conectado" })
+      const chat = await waClient.getChatById(convId)
+      const msgs = await chat.fetchMessages({ limit: 20 })
+      const audioMsg = [...msgs].reverse().find((m) => !m.fromMe && (m.type === "ptt" || m.type === "audio"))
+      if (!audioMsg) return sendJson(404, { error: "No encontré audio entrante reciente en este chat" })
+      const info = await descargarMediaConReintentos(audioMsg)
+      if (!info) return sendJson(500, { error: "No se pudo descargar el audio desde WhatsApp" })
+      const transcripcion = await transcribirAudioGemini(info)
+      return sendJson(200, {
+        ok: true,
+        timestamp: audioMsg.timestamp ? audioMsg.timestamp * 1000 : null,
+        transcripcion,
       })
     }
 
