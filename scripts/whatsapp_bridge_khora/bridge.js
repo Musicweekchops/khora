@@ -446,11 +446,15 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     console.log(`🎯 [Modo PROSPECTO] ${conv?.name || phone} (+${phone})`)
   }
 
+  const nombrePerfilLimpio =
+    conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : ""
+
   const systemPrompt = construirSystemPrompt({
     config: botConfig,
     textoUsuario: ultimoTexto,
     contextoAlumno,
     disponibilidadTexto,
+    nombrePerfilLimpio,
   })
 
   const cutoffMs = Date.now() - 48 * 60 * 60 * 1000
@@ -1322,12 +1326,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/transcribir-ultimo-audio") {
-      const { convId } = await leerBodyJson(req)
+      const { convId, index = 0 } = await leerBodyJson(req)
       if (!convId) return sendJson(400, { error: "Falta convId" })
       if (connectionStatus !== "ready") return sendJson(400, { error: "WhatsApp no conectado" })
       const chat = await waClient.getChatById(convId)
-      const msgs = await chat.fetchMessages({ limit: 20 })
-      const audioMsg = [...msgs].reverse().find((m) => !m.fromMe && (m.type === "ptt" || m.type === "audio"))
+      const msgs = await chat.fetchMessages({ limit: 25 })
+      const audioMsgs = [...msgs].reverse().filter((m) => !m.fromMe && (m.type === "ptt" || m.type === "audio"))
+      const audioMsg = audioMsgs[Number(index) || 0]
       if (!audioMsg) return sendJson(404, { error: "No encontré audio entrante reciente en este chat" })
       const info = await descargarMediaConReintentos(audioMsg)
       if (!info) return sendJson(500, { error: "No se pudo descargar el audio desde WhatsApp" })
