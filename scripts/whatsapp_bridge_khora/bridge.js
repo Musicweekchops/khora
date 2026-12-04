@@ -223,9 +223,16 @@ async function guardarContactoWhatsApp(phoneDigits, nombreCompleto) {
     const cleanName = String(nombreCompleto || "").trim()
     if (cleanPhone.length < 8 || cleanName.length < 2 || /^\d+$/.test(cleanName)) return false
 
-    const parts = cleanName.split(/\s+/)
+    const parts = cleanName
+      .replace(/\blead\s+khora\b/gi, "")
+      .replace(/[·\-–—]+/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+    if (parts.length === 0) return false
     const firstName = parts[0]
-    const lastName = parts.slice(1).join(" ") || "Lead Khora"
+    const resto = parts.slice(1).join(" ")
+    const lastName = resto ? `${resto} · Lead Khora` : "Lead Khora"
     const syncToPhone = botConfig.syncToAddressbook !== false
 
     // 1. Intentar API oficial de whatsapp-web.js
