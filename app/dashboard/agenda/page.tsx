@@ -359,6 +359,15 @@ export default function AgendaPage() {
         throw classErr
       }
 
+      // Si el alumno estaba como PROSPECT, subirlo automáticamente a TRIAL (Clase de prueba)
+      if (bookingStudentId) {
+        await supabase
+          .from("StudentProfile")
+          .update({ status: "TRIAL" })
+          .eq("id", bookingStudentId)
+          .eq("status", "PROSPECT")
+      }
+
       // PASO 4: Notificaciones
       const friendlyDate = new Date(selectedBooking.date + "T12:00").toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" })
       const friendlyTime = selectedBooking.start_time.slice(0, 5)
@@ -547,6 +556,13 @@ export default function AgendaPage() {
     if (insertErr) {
       toast.error("Error al crear la clase: " + insertErr.message)
     } else {
+      if (quickForm.student_id) {
+        await supabase
+          .from("StudentProfile")
+          .update({ status: "TRIAL" })
+          .eq("id", quickForm.student_id)
+          .eq("status", "PROSPECT")
+      }
       toast.success("Clase agendada con éxito")
     }
 

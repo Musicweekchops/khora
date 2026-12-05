@@ -690,6 +690,11 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                     🥁 Newsletter
                   </span>
                 )}
+                {student.lead_source === "KHORA_AGENT" && (
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-700 border border-emerald-200">
+                    🤖 Khora Agente
+                  </span>
+                )}
                 {student.is_dependent && (
                   <span
                     title={`Cuenta asociada sin vista de pagos${student.billing_contact_name ? ` · Apoderado: ${student.billing_contact_name}` : ""}${student.child_username ? ` · Usuario: ${student.child_username}` : ""}`}
@@ -848,7 +853,10 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
             <div className="bg-white rounded-3xl border border-neutral-100 p-6 space-y-4">
               <h3 className="font-black text-neutral-900 flex items-center gap-2"><span className="w-2 h-5 bg-violet-500 rounded-full" /> Información</h3>
               <InfoRow label="Estado" value={sc.label} />
-              <InfoRow label="Fuente" value={student.lead_source || "—"} />
+              <InfoRow
+                label="Fuente"
+                value={student.lead_source === "KHORA_AGENT" ? "🤖 Khora Agente (WhatsApp IA)" : student.lead_source || "—"}
+              />
               <InfoRow label="Día preferido" value={student.preferred_day || "—"} />
               <InfoRow label="Hora preferida" value={student.preferred_time || "—"} />
               <InfoRow label="Miembro desde" value={new Date(student.created_at).toLocaleDateString("es-CL")} />

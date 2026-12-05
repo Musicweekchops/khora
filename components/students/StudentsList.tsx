@@ -316,6 +316,11 @@ export default function StudentsList() {
                                 🥁 Newsletter
                               </span>
                             )}
+                            {s.lead_source === "KHORA_AGENT" && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                🤖 Khora Agente
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] md:hidden text-neutral-500 mt-0.5">{s.email}</p>
                           <div className="flex gap-1 mt-1 flex-wrap">

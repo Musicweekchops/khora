@@ -675,6 +675,10 @@ async function procesarCalificacionLead(convId, payload) {
     (conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : "")
   const studentNombre = limpiarNombreContacto(payload.nombre_alumno)
   const profileType = payload.perfil ? String(payload.perfil).toUpperCase() : null
+  if (conv && profileType) {
+    conv.profileType = profileType
+    guardarSyncData()
+  }
   const temp = String(payload.temperatura || "TIBIO").toUpperCase()
   const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
   if (leadNombre) {
@@ -859,6 +863,29 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       .replace(/\n{3,}/g, "\n\n")
       .trim()
     console.log(`🔒 [Link] Se quitó el link porque se pidió permiso en el mismo turno (${convId}).`)
+  }
+
+  // 2.1.5. Enriquecer cualquier link khora.cl/agendar enviado con src=khora_agent y role=apoderado si corresponde
+  if (/https?:\/\/\S*khora\.cl\/agendar\S*/i.test(textoLimpio)) {
+    const convInfo = syncData.conversaciones[convId]
+    const isApod =
+      convInfo?.profileType === "APODERADO" ||
+      /\b(mi\s+(hij[oa]|niñ[oa]|sobrin[oa])|soy\s+apoderad[oa]|para\s+mi\s+(hij[oa]|niñ[oa]))\b/i.test(
+        (convInfo?.mensajes || []).map((m) => m.body || "").join(" ")
+      )
+    textoLimpio = textoLimpio.replace(/https?:\/\/[^\s]*khora\.cl\/agendar[^\s]*/gi, (rawUrl) => {
+      try {
+        const u = new URL(rawUrl)
+        if (!u.searchParams.has("p") && !u.searchParams.has("teacher")) {
+          u.searchParams.set("p", "arnaldo-allende-fdaa")
+        }
+        if (!u.searchParams.has("src")) u.searchParams.set("src", "khora_agent")
+        if (isApod && !u.searchParams.has("role")) u.searchParams.set("role", "apoderado")
+        return u.toString()
+      } catch {
+        return rawUrl
+      }
+    })
   }
 
   // 2.2. Candado duro: el agente nunca envía datos bancarios (solo Arnaldo)

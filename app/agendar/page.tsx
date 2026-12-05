@@ -71,6 +71,7 @@ function PublicBookingPage() {
   const teacherSlug = searchParams.get("p") || searchParams.get("teacher")
   const academySlug = searchParams.get("a")
   const srcParam = searchParams.get("src")
+  const roleParam = searchParams.get("role")
   const initialFlow = searchParams.get("flow") as "regular" | "nuevo" | "login" | "registro" | null
 
   const [academy, setAcademy] = useState<Academy | null>(null)
@@ -105,7 +106,8 @@ function PublicBookingPage() {
   const [loggingIn, setLoggingIn] = useState(false)
 
   // Register State
-  const [registerForm, setRegisterForm] = useState({ name: "", email: "", phone: "", password: "" })
+  const [isGuardianReg, setIsGuardianReg] = useState(roleParam === "apoderado")
+  const [registerForm, setRegisterForm] = useState({ name: "", email: "", phone: "", password: "", childName: "" })
   const [registering, setRegistering] = useState(false)
 
   // Regular student actions and states
@@ -204,16 +206,18 @@ function PublicBookingPage() {
     }
   }, [profile])
 
-  // Prefill form if logged in as student
+  // Prefill form if logged in as student or guardian
   useEffect(() => {
-    if (profile && profile.role === "STUDENT") {
+    if (profile && (profile.role === "STUDENT" || profile.role === "GUARDIAN")) {
       setFormData(prev => ({
         ...prev,
         name: profile.name || "",
         email: profile.email || "",
         phone: profile.phone || "",
       }))
-      loadStudentLimits()
+      if (profile.role === "STUDENT") {
+        loadStudentLimits()
+      }
     }
   }, [profile])
 
@@ -698,6 +702,10 @@ function PublicBookingPage() {
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault()
     if (!registerForm.name || !registerForm.email || !registerForm.password || !selectedTeacher) return
+    if (isGuardianReg && !registerForm.childName.trim()) {
+      setError("Por favor ingresa el nombre completo de tu hijo/a (quien tomará las clases).")
+      return
+    }
 
     setRegistering(true)
     setError("")
@@ -718,7 +726,10 @@ function PublicBookingPage() {
           password: registerForm.password.trim(),
           name: registerForm.name.trim(),
           phone: registerForm.phone.trim() || null,
-          teacher_id: selectedTeacher.id
+          teacher_id: selectedTeacher.id,
+          is_guardian_registration: isGuardianReg,
+          child_name: isGuardianReg ? registerForm.childName.trim() : "",
+          source: srcParam || ""
         })
       })
 
@@ -735,41 +746,7 @@ function PublicBookingPage() {
 
       if (loginErr) throw loginErr
 
-      // Notificar al profesor por Push que se registró un nuevo alumno (con atribución Khora Agente si aplica)
-      if (selectedTeacher?.user_id) {
-        const origenTag = srcParam === "khora_agent" ? " (vía Khora Agente 🤖)" : ""
-        supabase.functions.invoke("notify-teacher-push", {
-          body: {
-            type: "CUSTOM",
-            customParams: {
-              teacherUserId: selectedTeacher.user_id,
-              studentName: registerForm.name,
-              date: new Date().toISOString().slice(0, 10),
-              time: new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false }),
-              title: `🆕 Nuevo alumno registrado${origenTag}`,
-              message: `${registerForm.name} creó su cuenta en Khora (${registerForm.email}).`,
-              url: "/dashboard/alumnos",
-            },
-          },
-        }).catch((err) => console.error("Error sending registration push:", err))
-      }
-
-      // Si viene desde Khora Agente (o coincide su teléfono en WhatsAppLead), marcar lead como CONVERTED
-      const cleanRegPhone = String(registerForm.phone || "").replace(/\D/g, "")
-      if (selectedTeacher?.id && cleanRegPhone.length >= 8) {
-        supabase
-          .from("WhatsAppLead")
-          .update({
-            status: "CONVERTED",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("teacher_id", selectedTeacher.id)
-          .ilike("phone", `%${cleanRegPhone.slice(-8)}`)
-          .then(() => {})
-          .catch(() => {})
-      }
-
-      window.location.href = "/dashboard/tareas"
+      window.location.href = isGuardianReg ? "/dashboard" : "/dashboard/tareas"
 
     } catch (err: any) {
       setError(err.message || "Ocurrió un error inesperado al registrar la cuenta.")
@@ -1169,6 +1146,18 @@ function PublicBookingPage() {
 
       if (insertErr) throw insertErr
 
+      // Si quien agenda ya tiene perfil PROSPECT (o coincide con Khora Agente), subir automáticamente a TRIAL (Clase de prueba)
+      if (profile?.studentProfileId) {
+        await supabase
+          .from("StudentProfile")
+          .update({
+            status: "TRIAL",
+            ...(srcParam === "khora_agent" ? { lead_source: "KHORA_AGENT" } : {}),
+          })
+          .eq("id", profile.studentProfileId)
+          .eq("status", "PROSPECT")
+      }
+
       // Format friendly dates for transactional emails
       const friendlyDate = new Date(formData.date + "T12:00").toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" })
       const friendlyTime = formatTime(startTime)
@@ -1478,19 +1467,83 @@ function PublicBookingPage() {
                   <div className="text-center">
                     <UserPlus className="w-10 h-10 text-violet-400 mx-auto mb-3" />
                     <h2 className="text-lg font-black text-neutral-900 uppercase tracking-wider">Crear Cuenta</h2>
-                    <p className="text-xs text-neutral-500 mt-1">Crea tu cuenta de alumno para acceder a la escuela.</p>
+                    <p className="text-xs text-neutral-500 mt-1">
+                      {isGuardianReg
+                        ? "Crea tu cuenta de Apoderado y asocia a tu hijo/a."
+                        : "Crea tu cuenta de alumno para acceder a la escuela."}
+                    </p>
                   </div>
-                  <form onSubmit={handleRegister} className="space-y-4 mt-6">
+
+                  {/* Selector rápido: Adulto vs Apoderado inscribiendo a su hijo/a */}
+                  <div className="grid grid-cols-2 gap-2 p-1 bg-neutral-100 rounded-2xl mt-5">
+                    <button
+                      type="button"
+                      onClick={() => setIsGuardianReg(false)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-black transition-all ${
+                        !isGuardianReg
+                          ? "bg-white text-violet-700 shadow-sm"
+                          : "text-neutral-500 hover:text-neutral-800"
+                      }`}
+                    >
+                      🥁 Es para mí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsGuardianReg(true)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-black transition-all ${
+                        isGuardianReg
+                          ? "bg-white text-violet-700 shadow-sm"
+                          : "text-neutral-500 hover:text-neutral-800"
+                      }`}
+                    >
+                      👨‍👩‍👧 Inscribo a mi hijo/a
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleRegister} className="space-y-4 mt-5">
                     <div>
-                      <label className="kh-label block text-[10px] text-neutral-400">Nombre Completo</label>
-                      <input type="text" required value={registerForm.name} onChange={e => setRegisterForm(p => ({ ...p, name: e.target.value }))} className="kh-input bg-white border-neutral-200 text-neutral-900" placeholder="Ej: Daniel Gómez" />
+                      <label className="kh-label block text-[10px] text-neutral-400">
+                        {isGuardianReg ? "Tu Nombre Completo (Apoderado)" : "Nombre Completo"}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={registerForm.name}
+                        onChange={e => setRegisterForm(p => ({ ...p, name: e.target.value }))}
+                        className="kh-input bg-white border-neutral-200 text-neutral-900"
+                        placeholder={isGuardianReg ? "Ej: Iris Vergara" : "Ej: Daniel Gómez"}
+                      />
+                    </div>
+
+                    {isGuardianReg && (
+                      <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2">
+                        <label className="kh-label block text-[10px] text-sky-700 font-black">
+                          Nombre Completo de tu Hijo/a (Alumno)
+                        </label>
+                        <input
+                          type="text"
+                          required={isGuardianReg}
+                          value={registerForm.childName}
+                          onChange={e => setRegisterForm(p => ({ ...p, childName: e.target.value }))}
+                          className="kh-input bg-white border-sky-200 text-neutral-900"
+                          placeholder="Ej: Cristóbal del Villar"
+                        />
+                        <p className="text-[11px] text-sky-700/90 leading-snug">
+                          Crearemos tu Portal de Apoderado (clases y pagos) y una cuenta separada para tu hijo/a (solo tareas y videos).
+                        </p>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="kh-label block text-[10px] text-neutral-400">
+                        {isGuardianReg ? "Tu Correo Electrónico (Apoderado)" : "Correo Electrónico"}
+                      </label>
+                      <input type="email" required value={registerForm.email} onChange={e => setRegisterForm(p => ({ ...p, email: e.target.value }))} className="kh-input bg-white border-neutral-200 text-neutral-900" placeholder="correo@ejemplo.com" />
                     </div>
                     <div>
-                      <label className="kh-label block text-[10px] text-neutral-400">Correo Electrónico</label>
-                      <input type="email" required value={registerForm.email} onChange={e => setRegisterForm(p => ({ ...p, email: e.target.value }))} className="kh-input bg-white border-neutral-200 text-neutral-900" placeholder="daniel@ejemplo.com" />
-                    </div>
-                    <div>
-                      <label className="kh-label block text-[10px] text-neutral-400">Teléfono / WhatsApp</label>
+                      <label className="kh-label block text-[10px] text-neutral-400">
+                        {isGuardianReg ? "Tu WhatsApp (Apoderado)" : "Teléfono / WhatsApp"}
+                      </label>
                       <input type="tel" required value={registerForm.phone} onChange={e => setRegisterForm(p => ({ ...p, phone: e.target.value }))} className="kh-input bg-white border-neutral-200 text-neutral-900" placeholder="+56912345678" />
                     </div>
                     <div>
