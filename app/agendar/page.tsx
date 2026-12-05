@@ -70,6 +70,7 @@ function PublicBookingPage() {
   const searchParams = useSearchParams()
   const teacherSlug = searchParams.get("p") || searchParams.get("teacher")
   const academySlug = searchParams.get("a")
+  const srcParam = searchParams.get("src")
   const initialFlow = searchParams.get("flow") as "regular" | "nuevo" | "login" | "registro" | null
 
   const [academy, setAcademy] = useState<Academy | null>(null)
@@ -733,6 +734,40 @@ function PublicBookingPage() {
       })
 
       if (loginErr) throw loginErr
+
+      // Notificar al profesor por Push que se registró un nuevo alumno (con atribución Khora Agente si aplica)
+      if (selectedTeacher?.user_id) {
+        const origenTag = srcParam === "khora_agent" ? " (vía Khora Agente 🤖)" : ""
+        supabase.functions.invoke("notify-teacher-push", {
+          body: {
+            type: "CUSTOM",
+            customParams: {
+              teacherUserId: selectedTeacher.user_id,
+              studentName: registerForm.name,
+              date: new Date().toISOString().slice(0, 10),
+              time: new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false }),
+              title: `🆕 Nuevo alumno registrado${origenTag}`,
+              message: `${registerForm.name} creó su cuenta en Khora (${registerForm.email}).`,
+              url: "/dashboard/alumnos",
+            },
+          },
+        }).catch((err) => console.error("Error sending registration push:", err))
+      }
+
+      // Si viene desde Khora Agente (o coincide su teléfono en WhatsAppLead), marcar lead como CONVERTED
+      const cleanRegPhone = String(registerForm.phone || "").replace(/\D/g, "")
+      if (selectedTeacher?.id && cleanRegPhone.length >= 8) {
+        supabase
+          .from("WhatsAppLead")
+          .update({
+            status: "CONVERTED",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("teacher_id", selectedTeacher.id)
+          .ilike("phone", `%${cleanRegPhone.slice(-8)}`)
+          .then(() => {})
+          .catch(() => {})
+      }
 
       window.location.href = "/dashboard/tareas"
 
