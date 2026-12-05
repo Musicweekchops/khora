@@ -1277,9 +1277,9 @@ waClient.on("message_create", async (msg) => {
       return
     }
 
-    // 3.5. Detección inteligente de llegada ("Llegué", "Llegando", "Estoy afuera")
+    // 3.5. Detección inteligente de llegada ("Llegué", "Llegamos", "Estamos afuera", "Estoy abajo")
     // SOLO aplica a ALUMNOS ACTIVOS de Khora (nunca a prospectos nuevos que hablan de otra cosa)
-    if (!msg.hasMedia && esMensajeDeLlegada(bodyText)) {
+    if (textoEfectivo && esMensajeDeLlegada(textoEfectivo)) {
       const alumnoLlegando = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
         incluirDetallesVivos: false,
       })
@@ -1312,7 +1312,8 @@ waClient.on("message_create", async (msg) => {
               console.log(`🥁 [Llegada] Clase en curso detectada en agenda -> respondiendo "Estoy en una clase, voy altiro!"`)
               await enviarRespuestaConSeguridad(convId, "Estoy en una clase, voy altiro!", alumnoLlegando)
             } else {
-              console.log(`✅ [Llegada] En el estudio y sin clase en curso -> solo Push enviado.`)
+              console.log(`✅ [Llegada] En el estudio y sin clase en curso -> respondiendo "Voy!"`)
+              await enviarRespuestaConSeguridad(convId, "Voy!", alumnoLlegando)
             }
           }
         }
