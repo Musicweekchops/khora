@@ -68,7 +68,7 @@ function cargarConfig() {
       modo: "whitelist",
       whitelist: [],
       teacherId: "c11c7098-758d-45e2-84cf-f6552af6c5db",
-      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      trialBookingUrl: "https://khora.cl/agendar?p=arnaldo-allende-fdaa",
       mpSubscriptionLink: "",
       contactEmail: "arnaldoallendeb@gmail.com",
       syncToAddressbook: true,

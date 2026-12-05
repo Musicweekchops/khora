@@ -38,7 +38,7 @@ test("detectarModulosRelevantes inyecta solo los módulos pertinentes", () => {
 test("construirSystemPrompt incluye tarifas reales y prohibiciones estrictas", () => {
   const prompt = construirSystemPrompt({
     config: {
-      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      trialBookingUrl: "https://khora.cl/agendar?p=arnaldo-allende-fdaa",
       mpSubscriptionLink: "https://mpago.la/test",
       reglasPersonalizadas: [],
       correcciones: [],
@@ -90,7 +90,7 @@ test("esMensajeDeLlegada detecta avisos de llegada y no consultas largas", () =>
 test("construirSystemPrompt activa Modo ALUMNO KHORA con tareas, agenda y cero ventas para alumnos activos", () => {
   const prompt = construirSystemPrompt({
     config: {
-      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      trialBookingUrl: "https://khora.cl/agendar?p=arnaldo-allende-fdaa",
       mpSubscriptionLink: "https://mpago.la/test",
       reglasPersonalizadas: [],
       correcciones: [],
@@ -133,7 +133,7 @@ test("esTemaSensibleOPersonal detecta duelos, salud y crisis personales para gua
 test("construirSystemPrompt activa Modo EX-ALUMNO con saludo 'Tanto tiempo' para PAUSED/INACTIVE", () => {
   const prompt = construirSystemPrompt({
     config: {
-      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      trialBookingUrl: "https://khora.cl/agendar?p=arnaldo-allende-fdaa",
       mpSubscriptionLink: "https://mpago.la/test",
       reglasPersonalizadas: [],
       correcciones: [],
@@ -156,7 +156,7 @@ test("construirSystemPrompt activa Modo EX-ALUMNO con saludo 'Tanto tiempo' para
 test("construirSystemPrompt exige preguntar día/horario primero y pedir permiso antes de enviar links", () => {
   const prompt = construirSystemPrompt({
     config: {
-      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      trialBookingUrl: "https://khora.cl/agendar?p=arnaldo-allende-fdaa",
       mpSubscriptionLink: "https://mpago.la/test",
       communityUrl: "https://khora.cl/comunidad",
       reglasPersonalizadas: [],

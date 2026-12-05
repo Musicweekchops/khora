@@ -68,7 +68,7 @@ export default function AgendarPageWrapper() {
 
 function PublicBookingPage() {
   const searchParams = useSearchParams()
-  const teacherSlug = searchParams.get("p")
+  const teacherSlug = searchParams.get("p") || searchParams.get("teacher")
   const academySlug = searchParams.get("a")
   const initialFlow = searchParams.get("flow") as "regular" | "nuevo" | "login" | "registro" | null
 
