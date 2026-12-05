@@ -847,8 +847,33 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   }
 
   // 2. Limpieza doble obligatoria de etiquetas antes de enviar
-  const textoLimpio = textoOverride || limpiarEtiquetas(textoCrudo)
+  let textoLimpio = textoOverride || limpiarEtiquetas(textoCrudo)
   if (!textoLimpio) return ""
+
+  // 2.1. Candado duro: si en el MISMO turno pregunta "¿te mando el link?" y además pega el link, quitar el link
+  // (el link solo se envía cuando el cliente responde que sí en el turno siguiente).
+  const preguntaPermisoLink = /te\s+(mando|env[ií]o|paso|dejo)\s+el\s+link[^?]*\?/i.test(textoLimpio)
+  if (preguntaPermisoLink && /https?:\/\/\S*khora\.cl\/agendar\S*/i.test(textoLimpio)) {
+    textoLimpio = textoLimpio
+      .replace(/^.*https?:\/\/\S*khora\.cl\/agendar\S*.*$/gim, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+    console.log(`🔒 [Link] Se quitó el link porque se pidió permiso en el mismo turno (${convId}).`)
+  }
+
+  // 2.2. Candado duro: el agente nunca envía datos bancarios (solo Arnaldo)
+  if (/(cuenta\s+corriente|cuenta\s+vista|cuenta\s+rut|banco\s+\w+|\b\d{1,2}\.\d{3}\.\d{3}-[\dkK]\b)/i.test(textoLimpio)) {
+    console.log(`🔒 [Banco] Respuesta con posibles datos bancarios bloqueada en ${convId}.`)
+    textoLimpio = "Dale, te los envío enseguida 🙌"
+    await enviarAlertaAdminPush({
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_KEY,
+      studentName: syncData.conversaciones[convId]?.name || convId,
+      titulo: `💳 Pide datos de transferencia · ${syncData.conversaciones[convId]?.name || convId}`,
+      mensaje: "Envíale tú los datos bancarios.",
+      url: "/dashboard/whatsapp",
+    }).catch(() => {})
+  }
 
   const chat = await waClient.getChatById(convId)
   try {
@@ -1492,6 +1517,7 @@ const server = http.createServer(async (req, res) => {
         "delayMaxSeg",
         "reglasPersonalizadas",
         "gustosArnaldo",
+        "videosArnaldo",
         "correcciones",
       ]
       const cleanPatch = {}
