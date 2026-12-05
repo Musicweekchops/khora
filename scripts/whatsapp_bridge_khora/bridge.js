@@ -224,6 +224,32 @@ async function aplicarEtiquetaWhatsApp(convId, temperatura = "TIBIO") {
   }
 }
 
+async function aplicarEtiquetaExactaWhatsApp(convId, patrones = []) {
+  try {
+    if (!convId || typeof waClient.getLabels !== "function") return null
+    const labels = await waClient.getLabels()
+    if (!labels || labels.length === 0) return null
+    const norm = (s) =>
+      String(s || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+    let matched = null
+    for (const rx of patrones) {
+      matched = labels.find((l) => rx.test(norm(l.name)))
+      if (matched) break
+    }
+    if (!matched) return null
+    await waClient.addOrRemoveLabels([matched.id], [convId])
+    console.log(`🏷️  [WA Label] Chat ${convId} actualizado a "${matched.name}"`)
+    return matched.name
+  } catch (err) {
+    console.warn("[WA Label] No se pudo actualizar etiqueta:", err?.message || err)
+    return null
+  }
+}
+
 async function guardarContactoWhatsApp(phoneDigits, nombreCompleto, { profileType = "", studentName = "" } = {}) {
   try {
     const cleanPhone = normalizarTelefono(phoneDigits)
@@ -1558,12 +1584,85 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, async () => {
   const resumen = await refrescarCacheAlumnos(supabase, botConfig.teacherId)
-  // Refresco automático cada 5 minutos del caché local de alumnos/ex-alumnos
+  // Sincronización automática de conversiones (cada 5 min junto al caché de alumnos):
+  // Si un lead en WhatsAppLead se registró en Khora o agendó en Booking, lo marca CONVERTED,
+  // cambia su etiqueta en WhatsApp Business a "Clase de prueba" o "Alumno activo" y avisa por Push.
+  async function sincronizarConversionesLeads() {
+    if (!supabase || connectionStatus !== "ready") return
+    try {
+      const { data: openLeads } = await supabase
+        .from("WhatsAppLead")
+        .select("id, phone, wa_conv_id, name, student_name, status")
+        .eq("teacher_id", botConfig.teacherId)
+        .in("status", ["NEW", "CONTACTED"])
+        .limit(50)
+
+      if (!openLeads || openLeads.length === 0) return
+
+      const hace14Dias = new Date(Date.now() - 14 * 86400000).toLocaleDateString("en-CA", {
+        timeZone: "America/Santiago",
+      })
+      const { data: recentBookings } = await supabase
+        .from("Booking")
+        .select("phone, status, date, start_time")
+        .eq("teacher_id", botConfig.teacherId)
+        .gte("date", hace14Dias)
+        .in("status", ["CONFIRMED", "PENDING"])
+
+      for (const lead of openLeads) {
+        const cleanPhone = normalizarTelefono(lead.phone)
+        if (cleanPhone.length < 8) continue
+
+        const alumno = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, cleanPhone, {
+          incluirDetallesVivos: false,
+        })
+        const booking = (recentBookings || []).find((b) => telefonosCoinciden(b.phone, cleanPhone))
+
+        if (!alumno?.isActiveStudent && !booking) continue
+
+        const esAlumnoActivo = alumno?.status === "ACTIVE"
+        const patrones = esAlumnoActivo ? [/^alumno activo$/] : [/^clase de prueba$/]
+        const convIdTarget =
+          lead.wa_conv_id ||
+          Object.values(syncData.conversaciones || {}).find((c) => telefonosCoinciden(c.phone, cleanPhone))?.id ||
+          null
+
+        const nuevaEtiqueta = convIdTarget ? await aplicarEtiquetaExactaWhatsApp(convIdTarget, patrones) : null
+        const etiquetaTexto = nuevaEtiqueta || (esAlumnoActivo ? "Alumno activo" : "Clase de prueba")
+
+        await supabase
+          .from("WhatsAppLead")
+          .update({
+            status: "CONVERTED",
+            wa_label: etiquetaTexto,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", lead.id)
+
+        const displayNombre = lead.name || alumno?.name || `+${cleanPhone}`
+        console.log(`🎉 [Conversión Khora Agente] ${displayNombre} -> CONVERTED ("${etiquetaTexto}")`)
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: displayNombre,
+          titulo: `🎉 ¡Venta cerrada por Khora Agente! · ${displayNombre}`,
+          mensaje: `Pasó a "${etiquetaTexto}"${booking ? ` (${booking.date} ${String(booking.start_time || "").slice(0, 5)})` : ""} y se actualizó su etiqueta en WhatsApp.`,
+          url: "/dashboard/crm",
+        }).catch(() => {})
+      }
+    } catch (err) {
+      console.warn("[Conversiones] Error sincronizando conversiones:", err?.message || err)
+    }
+  }
+
+  // Refresco automático cada 5 minutos del caché local de alumnos/ex-alumnos + detector de conversiones
   setInterval(() => {
     refrescarCacheAlumnos(supabase, botConfig.teacherId).then((r) => {
       console.log(`🔄 [Cache Khora] Actualizado: ${r.active} activos · ${r.returning} pausados/ex-alumnos`)
+      sincronizarConversionesLeads()
     })
   }, 5 * 60_000)
+  setTimeout(sincronizarConversionesLeads, 30_000)
 
   // Vigilante inteligente de seguimiento 24h (evalúa estado real en vivo cada 15 min, sin crons duros por chat)
   // Ventanas: L–V 13:00–14:55 y 18:15–20:00 · Sábado 13:00–13:45 · Domingo silencio total
