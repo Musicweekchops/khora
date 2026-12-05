@@ -435,6 +435,55 @@ async function transcribirAudioGemini(mediaInfo) {
   return ""
 }
 
+async function describirImagenGemini(mediaInfo) {
+  if (!GEMINI_API_KEY || !mediaInfo?.base64) return ""
+  const modelos = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+  for (const model of modelos) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 30_000)
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: "Describe brevemente en 1 línea objetiva en español qué muestra esta imagen para contexto de auditoría de un profesor de batería (ej. comprobante de transferencia con monto/banco si se ve, foto de batería/platillo/partitura, captura de horarios o chat). Sin adornos ni comillas, máximo 220 caracteres.",
+                },
+                {
+                  inlineData: {
+                    mimeType: mediaInfo.mimeType,
+                    data: mediaInfo.base64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.0, maxOutputTokens: 200 },
+        }),
+      })
+      clearTimeout(timer)
+      if (!res.ok) continue
+      const data = await res.json()
+      const txt = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || "")
+        .join("")
+        .replace(/\s+/g, " ")
+        .trim()
+      if (txt) return txt.slice(0, 260)
+    } catch (err) {
+      clearTimeout(timer)
+      console.warn(`[Imagen Vision] Error con ${model}:`, err?.message || err)
+    }
+  }
+  return ""
+}
+
 // =============================================================================
 // Llamada a Gemini (con ruteo inteligente para audio y timeout adaptativo)
 // =============================================================================
@@ -942,20 +991,36 @@ async function sincronizarChatsIniciales(limiteChats = 100) {
       const convId = chat.id._serialized
       const phone = await resolverTelefonoReal(convId)
       const msgs = await chat.fetchMessages({ limit: 15 }).catch(() => [])
-      const mapped = msgs.map((m) => ({
-        id: m.id?._serialized || `${m.timestamp}_${Math.random().toString(36).slice(2, 6)}`,
-        fromMe: Boolean(m.fromMe),
-        isBot: false,
-        body:
+      const prevMsgs = syncData.conversaciones[convId]?.mensajes || []
+      const prevById = new Map(prevMsgs.map((pm) => [pm.id, pm]))
+      const mapped = msgs.map((m) => {
+        const msgId = m.id?._serialized || `${m.timestamp}_${Math.random().toString(36).slice(2, 6)}`
+        const tsMs = m.timestamp ? m.timestamp * 1000 : Date.now()
+        const prev =
+          prevById.get(msgId) ||
+          prevMsgs.find(
+            (pm) =>
+              Boolean(pm.fromMe) === Boolean(m.fromMe) &&
+              Math.abs((pm.timestamp || 0) - tsMs) <= 10_000 &&
+              (pm.type === (m.type || "chat") || /^\[(Audio transcrito|Imagen):/i.test(pm.body || ""))
+          )
+        const rawBody =
           String(m.body || "").trim() ||
           (m.type === "ptt" || m.type === "audio"
             ? "[Nota de voz]"
             : m.hasMedia
               ? `[${m.type || "Archivo"}]`
-              : ""),
-        type: m.type || "chat",
-        timestamp: m.timestamp ? m.timestamp * 1000 : Date.now(),
-      }))
+              : "")
+        const preserveEnrichedBody = prev?.body && /^\[(Audio transcrito|Imagen):/i.test(prev.body)
+        return {
+          id: msgId,
+          fromMe: Boolean(m.fromMe),
+          isBot: Boolean(prev?.isBot),
+          body: preserveEnrichedBody ? prev.body : rawBody,
+          type: m.type || "chat",
+          timestamp: tsMs,
+        }
+      })
 
       syncData.conversaciones[convId] = {
         id: convId,
@@ -1058,6 +1123,7 @@ waClient.on("message_create", async (msg) => {
     const esAudioEntrante = msg.type === "ptt" || msg.type === "audio"
     let mediaInfo = null
     let transcripcionAudio = ""
+    let descripcionImagen = ""
     if (msg.hasMedia || esAudioEntrante) {
       mediaInfo = await descargarMediaConReintentos(msg)
       if (mediaInfo) {
@@ -1074,11 +1140,17 @@ waClient.on("message_create", async (msg) => {
             })
           }
         } else {
-          // Imágenes / documentos: mantener en caché para análisis multimodal
+          // Imágenes / documentos: mantener en caché para análisis multimodal y describir si es imagen
           mediaRecientePorChat.set(convId, {
             ...mediaInfo,
             expiresAt: Date.now() + 6 * 60_000,
           })
+          if (String(mediaInfo.mimeType || "").startsWith("image/")) {
+            descripcionImagen = await describirImagenGemini(mediaInfo)
+            if (descripcionImagen) {
+              console.log(`🖼️ [Imagen descrita] ${senderName || phone}: "${descripcionImagen}"`)
+            }
+          }
         }
       } else if (esAudioEntrante) {
         // Si falló la descarga del audio, NO enviar "[Nota de voz]" vacío a Gemini (alucinaría):
@@ -1111,7 +1183,11 @@ waClient.on("message_create", async (msg) => {
       quotedBody,
       body: transcripcionAudio
         ? `[Audio transcrito]: ${transcripcionAudio}`
-        : bodyText || (mediaInfo?.isAudio ? "[Nota de voz]" : msg.hasMedia ? "[Imagen/Archivo]" : ""),
+        : descripcionImagen
+          ? bodyText
+            ? `[Imagen: ${descripcionImagen}] ${bodyText}`
+            : `[Imagen: ${descripcionImagen}]`
+          : bodyText || (mediaInfo?.isAudio ? "[Nota de voz]" : msg.hasMedia ? "[Imagen/Archivo]" : ""),
       type: msg.type,
       timestamp: Date.now(),
     })
