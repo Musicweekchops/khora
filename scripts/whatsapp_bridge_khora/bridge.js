@@ -712,6 +712,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   // 1. Extraer y ejecutar acciones estructuradas (con validación dura en Supabase)
   const acciones = extraerEtiquetasAccion(textoCrudo)
   let textoOverride = null
+  let calificoLead = false
 
   for (const acc of acciones) {
     if (acc.tipo === "REAGENDAR_CLASE" && contextoAlumno?.id && acc.payload) {
@@ -775,6 +776,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
         })
       }
     } else if (acc.tipo === "CALIFICAR_LEAD" && acc.payload) {
+      calificoLead = true
       await procesarCalificacionLead(convId, acc.payload)
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
@@ -788,6 +790,33 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
         mensaje: motivo,
         url: "/dashboard/whatsapp",
       })
+    }
+  }
+
+  // Respaldo automático de CRM: si es prospecto con >=2 mensajes y Gemini olvidó emitir CALIFICAR_LEAD,
+  // registrarlo igual en WhatsAppLead para que nunca se pierda un lead.
+  if (!calificoLead && !contextoAlumno?.isActiveStudent && !contextoAlumno?.isReturningStudent) {
+    const convRespaldo = syncData.conversaciones[convId]
+    const msgsCli = (convRespaldo?.mensajes || []).filter((m) => !m.fromMe && String(m.body || "").trim() !== "")
+    if (msgsCli.length >= 2) {
+      const phoneRespaldo = convRespaldo?.phone || (await resolverTelefonoReal(convId))
+      const nombreRespaldo =
+        convRespaldo?.name && !/^\+?\d[\d\s-]+$/.test(convRespaldo.name)
+          ? limpiarNombreContacto(convRespaldo.name)
+          : ""
+      const resumenAuto = msgsCli
+        .slice(-3)
+        .map((m) => String(m.body || "").trim())
+        .join(" · ")
+        .slice(0, 220)
+      await guardarLeadCrmWhatsApp(supabase, {
+        teacherId: botConfig.teacherId,
+        phone: phoneRespaldo,
+        waConvId: convId,
+        name: nombreRespaldo || null,
+        temperature: "TIBIO",
+        summary: resumenAuto || null,
+      }).catch(() => {})
     }
   }
 
@@ -1084,10 +1113,22 @@ waClient.on("message_create", async (msg) => {
 
     const serializedId = msg.id?._serialized
     const bodyText = String(msg.body || "").trim()
-    if (msg.type === "notification_template" || bodyText === "[notification_template]") return
+    const TIPOS_SISTEMA_WA = new Set([
+      "protocol",
+      "e2e_notification",
+      "notification_template",
+      "automated_greeting_message",
+      "gp2",
+      "ciphertext",
+      "call_log",
+      "revoked",
+      "unknown",
+    ])
+    if (TIPOS_SISTEMA_WA.has(msg.type) || bodyText === "[notification_template]") return
 
     // 2. Anti-loop de mensajes propios enviados por el bot (cubre diferencias @lid vs @c.us)
     if (msg.fromMe) {
+      if (!bodyText && !msg.hasMedia) return
       if (serializedId && botSentIds.has(serializedId)) return
       const pendingExp = bodyText ? botPendingTexts.get(bodyText) : 0
       if (pendingExp && pendingExp > Date.now()) return
