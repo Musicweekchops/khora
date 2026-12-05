@@ -148,3 +148,19 @@ test("construirSystemPrompt activa Modo EX-ALUMNO con saludo 'Tanto tiempo' para
   assert.match(prompt, /Tanto tiempo/i)
   assert.match(prompt, /PROHIBIDO.*clase de prueba/i)
 })
+
+test("construirSystemPrompt exige preguntar día/horario primero y pedir permiso antes de enviar links", () => {
+  const prompt = construirSystemPrompt({
+    config: {
+      trialBookingUrl: "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+      mpSubscriptionLink: "https://mpago.la/test",
+      communityUrl: "https://khora.cl/comunidad",
+      reglasPersonalizadas: [],
+      correcciones: [],
+    },
+    textoUsuario: "Sí, podríamos probar una clase",
+  })
+  assert.match(prompt, /PROHIBIDO entregar días u horarios fijos por adelantado/i)
+  assert.match(prompt, /¿Te envío el link/i)
+  assert.match(prompt, /JAMÁS envíes un link sin preguntar primero/i)
+})
