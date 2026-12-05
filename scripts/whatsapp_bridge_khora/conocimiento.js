@@ -319,13 +319,12 @@ export function construirSystemPrompt({
 
   const bloqueAlumno = contextoAlumno
     ? `\nCONTEXTO DEL ALUMNO EN KHORA (ya está registrado):\n- Nombre: ${contextoAlumno.name}\n- Estado: ${contextoAlumno.status}\n- Modalidad habitual: ${contextoAlumno.modalidad || "no definida"}\n- Suscripción MP: ${contextoAlumno.mp_subscription_status || "sin suscripción automática"}\n- Próximas clases: ${contextoAlumno.proximasClasesTexto || "ninguna agendada"}`
-    : `\nCONTEXTO DEL CONTACTO: No figura como alumno activo por teléfono (trátalo como interesado o apoderado).\n${
-        nombrePerfilLimpio
-          ? `- NOMBRE VISIBLE EN WHATSAPP: "${nombrePerfilLimpio}" (ya sabes cómo se llama — NO le preguntes cómo se llama; trátalo por su primer nombre de forma natural).`
-          : turnosCliente >= 3
-            ? `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE (su perfil solo muestra emojis, símbolos o número) y ya llevan ${turnosCliente} interacciones. Si aún no ha dicho su nombre en el historial, aprovecha este turno para preguntárselo con naturalidad y cercanía (ej. "Sorry, nunca te pregunté tu nombre 😅").`
-            : `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE todavía, pero recién van empezando (${turnosCliente} mensajes) — NO preguntes su nombre todavía; enfócate en conversar.`
-      }`
+    : `\nCONTEXTO DEL CONTACTO: No figura como alumno activo por teléfono (trátalo como interesado o apoderado).\n${nombrePerfilLimpio
+      ? `- NOMBRE VISIBLE EN WHATSAPP: "${nombrePerfilLimpio}" (ya sabes cómo se llama — NO le preguntes cómo se llama; trátalo por su primer nombre de forma natural).`
+      : turnosCliente >= 3
+        ? `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE (su perfil solo muestra emojis, símbolos o número) y ya llevan ${turnosCliente} interacciones. Si aún no ha dicho su nombre en el historial, aprovecha este turno para preguntárselo con naturalidad y cercanía (ej. "Sorry, nunca te pregunté tu nombre 😅").`
+        : `- NOMBRE VISIBLE EN WHATSAPP: NO TIENE todavía, pero recién van empezando (${turnosCliente} mensajes) — NO preguntes su nombre todavía; enfócate en conversar.`
+    }`
 
   const ahoraPrompt = new Date()
   const hoyFechaP = ahoraPrompt.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
