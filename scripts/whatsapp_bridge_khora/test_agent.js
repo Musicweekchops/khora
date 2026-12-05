@@ -1,6 +1,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+  estaEnVentanaSeguimiento,
+  esCierreORechazoExplicito,
+} from "./seguimiento.js"
+import {
   construirSystemPrompt,
   detectarModulosRelevantes,
   esConsultaReagendamientoAlumno,
@@ -163,4 +167,27 @@ test("construirSystemPrompt exige preguntar día/horario primero y pedir permiso
   assert.match(prompt, /PROHIBIDO entregar días u horarios fijos por adelantado/i)
   assert.match(prompt, /¿Te envío el link/i)
   assert.match(prompt, /JAMÁS envíes un link sin preguntar primero/i)
+})
+
+test("estaEnVentanaSeguimiento respeta L-V almuerzo/salida, sábado 13h y domingo cerrado", () => {
+  // Lunes 2026-12-07 13:30 Chile (-03:00) -> 16:30 UTC
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-07T16:30:00Z")), true)
+  // Lunes 18:30 Chile -> 21:30 UTC
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-07T21:30:00Z")), true)
+  // Lunes 10:30 Chile -> 13:30 UTC (fuera de ventana)
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-07T13:30:00Z")), false)
+  // Lunes 16:00 Chile -> 19:00 UTC (fuera de ventana)
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-07T19:00:00Z")), false)
+  // Sábado 2026-12-05 13:15 Chile -> 16:15 UTC
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-05T16:15:00Z")), true)
+  // Sábado 18:30 Chile -> 21:30 UTC (sábado solo a las 13h)
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-05T21:30:00Z")), false)
+  // Domingo 2026-12-06 13:15 Chile -> 16:15 UTC (silencio total)
+  assert.equal(estaEnVentanaSeguimiento(new Date("2026-12-06T16:15:00Z")), false)
+})
+
+test("esCierreORechazoExplicito detecta rechazos y fechas futuras para no molestar", () => {
+  assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "No me sirve gracias" }]), true)
+  assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "Te aviso el lunes sin falta" }]), true)
+  assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "Me gustaría aprender rock" }]), false)
 })

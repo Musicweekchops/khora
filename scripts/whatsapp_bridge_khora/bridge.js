@@ -28,6 +28,12 @@ import {
   telefonosCoinciden,
 } from "./agendamiento.js"
 import { enviarAlertaAdminPush } from "./notificaciones_push.js"
+import {
+  estaEnVentanaSeguimiento,
+  generarMensajeSeguimientoGemini,
+  marcarSeguimientoEnviado,
+  obtenerLeadsElegiblesSeguimiento,
+} from "./seguimiento.js"
 
 const { Client, LocalAuth } = pkg
 const __filename = fileURLToPath(import.meta.url)
@@ -66,6 +72,7 @@ function cargarConfig() {
       mpSubscriptionLink: "",
       contactEmail: "arnaldoallendeb@gmail.com",
       syncToAddressbook: true,
+      followupEnabled: true,
       humanTakeoverAutomatico: false,
       delayMinSeg: 4,
       delayMaxSeg: 8,
@@ -1412,6 +1419,7 @@ const server = http.createServer(async (req, res) => {
         "contactEmail",
         "enElEstudio",
         "syncToAddressbook",
+        "followupEnabled",
         "delayMinSeg",
         "delayMaxSeg",
         "reglasPersonalizadas",
@@ -1515,11 +1523,88 @@ server.listen(PORT, async () => {
     })
   }, 5 * 60_000)
 
+  // Vigilante inteligente de seguimiento 24h (evalúa estado real en vivo cada 15 min, sin crons duros por chat)
+  // Ventanas: L–V 13:00–14:55 y 18:15–20:00 · Sábado 13:00–13:45 · Domingo silencio total
+  let rondaSeguimientoActiva = false
+  async function ejecutarRondaSeguimiento() {
+    if (rondaSeguimientoActiva) return
+    if (connectionStatus !== "ready") return
+    if (!botConfig.enabled || botConfig.followupEnabled === false) return
+    if (!estaEnVentanaSeguimiento(new Date())) return
+
+    rondaSeguimientoActiva = true
+    try {
+      const elegibles = await obtenerLeadsElegiblesSeguimiento({
+        supabase,
+        teacherId: botConfig.teacherId,
+        syncData,
+        chatsPausados: botConfig.chatsPausados || [],
+        maxPorVentana: 5,
+      })
+      if (elegibles.length === 0) return
+
+      console.log(`🔄 [Seguimiento 24h] ${elegibles.length} lead(s) elegible(s) en ventana actual.`)
+      for (let i = 0; i < elegibles.length; i++) {
+        // Re-verificar que sigamos dentro de la ventana y activos
+        if (!botConfig.enabled || botConfig.followupEnabled === false || !estaEnVentanaSeguimiento(new Date())) break
+
+        const item = elegibles[i]
+        // Re-verificar en vivo que nadie haya escrito en este chat mientras esperábamos
+        const convActual = syncData.conversaciones[item.convId]
+        const msgsActuales = (convActual?.mensajes || []).filter((m) => String(m.body || "").trim() !== "")
+        const ultimoActual = msgsActuales[msgsActuales.length - 1]
+        if (!ultimoActual || !ultimoActual.fromMe || (ultimoActual.timestamp || 0) > item.ultimoTimestamp) {
+          console.log(`⏭️  [Seguimiento 24h] ${item.lead.name || item.phone} tuvo actividad reciente -> omitido.`)
+          continue
+        }
+        if (estaSilenciadoTemporalmente(item.convId)) continue
+
+        const textoSeg = await generarMensajeSeguimientoGemini({
+          geminiApiKey: GEMINI_API_KEY,
+          lead: item.lead,
+          historial: item.historial,
+        })
+        if (!textoSeg || /\[\[SKIP\]\]/i.test(textoSeg)) {
+          console.log(`⏭️  [Seguimiento 24h] IA decidió omitir a ${item.lead.name || item.phone} (cierre/fecha futura).`)
+          await marcarSeguimientoEnviado(supabase, botConfig.teacherId, item.phone)
+          continue
+        }
+
+        await enviarRespuestaConSeguridad(item.convId, textoSeg)
+        await marcarSeguimientoEnviado(supabase, botConfig.teacherId, item.phone)
+        const etiquetaLead = item.lead.name || `+${item.phone}`
+        console.log(`✅ [Seguimiento 24h] Enviado a ${etiquetaLead}: "${textoSeg}"`)
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: etiquetaLead,
+          titulo: `🔄 Seguimiento 24h · ${etiquetaLead}`,
+          mensaje: textoSeg.slice(0, 140),
+          url: "/dashboard/whatsapp",
+        }).catch(() => {})
+
+        // Espaciado orgánico de 2 a 3.5 minutos entre envíos (nunca al mismo instante)
+        if (i < elegibles.length - 1) {
+          const esperaMs = Math.round(120_000 + Math.random() * 90_000)
+          console.log(`⏳ [Seguimiento 24h] Esperando ${(esperaMs / 60000).toFixed(1)} min antes del próximo envío...`)
+          await sleep(esperaMs)
+        }
+      }
+    } catch (err) {
+      console.warn("[Seguimiento 24h] Error en ronda:", err?.message || err)
+    } finally {
+      rondaSeguimientoActiva = false
+    }
+  }
+  setInterval(ejecutarRondaSeguimiento, 15 * 60_000)
+  setTimeout(ejecutarRondaSeguimiento, 90_000)
+
   console.log("======================================================")
   console.log("🥁  KHORA WHATSAPP COPILOT BRIDGE (CHROME LOCAL)")
   console.log("======================================================")
   console.log(`🤖 Auto-Bot inicial: ${botConfig.enabled ? "ACTIVO" : "APAGADO"} (${botConfig.modo})`)
   console.log(`📍 Estado estudio: ${botConfig.enElEstudio ? "EN EL ESTUDIO" : "FUERA DEL ESTUDIO"}`)
+  console.log(`🔄 Seguimiento 24h: ${botConfig.followupEnabled !== false ? "ACTIVO (L-V 13-15 / 18-20 · Sáb 13h)" : "APAGADO"}`)
   console.log("📚 Conocimiento por áreas listo en: conocimiento.js")
   console.log(`🧠 Gemini IA: ${GEMINI_API_KEY ? "Configurado ✅" : "Falta GEMINI_API_KEY ❌"}`)
   console.log(

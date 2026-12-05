@@ -30,6 +30,7 @@ interface BotConfig {
   communityUrl?: string
   contactEmail: string
   enElEstudio?: boolean
+  followupEnabled?: boolean
   delayMinSeg: number
   delayMaxSeg: number
   chatsPausados: string[]
@@ -324,6 +325,28 @@ export default function WhatsAppCopilotPage() {
                     <span>📍 En el estudio</span>
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchConfig(
+                      { followupEnabled: config.followupEnabled === false },
+                      config.followupEnabled === false
+                        ? "Seguimiento automático 24h ACTIVADO (L–V 13–15 / 18–20 · Sáb 13h)"
+                        : "Seguimiento automático 24h APAGADO"
+                    )
+                  }
+                  disabled={savingConfig}
+                  title="Retoma automáticamente leads sin respuesta (24h–72h) en horario amigable con 2–3 min de diferencia"
+                  className={`px-4 py-2.5 rounded-2xl text-xs font-black border transition-all flex items-center gap-2 ${
+                    config.followupEnabled !== false
+                      ? "bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100"
+                      : "bg-neutral-50 text-neutral-500 border-neutral-200 hover:bg-neutral-100"
+                  }`}
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>{config.followupEnabled !== false ? "Seguimiento 24h: ON" : "Seguimiento 24h: OFF"}</span>
+                </button>
 
                 <button
                   type="button"
