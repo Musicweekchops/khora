@@ -1,17 +1,28 @@
 {
-  "enabled": false,
-  "modo": "whitelist",
-  "whitelist": [],
+  "enabled": true,
+  "modo": "todos",
+  "whitelist": [
+    "56956597872"
+  ],
   "teacherId": "c11c7098-758d-45e2-84cf-f6552af6c5db",
-  "trialBookingUrl": "https://khora.cl/agendar?teacher=arnaldo-allende-fdaa",
+  "trialBookingUrl": "https://khora.cl/agendar?p=arnaldo-allende-fdaa&src=khora_agent",
   "mpSubscriptionLink": "",
   "communityUrl": "https://khora.cl/comunidad",
   "contactEmail": "arnaldoallendeb@gmail.com",
-  "enElEstudio": false,
+  "enElEstudio": true,
+  "syncToAddressbook": true,
+  "followupEnabled": true,
   "humanTakeoverAutomatico": false,
-  "delayMinSeg": 1.5,
-  "delayMaxSeg": 3.5,
-  "chatsPausados": [],
-  "reglasPersonalizadas": [],
+  "delayMinSeg": 4,
+  "delayMaxSeg": 8,
+  "chatsPausados": [
+    "68212855169047@lid",
+    "202537839927519@lid",
+    "111609204760608@lid"
+  ],
+  "reglasPersonalizadas": [
+    "No preguntar si las clases son para el o su hijo, porque pueden ser para un sobrino. Que pregunte si son para el o alguien más."
+  ],
+  "gustosArnaldo": [],
   "correcciones": []
 }
