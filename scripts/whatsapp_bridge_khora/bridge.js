@@ -67,8 +67,8 @@ function cargarConfig() {
       contactEmail: "arnaldoallendeb@gmail.com",
       syncToAddressbook: true,
       humanTakeoverAutomatico: false,
-      delayMinSeg: 1.5,
-      delayMaxSeg: 3.5,
+      delayMinSeg: 4,
+      delayMaxSeg: 8,
       chatsPausados: [],
       reglasPersonalizadas: [],
       correcciones: [],
@@ -796,15 +796,21 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   }
   const burbujas = dividirEnBurbujas(textoLimpio)
 
-  const minMs = Math.max(500, Number(botConfig.delayMinSeg || 1.5) * 1000)
-  const maxMs = Math.max(minMs, Number(botConfig.delayMaxSeg || 3.5) * 1000)
+  const minMs = Math.max(1500, Number(botConfig.delayMinSeg || 4) * 1000)
+  const maxMs = Math.max(minMs, Number(botConfig.delayMaxSeg || 8) * 1000)
   const delayPrevio = minMs + Math.random() * (maxMs - minMs)
   await sleep(delayPrevio)
 
-  for (const burbuja of burbujas) {
+  for (let idx = 0; idx < burbujas.length; idx++) {
+    const burbuja = burbujas[idx]
     // Segunda limpieza defensiva justo antes de chat.sendMessage
     const parteFinal = burbuja.replace(/\[\[[A-Z_]+(?::[\s\S]*?)?\]\]/gi, "").trim()
     if (!parteFinal) continue
+
+    // Pausa natural entre burbujas (1.5 a 2.5s) para que no salgan instantáneas
+    if (idx > 0) {
+      await sleep(1500 + Math.random() * 1000)
+    }
 
     // Si llegó un mensaje nuevo del cliente mientras esperábamos/escribíamos, abortar esta respuesta vieja
     // y dejar que el reintento responda con el contexto actualizado (evita preguntas repetidas)
@@ -821,7 +827,8 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
 
     try {
       await chat.sendStateTyping()
-      const typingMs = Math.min(3200, Math.max(1200, parteFinal.length * 22))
+      // Velocidad humana realista (~45ms/carácter: 2.5s para textos cortos, hasta 9s para textos largos)
+      const typingMs = Math.min(9000, Math.max(2500, parteFinal.length * 45))
       await sleep(typingMs)
     } catch {
       // Ignorar si sendStateTyping no está disponible en algún chat
