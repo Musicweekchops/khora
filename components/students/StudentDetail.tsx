@@ -695,6 +695,11 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
                     🤖 Khora Agente
                   </span>
                 )}
+                {student.lead_source === "GIFTCARD" && (
+                  <span className="px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-700 border border-amber-200">
+                    🎁 Gift Card
+                  </span>
+                )}
                 {student.is_dependent && (
                   <span
                     title={`Cuenta asociada sin vista de pagos${student.billing_contact_name ? ` · Apoderado: ${student.billing_contact_name}` : ""}${student.child_username ? ` · Usuario: ${student.child_username}` : ""}`}
@@ -855,7 +860,13 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
               <InfoRow label="Estado" value={sc.label} />
               <InfoRow
                 label="Fuente"
-                value={student.lead_source === "KHORA_AGENT" ? "🤖 Khora Agente (WhatsApp IA)" : student.lead_source || "—"}
+                value={
+                  student.lead_source === "KHORA_AGENT"
+                    ? "🤖 Khora Agente (WhatsApp IA)"
+                    : student.lead_source === "GIFTCARD"
+                      ? "🎁 Gift Card"
+                      : student.lead_source || "—"
+                }
               />
               <InfoRow label="Día preferido" value={student.preferred_day || "—"} />
               <InfoRow label="Hora preferida" value={student.preferred_time || "—"} />

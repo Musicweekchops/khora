@@ -339,10 +339,16 @@ export default function CRMPage() {
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                                 lead.lead_source === "KHORA_AGENT"
                                   ? "bg-emerald-100 text-emerald-700"
-                                  : "bg-neutral-100 text-neutral-500"
+                                  : lead.lead_source === "GIFTCARD"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-neutral-100 text-neutral-500"
                               }`}
                             >
-                              {lead.lead_source === "KHORA_AGENT" ? "🤖 Khora Agente" : lead.lead_source}
+                              {lead.lead_source === "KHORA_AGENT"
+                                ? "🤖 Khora Agente"
+                                : lead.lead_source === "GIFTCARD"
+                                  ? "🎁 Gift Card"
+                                  : lead.lead_source}
                             </span>
                           )}
                           <span className="bg-neutral-100 text-neutral-500 text-[10px] font-bold px-2 py-0.5 rounded-full">

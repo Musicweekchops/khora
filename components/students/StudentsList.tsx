@@ -321,6 +321,11 @@ export default function StudentsList() {
                                 🤖 Khora Agente
                               </span>
                             )}
+                            {s.lead_source === "GIFTCARD" && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-700 border border-amber-200">
+                                🎁 Gift Card
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] md:hidden text-neutral-500 mt-0.5">{s.email}</p>
                           <div className="flex gap-1 mt-1 flex-wrap">

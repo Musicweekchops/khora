@@ -360,6 +360,8 @@ export default function StudentForm({ mode, studentId }: StudentFormProps) {
                 <select value={form.lead_source} onChange={e => set("lead_source", e.target.value)} className="input-field">
                   <option value="">Seleccionar…</option>
                   <option value="KHORA_AGENT">Khora Agente (WhatsApp IA)</option>
+                  <option value="GIFTCARD">🎁 Gift Card</option>
+                  <option value="GIFTCARD">Gift Card</option>
                   <option value="INSTAGRAM">Instagram</option>
                   <option value="FACEBOOK">Facebook</option>
                   <option value="GOOGLE">Google</option>

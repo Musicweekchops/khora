@@ -69,6 +69,7 @@ function cargarConfig() {
       whitelist: [],
       teacherId: "c11c7098-758d-45e2-84cf-f6552af6c5db",
       trialBookingUrl: "https://khora.cl/agendar?p=arnaldo-allende-fdaa&src=khora_agent",
+      giftUrl: "https://khora.cl/regalar?p=arnaldo-allende-fdaa&src=khora_agent",
       mpSubscriptionLink: "",
       contactEmail: "arnaldoallendeb@gmail.com",
       syncToAddressbook: true,
@@ -873,9 +874,9 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   // 2.1. Candado duro: si en el MISMO turno pregunta "¿te mando el link?" y además pega el link, quitar el link
   // (el link solo se envía cuando el cliente responde que sí en el turno siguiente).
   const preguntaPermisoLink = /te\s+(mando|env[ií]o|paso|dejo)\s+el\s+link[^?]*\?/i.test(textoLimpio)
-  if (preguntaPermisoLink && /https?:\/\/\S*khora\.cl\/agendar\S*/i.test(textoLimpio)) {
+  if (preguntaPermisoLink && /https?:\/\/\S*khora\.cl\/(agendar|regalar)\S*/i.test(textoLimpio)) {
     textoLimpio = textoLimpio
-      .replace(/^.*https?:\/\/\S*khora\.cl\/agendar\S*.*$/gim, "")
+      .replace(/^.*https?:\/\/\S*khora\.cl\/(agendar|regalar)\S*.*$/gim, "")
       .replace(/\n{3,}/g, "\n\n")
       .trim()
     console.log(`🔒 [Link] Se quitó el link porque se pidió permiso en el mismo turno (${convId}).`)
@@ -897,6 +898,21 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
         }
         if (!u.searchParams.has("src")) u.searchParams.set("src", "khora_agent")
         if (isApod && !u.searchParams.has("role")) u.searchParams.set("role", "apoderado")
+        return u.toString()
+      } catch {
+        return rawUrl
+      }
+    })
+  }
+
+  // 2.1.6. Enriquecer links de Gift Card (khora.cl/regalar) con profesor y atribución
+  if (/https?:\/\/\S*khora\.cl\/regalar\S*/i.test(textoLimpio)) {
+    textoLimpio = textoLimpio.replace(/https?:\/\/[^\s]*khora\.cl\/regalar[^\s]*/gi, (rawUrl) => {
+      try {
+        const u = new URL(rawUrl)
+        if (u.pathname.startsWith("/regalar/canjear")) return rawUrl
+        if (!u.searchParams.has("p")) u.searchParams.set("p", "arnaldo-allende-fdaa")
+        if (!u.searchParams.has("src")) u.searchParams.set("src", "khora_agent")
         return u.toString()
       } catch {
         return rawUrl
@@ -1550,6 +1566,7 @@ const server = http.createServer(async (req, res) => {
         "modo",
         "whitelist",
         "trialBookingUrl",
+        "giftUrl",
         "mpSubscriptionLink",
         "communityUrl",
         "contactEmail",

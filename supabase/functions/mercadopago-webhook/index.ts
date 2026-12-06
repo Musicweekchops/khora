@@ -557,6 +557,77 @@ serve(async (req) => {
 
       let targetStudentId = studentId
 
+      if (itemType === "GIFTCARD" && itemId) {
+        const { data: gcRow } = await supabaseAdmin
+          .from("GiftCard")
+          .update({
+            payment_status: "PAID",
+            mp_payment_id: paymentId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", itemId)
+          .select("*")
+          .maybeSingle()
+
+        if (gcRow) {
+          // Confirmación al comprador (sin arruinar la sorpresa al destinatario)
+          const deliverFriendly = new Date(gcRow.deliver_at).toLocaleString("es-CL", {
+            timeZone: "America/Santiago",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+          if (gcRow.buyer_email) {
+            await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                apikey: supabaseKey,
+                Authorization: `Bearer ${supabaseKey}`,
+              },
+              body: JSON.stringify({
+                to: gcRow.buyer_email,
+                type: "PAYMENT_CONFIRMATION",
+                params: {
+                  studentName: gcRow.buyer_name || payerName,
+                  itemName: `Gift Card Khora (${gcRow.plan_title}) para ${gcRow.recipient_name} · Entrega: ${deliverFriendly} hrs`,
+                  amount: amountVal,
+                  paymentId,
+                },
+              }),
+            }).catch(() => {})
+          }
+
+          // Si la fecha/hora de entrega ya llegó (entrega inmediata), despachar ahora mismo
+          if (new Date(gcRow.deliver_at).getTime() <= Date.now() + 60_000) {
+            await fetch(`${supabaseUrl}/functions/v1/deliver-gift-cards`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                apikey: supabaseKey,
+                Authorization: `Bearer ${supabaseKey}`,
+              },
+              body: JSON.stringify({ gift_card_id: gcRow.id }),
+            }).catch(() => {})
+          }
+
+          await sendTeacherPush(
+            supabaseAdmin,
+            teacherUserId,
+            "🎁 ¡Gift Card Vendida!",
+            `${gcRow.buyer_name} compró "${gcRow.plan_title}" ($${amountVal.toLocaleString("es-CL")} CLP) para ${gcRow.recipient_name}.`,
+            "/dashboard/financiero"
+          )
+        }
+
+        return new Response(JSON.stringify({ success: true, giftCardId: itemId }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        })
+      }
+
       if (itemType === "TRIAL") {
         let publicUser = null
         if (payerEmail) {
@@ -851,6 +922,77 @@ serve(async (req) => {
       // 7. Notificación Web Push instantánea al profesor
       let pushTitle = "💰 ¡Pago Recibido Exitosamente!"
       let pushMsg = `${payerName} acaba de realizar un pago de $${amountVal.toLocaleString("es-CL")} CLP.`
+
+      if (itemType === "GIFTCARD" && itemId) {
+        const { data: gcRow } = await supabaseAdmin
+          .from("GiftCard")
+          .update({
+            payment_status: "PAID",
+            mp_payment_id: paymentId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", itemId)
+          .select("*")
+          .maybeSingle()
+
+        if (gcRow) {
+          // Confirmación al comprador (sin arruinar la sorpresa al destinatario)
+          const deliverFriendly = new Date(gcRow.deliver_at).toLocaleString("es-CL", {
+            timeZone: "America/Santiago",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+          if (gcRow.buyer_email) {
+            await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                apikey: supabaseKey,
+                Authorization: `Bearer ${supabaseKey}`,
+              },
+              body: JSON.stringify({
+                to: gcRow.buyer_email,
+                type: "PAYMENT_CONFIRMATION",
+                params: {
+                  studentName: gcRow.buyer_name || payerName,
+                  itemName: `Gift Card Khora (${gcRow.plan_title}) para ${gcRow.recipient_name} · Entrega: ${deliverFriendly} hrs`,
+                  amount: amountVal,
+                  paymentId,
+                },
+              }),
+            }).catch(() => {})
+          }
+
+          // Si la fecha/hora de entrega ya llegó (entrega inmediata), despachar ahora mismo
+          if (new Date(gcRow.deliver_at).getTime() <= Date.now() + 60_000) {
+            await fetch(`${supabaseUrl}/functions/v1/deliver-gift-cards`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                apikey: supabaseKey,
+                Authorization: `Bearer ${supabaseKey}`,
+              },
+              body: JSON.stringify({ gift_card_id: gcRow.id }),
+            }).catch(() => {})
+          }
+
+          await sendTeacherPush(
+            supabaseAdmin,
+            teacherUserId,
+            "🎁 ¡Gift Card Vendida!",
+            `${gcRow.buyer_name} compró "${gcRow.plan_title}" ($${amountVal.toLocaleString("es-CL")} CLP) para ${gcRow.recipient_name}.`,
+            "/dashboard/financiero"
+          )
+        }
+
+        return new Response(JSON.stringify({ success: true, giftCardId: itemId }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        })
+      }
 
       if (itemType === "TRIAL") {
         let formattedDateStr = selectedDate || ""

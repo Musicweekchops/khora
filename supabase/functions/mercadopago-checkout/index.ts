@@ -26,7 +26,7 @@ serve(async (req) => {
     // 1. Obtener perfil del profesor
     const { data: teacherProfile, error: profileErr } = await supabaseAdmin
       .from("TeacherProfile")
-      .select("id, instrumento, User ( name, email )")
+      .select("id, slug, instrumento, User ( name, email )")
       .eq("id", teacher_id)
       .maybeSingle()
 
@@ -115,6 +115,23 @@ serve(async (req) => {
 
       itemName = `Producto Digital: ${productItem.title}`
       itemPrice = Number(productItem.price)
+    } else if (item_type === "GIFTCARD") {
+      if (!item_id) throw new Error("item_id (gift_card_id) is required for GIFTCARD purchases.")
+
+      const { data: giftCard, error: gcErr } = await supabaseAdmin
+        .from("GiftCard")
+        .select("id, code, plan_title, amount, buyer_name, buyer_email, buyer_phone, recipient_name")
+        .eq("id", item_id)
+        .eq("teacher_id", teacher_id)
+        .maybeSingle()
+
+      if (gcErr || !giftCard) throw new Error("Gift Card no encontrada.")
+
+      itemName = `Gift Card Khora: ${giftCard.plan_title} (para ${giftCard.recipient_name})`
+      itemPrice = Number(giftCard.amount)
+      payerName = giftCard.buyer_name || payerName
+      payerEmail = giftCard.buyer_email || payerEmail
+      payerPhone = giftCard.buyer_phone || payerPhone
     } else {
       throw new Error("Invalid item_type provided.")
     }
@@ -132,6 +149,10 @@ serve(async (req) => {
         // Fallback
       }
     }
+
+    const teacherSlug = (teacherProfile as any)?.slug || ""
+    const giftBackBase = `${origin}/regalar${teacherSlug ? `?p=${encodeURIComponent(teacherSlug)}` : ""}`
+    const giftSep = teacherSlug ? "&" : "?"
 
     const mpPayload = {
       items: [
@@ -151,9 +172,20 @@ serve(async (req) => {
         }
       },
       back_urls: {
-        success: item_type === "TRIAL" ? `${origin}/unirse/success` : `${origin}/dashboard/clases?payment=success`,
-        failure: `${origin}/dashboard/clases?payment=failure`,
-        pending: `${origin}/dashboard/clases?payment=pending`
+        success:
+          item_type === "TRIAL"
+            ? `${origin}/unirse/success`
+            : item_type === "GIFTCARD"
+              ? `${giftBackBase}${giftSep}status=success&gc=${encodeURIComponent(String(item_id || ""))}`
+              : `${origin}/dashboard/clases?payment=success`,
+        failure:
+          item_type === "GIFTCARD"
+            ? `${giftBackBase}${giftSep}status=failure`
+            : `${origin}/dashboard/clases?payment=failure`,
+        pending:
+          item_type === "GIFTCARD"
+            ? `${giftBackBase}${giftSep}status=pending&gc=${encodeURIComponent(String(item_id || ""))}`
+            : `${origin}/dashboard/clases?payment=pending`
       },
       auto_return: "approved",
       metadata: {
@@ -181,6 +213,13 @@ serve(async (req) => {
 
     if (!mpData || !mpData.id) {
       throw new Error("Error al comunicarse con Mercado Pago usando el SDK oficial.")
+    }
+
+    if (item_type === "GIFTCARD" && item_id) {
+      await supabaseAdmin
+        .from("GiftCard")
+        .update({ mp_preference_id: mpData.id, updated_at: new Date().toISOString() })
+        .eq("id", item_id)
     }
 
     // Prevenir incompatibilidades: Si el token es de producción (APP_USR-), usamos init_point

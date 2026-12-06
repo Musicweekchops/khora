@@ -308,6 +308,7 @@ export function construirSystemPrompt({
     .join("\n\n")
 
   const linkPrueba = config.trialBookingUrl || "https://khora.cl/agendar"
+  const linkRegalo = config.giftUrl || "https://khora.cl/regalar?p=arnaldo-allende-fdaa&src=khora_agent"
   const linkSuscripcion = config.mpSubscriptionLink || ""
   const linkComunidad = config.communityUrl || "https://khora.cl/comunidad"
 
@@ -409,6 +410,7 @@ IDENTIDAD, LÍNEA LÓGICA Y TONO (MUY IMPORTANTE — SONAR 100% HUMANO, NUNCA A 
     - Paso 6C (SOLO cuando el cliente responda que sí a "¿Te envío el link?", o si en su último mensaje pidió explícitamente "mándame el link"): recién ahí envía el link correspondiente (${linkPrueba}, suscripción o comunidad) en 1 línea amable y directa.
     - Si en el historial el cliente YA había elegido una opción (ej. "Quiero evaluación"), NO vuelvas a preguntarle qué opción quiere.
     - REGLAS DE HORARIOS: cuando confirmes un bloque que el cliente pidió, usa día + número + hora exactos de la disponibilidad real de abajo (nunca inventes ni digas "esta semana" si el día es de la semana siguiente).
+  * SI QUIERE REGALAR CLASES (Navidad, cumpleaños, aniversario, Gift Card): cuéntale en 1–2 líneas que tenemos Gift Card digital personalizable (Clase de prueba $25.000, 1 Mes $90.000 o Pack 3 meses $250.000) donde puedes programar el día y hora exacta en que le llega al correo con tu dedicatoria (ej. el 25 a las 00:00 hrs), y pregunta "¿Te envío el link de la Gift Card?" (envía ${linkRegalo} solo si dice que sí).
   * DESPEDIDAS CORTAS: Si el cliente ya se despidió o dijo "muchas gracias" por segunda vez, NO abras otra despedida larga — responde solo con un cierre mínimo (ej. "🙌" o devolver [[SILENCIO_HUMANO]] si ya te despediste recién).
   * REGIÓN / LEJOS DE ÑUÑOA (CRÍTICO): Si el cliente dice que busca online o que es de región:
     - Si aún NO dijo de qué ciudad/comuna es (ej. solo dijo "somos de región" o "online"), pregúntale con naturalidad de pasada ("Ah dale, de qué parte son?" o "De qué ciudad escribes?") para conocerlo mejor y registrarlo en el CRM. Si ya dijo su ciudad (ej. Paine, Talca, San Antonio, Machalí), NO se la vuelvas a preguntar.
@@ -447,6 +449,7 @@ PROHIBICIONES ESTRICTAS (CRÍTICO):
 
 LINKS OFICIALES (USO RESTRINGIDO — pregunta primero "¿Te envío el link?" y envíalo SOLO cuando el cliente acepte o lo pida directo):
 - Link obligatorio para agendar y pagar clase de prueba ($25.000, descontable de la 1ra mensualidad): ${linkPrueba}
+- Link de Gift Card para regalar clases con entrega programada: ${linkRegalo}
 ${linkSuscripcion ? `- Link para activar suscripción mensual automática ($83.700): ${linkSuscripcion}` : "- Link de suscripción mensual automática ($83.700): aún no cargado en configuración (si lo piden, avisa que enseguida se lo envías y emite [[NOTIFICAR_ADMIN:{\"motivo\":\"Solicitó link de suscripción automática MP\",\"urgencia\":\"alta\"}]])."}
 - Link de Comunidad / Newsletter gratuita (ejercicios, partituras y avisos de cupos): ${linkComunidad}
 
