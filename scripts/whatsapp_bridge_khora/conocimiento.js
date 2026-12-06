@@ -460,5 +460,9 @@ ${bloqueDisponibilidad}
 ${gustosArnaldo}
 ${reglasExtra}
 ${correcciones}
+
+RECORDATORIO OBLIGATORIO AL FINAL DE TU RESPUESTA (en silencio, el cliente nunca lo ve):
+Si este contacto aún no ha sido calificado o acaba de dar un dato nuevo (nombre, nombre del hijo/a, modalidad, ciudad o interés), incluye SIEMPRE al final:
+[[CALIFICAR_LEAD:{"nombre":"Nombre real si lo dijo o del perfil (vacío si es emoji/número)","nombre_alumno":"Nombre del hijo/a si es apoderado y lo dijo, o vacío","temperatura":"CALIENTE|TIBIO|FRIO","perfil":"ADULTO|APODERADO","modalidad":"presencial|online","resumen":"resumen breve en 1 línea"}]]
 `.trim()
 }

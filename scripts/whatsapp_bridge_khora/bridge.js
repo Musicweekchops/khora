@@ -681,12 +681,15 @@ async function procesarCalificacionLead(convId, payload) {
   }
   const temp = String(payload.temperatura || "TIBIO").toUpperCase()
   const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
+  if (conv && appliedLabel) conv.waLabeled = true
   if (leadNombre) {
-    await guardarContactoWhatsApp(phoneLead, leadNombre, {
+    const savedContact = await guardarContactoWhatsApp(phoneLead, leadNombre, {
       profileType: profileType || "",
       studentName: studentNombre,
     })
+    if (conv && savedContact) conv.contactSaved = true
   }
+  if (conv) guardarSyncData()
   const saved = await guardarLeadCrmWhatsApp(supabase, {
     teacherId: botConfig.teacherId,
     phone: phoneLead,
@@ -823,12 +826,12 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     }
   }
 
-  // Respaldo automático de CRM: si es prospecto con >=2 mensajes y Gemini olvidó emitir CALIFICAR_LEAD,
-  // registrarlo igual en WhatsAppLead para que nunca se pierda un lead.
+  // Respaldo automático de CRM + etiqueta + contacto: si es prospecto con >=1 mensaje sustantivo y Gemini olvidó emitir CALIFICAR_LEAD,
+  // registrarlo igual en WhatsAppLead, etiquetarlo en WA Business y guardar su contacto si tiene nombre real.
   if (!calificoLead && !contextoAlumno?.isActiveStudent && !contextoAlumno?.isReturningStudent) {
     const convRespaldo = syncData.conversaciones[convId]
     const msgsCli = (convRespaldo?.mensajes || []).filter((m) => !m.fromMe && String(m.body || "").trim() !== "")
-    if (msgsCli.length >= 2) {
+    if (msgsCli.length >= 1) {
       const phoneRespaldo = convRespaldo?.phone || (await resolverTelefonoReal(convId))
       const nombreRespaldo =
         convRespaldo?.name && !/^\+?\d[\d\s-]+$/.test(convRespaldo.name)
@@ -839,12 +842,25 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
         .map((m) => String(m.body || "").trim())
         .join(" · ")
         .slice(0, 220)
+
+      let fallbackLabel = null
+      if (convRespaldo && !convRespaldo.waLabeled) {
+        fallbackLabel = await aplicarEtiquetaWhatsApp(convId, "TIBIO")
+        if (fallbackLabel) convRespaldo.waLabeled = true
+      }
+      if (nombreRespaldo && convRespaldo && !convRespaldo.contactSaved) {
+        const okContact = await guardarContactoWhatsApp(phoneRespaldo, nombreRespaldo)
+        if (okContact) convRespaldo.contactSaved = true
+      }
+      if (convRespaldo) guardarSyncData()
+
       await guardarLeadCrmWhatsApp(supabase, {
         teacherId: botConfig.teacherId,
         phone: phoneRespaldo,
         waConvId: convId,
         name: nombreRespaldo || null,
         temperature: "TIBIO",
+        waLabel: fallbackLabel || undefined,
         summary: resumenAuto || null,
       }).catch(() => {})
     }
