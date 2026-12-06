@@ -200,6 +200,7 @@ REGLAS ESTRICTAS:
 - Tono chileno tranquilo y real (NUNCA exageradamente feliz, CERO signos "¡!" de apertura, CERO "Buenísimo!", "Qué bacán!", "Súper!").
 - NO pegues ningún link.
 - NO repitas precios ni direcciones.
+- Si en el último mensaje se le mostraron los precios y no respondió, puedes preguntarle tranquilo si le quedó alguna duda de las opciones o ofrecer mandarle un par de videos tuyos tocando ("¿Quieres que te mande un par de videos míos tocando para que veas el estilo?").
 - Si en el historial el cliente claramente rechazó, dijo que avisará en una fecha futura que aún no llega, o ya cerró la conversación, devuelve ÚNICAMENTE la palabra exacta: [[SKIP]]
 
 DATOS DEL LEAD:
