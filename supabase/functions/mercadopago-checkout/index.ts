@@ -127,7 +127,7 @@ serve(async (req) => {
 
       if (gcErr || !giftCard) throw new Error("Gift Card no encontrada.")
 
-      itemName = `Gift Card Khora: ${giftCard.plan_title} (para ${giftCard.recipient_name})`
+      itemName = `Gift Card Arnaldo Allende: ${giftCard.plan_title} (para ${giftCard.recipient_name})`
       itemPrice = Number(giftCard.amount)
       payerName = giftCard.buyer_name || payerName
       payerEmail = giftCard.buyer_email || payerEmail

@@ -142,7 +142,7 @@ function CanjearGiftCardPage() {
           <div className="w-12 h-12 rounded-2xl bg-violet-100 text-violet-700 flex items-center justify-center mx-auto">
             <Gift className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-black text-neutral-900">Canjear Gift Card Khora</h1>
+          <h1 className="text-2xl font-black text-neutral-900">Canjear tu Gift Card</h1>
           <p className="text-xs text-neutral-500">Ingresa tu código para activar tu regalo y elegir horario.</p>
         </div>
 
@@ -163,7 +163,7 @@ function CanjearGiftCardPage() {
                 required
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="Ej: KHORA-A1B2C"
+                placeholder="Ej: AA-A1B2C"
                 className="flex-1 px-4 py-3 rounded-xl border border-neutral-200 font-mono text-sm font-bold uppercase"
               />
               <button
@@ -182,27 +182,61 @@ function CanjearGiftCardPage() {
         {giftCard && (
           <div className="space-y-5">
             <div
-              className="rounded-3xl p-6 text-white shadow-xl space-y-3"
+              className="relative w-full overflow-hidden rounded-[22px] text-white"
               style={{
-                background: "linear-gradient(135deg, #09090b 0%, #18181b 55%, #1e1b4b 100%)",
+                aspectRatio: "1.586",
+                backgroundImage: "url('/giftcard-bg.jpg')",
+                backgroundSize: "cover",
+                backgroundPosition: "center 62%",
+                boxShadow: "0 40px 80px -30px rgba(30,14,70,0.55), 0 12px 24px -12px rgba(0,0,0,0.35)",
               }}
             >
-              <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-widest text-violet-200">
-                <span>🥁 {giftCard.plan_title}</span>
-                <span className="font-mono text-white">{giftCard.code}</span>
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    "linear-gradient(100deg, rgba(14,8,32,0.92) 0%, rgba(20,10,48,0.66) 46%, rgba(30,14,70,0.12) 100%), linear-gradient(0deg, rgba(10,6,24,0.6) 0%, transparent 42%), radial-gradient(circle at 90% 8%, rgba(139,92,246,0.35), transparent 45%)",
+                }}
+              />
+              <div className="absolute inset-0 rounded-[22px] border border-white/10 pointer-events-none" />
+              <div className="relative z-10 h-full flex flex-col justify-between p-[7%]">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[10px] sm:text-xs font-bold tracking-[0.32em] whitespace-nowrap">ARNALDO ALLENDE</span>
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.3em] text-violet-200 px-3 py-1 rounded-full border border-violet-400/45 bg-violet-600/20 backdrop-blur-sm whitespace-nowrap">
+                    Gift Card
+                  </span>
+                </div>
+                <div>
+                  <span
+                    className="block w-9 h-[3px] rounded-full mb-2.5"
+                    style={{ background: "linear-gradient(90deg, #a78bfa, #d9bc8c)" }}
+                  />
+                  <span className="block text-sm sm:text-lg font-extrabold uppercase tracking-[0.14em]">Un regalo para</span>
+                  <span
+                    className="block font-black leading-[0.92] tracking-[-0.035em] mt-1 truncate text-4xl sm:text-5xl"
+                    style={{ textShadow: "0 2px 24px rgba(76,29,149,0.55)" }}
+                  >
+                    {giftCard.recipient_name}
+                  </span>
+                  <span className="block mt-3 text-xs sm:text-sm font-bold text-white">{giftCard.plan_title}</span>
+                </div>
+                <div className="flex items-end justify-between gap-3">
+                  <span className="text-xs sm:text-sm text-white/75 truncate">
+                    De <em className="font-serif italic text-base sm:text-lg text-white">{giftCard.buyer_name}</em>
+                  </span>
+                  <span className="font-mono text-[10px] sm:text-xs tracking-[0.22em] text-[#d9bc8c] shrink-0">
+                    {giftCard.code}
+                  </span>
+                </div>
               </div>
-              <p className="text-sm text-neutral-200">
-                Regalo de <strong>{giftCard.buyer_name}</strong> para <strong>{giftCard.recipient_name}</strong>
-              </p>
-              {giftCard.dedication && (
-                <p className="text-sm text-violet-100 italic bg-white/5 rounded-xl p-3">
-                  “{giftCard.dedication}”
-                </p>
-              )}
-              <p className="text-xs text-emerald-400 font-bold">
-                Profesor: {giftCard.teacher_name} · 100% Pagado
-              </p>
             </div>
+
+            {giftCard.dedication && (
+              <div className="bg-[#fffdf9] border border-[#e7e1d6] rounded-2xl p-6 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.25)]">
+                <p className="font-serif italic text-lg leading-snug text-stone-800">“{giftCard.dedication}”</p>
+                <p className="mt-3 text-xs text-stone-500">— {giftCard.buyer_name}</p>
+              </div>
+            )}
 
             {alreadyRedeemed ? (
               <div className="bg-white rounded-3xl border border-neutral-200 p-6 text-center space-y-3">

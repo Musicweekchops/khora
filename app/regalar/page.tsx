@@ -219,7 +219,7 @@ function RegalarPage() {
         <div className="bg-white rounded-3xl border border-neutral-200 p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-100 text-violet-700 text-[11px] font-black uppercase tracking-wider mb-2">
-              <Gift className="w-3.5 h-3.5" /> Gift Card Khora · {teacher.name}
+              <Gift className="w-3.5 h-3.5" /> Gift Card · {teacher.name}
             </span>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight text-neutral-900">
               Regala Clases de Batería
@@ -468,59 +468,78 @@ function RegalarPage() {
             </div>
 
             <div
-              className="rounded-[32px] p-7 text-white shadow-2xl border border-white/10 space-y-6"
+              className="relative w-full overflow-hidden rounded-[22px] text-white"
               style={{
-                background:
-                  "radial-gradient(circle at 85% 15%, rgba(139,92,246,0.35), transparent 45%), radial-gradient(circle at 10% 90%, rgba(16,185,129,0.16), transparent 45%), linear-gradient(135deg, #09090b 0%, #18181b 55%, #1e1b4b 100%)",
+                aspectRatio: "1.586",
+                backgroundImage: "url('/giftcard-bg.jpg')",
+                backgroundSize: "cover",
+                backgroundPosition: "center 62%",
+                boxShadow:
+                  "0 40px 80px -30px rgba(30,14,70,0.55), 0 12px 24px -12px rgba(0,0,0,0.35)",
               }}
             >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-black uppercase tracking-widest text-violet-200">
-                    🥁 KHORA · GIFT CARD
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    "linear-gradient(100deg, rgba(14,8,32,0.92) 0%, rgba(20,10,48,0.66) 46%, rgba(30,14,70,0.12) 100%), linear-gradient(0deg, rgba(10,6,24,0.6) 0%, transparent 42%), radial-gradient(circle at 90% 8%, rgba(139,92,246,0.35), transparent 45%)",
+                }}
+              />
+              <div className="absolute inset-0 rounded-[22px] border border-white/10 pointer-events-none" />
+              <div className="relative z-10 h-full flex flex-col justify-between p-[7%]">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[10px] sm:text-xs font-bold tracking-[0.32em] whitespace-nowrap">
+                    ARNALDO ALLENDE
                   </span>
-                  <h2 className="text-2xl font-black tracking-tight mt-3">{selectedPlan.title}</h2>
-                  <p className="text-xs text-neutral-300 mt-0.5">{selectedPlan.subtitle}</p>
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.3em] text-violet-200 px-3 py-1 rounded-full border border-violet-400/45 bg-violet-600/20 backdrop-blur-sm whitespace-nowrap">
+                    Gift Card
+                  </span>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold block">Valor</span>
-                  <span className="text-xl font-black text-emerald-400">{selectedPlan.priceLabel}</span>
-                </div>
-              </div>
 
-              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-neutral-400">
-                    Para: <strong className="text-white">{displayTo}</strong>
-                  </span>
-                  <span className="text-neutral-400">
-                    De: <strong className="text-white">{displayFrom}</strong>
-                  </span>
-                </div>
-                {form.dedication.trim() && (
-                  <p className="text-sm text-violet-100 italic leading-relaxed pt-1">
-                    “{form.dedication.trim()}”
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-dashed border-white/15">
                 <div>
-                  <span className="text-[10px] uppercase tracking-widest text-neutral-400 block font-bold">
-                    Código único
+                  <span
+                    className="block w-9 h-[3px] rounded-full mb-2.5"
+                    style={{ background: "linear-gradient(90deg, #a78bfa, #d9bc8c)" }}
+                  />
+                  <span className="block text-sm sm:text-lg font-extrabold uppercase tracking-[0.14em]">
+                    Un regalo para
                   </span>
-                  <span className="text-base font-black tracking-widest text-white font-mono">KHORA-XXXXX</span>
+                  <span
+                    className={`block font-black leading-[0.92] tracking-[-0.035em] mt-1 truncate ${
+                      displayTo.length > 14 ? "text-3xl sm:text-5xl" : "text-4xl sm:text-6xl"
+                    }`}
+                    style={{ textShadow: "0 2px 24px rgba(76,29,149,0.55)" }}
+                  >
+                    {displayTo}
+                  </span>
+                  <span className="block mt-3 text-xs sm:text-sm text-white/85">
+                    <strong className="font-bold text-white">
+                      {selectedPlan.title.replace(/^[^\p{L}\d]+\s*/u, "")}
+                    </strong>
+                    {"  ·  "}
+                    {modalidad === "online" ? "Online" : "Presencial, Ñuñoa"}
+                  </span>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] uppercase tracking-widest text-neutral-400 block font-bold">
-                    Profesor
+
+                <div className="flex items-end justify-between gap-3">
+                  <span className="text-xs sm:text-sm text-white/75 truncate">
+                    De <em className="font-serif italic text-base sm:text-lg text-white">{displayFrom}</em>
                   </span>
-                  <span className="text-xs font-bold text-neutral-200">
-                    {teacher.name} · {modalidad === "online" ? "Online" : "Ñuñoa"}
+                  <span className="font-mono text-[10px] sm:text-xs tracking-[0.22em] text-[#d9bc8c] shrink-0">
+                    AA-XXXXX
                   </span>
                 </div>
               </div>
             </div>
+
+            {form.dedication.trim() && (
+              <div className="bg-[#fffdf9] border border-[#e7e1d6] rounded-2xl p-6 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.25)]">
+                <p className="font-serif italic text-lg leading-snug text-stone-800">
+                  “{form.dedication.trim()}”
+                </p>
+                <p className="mt-3 text-xs text-stone-500">— {displayFrom}</p>
+              </div>
+            )}
 
             <div className="bg-white rounded-2xl border border-neutral-200 p-4 flex items-center justify-between text-xs text-neutral-600">
               <span>

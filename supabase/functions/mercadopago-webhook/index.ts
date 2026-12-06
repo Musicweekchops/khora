@@ -592,7 +592,7 @@ serve(async (req) => {
                 type: "PAYMENT_CONFIRMATION",
                 params: {
                   studentName: gcRow.buyer_name || payerName,
-                  itemName: `Gift Card Khora (${gcRow.plan_title}) para ${gcRow.recipient_name} · Entrega: ${deliverFriendly} hrs`,
+                  itemName: `Gift Card Arnaldo Allende (${gcRow.plan_title}) para ${gcRow.recipient_name} · Entrega: ${deliverFriendly} hrs`,
                   amount: amountVal,
                   paymentId,
                 },
@@ -958,7 +958,7 @@ serve(async (req) => {
                 type: "PAYMENT_CONFIRMATION",
                 params: {
                   studentName: gcRow.buyer_name || payerName,
-                  itemName: `Gift Card Khora (${gcRow.plan_title}) para ${gcRow.recipient_name} · Entrega: ${deliverFriendly} hrs`,
+                  itemName: `Gift Card Arnaldo Allende (${gcRow.plan_title}) para ${gcRow.recipient_name} · Entrega: ${deliverFriendly} hrs`,
                   amount: amountVal,
                   paymentId,
                 },

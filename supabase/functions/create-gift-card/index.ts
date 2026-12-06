@@ -19,7 +19,7 @@ function generateGiftCode(): string {
   for (let i = 0; i < 5; i++) {
     suffix += chars[Math.floor(Math.random() * chars.length)]
   }
-  return `KHORA-${suffix}`
+  return `AA-${suffix}`
 }
 
 serve(async (req) => {

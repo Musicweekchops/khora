@@ -7,6 +7,8 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 }
 
+const CARD_BG_URL = "https://khora.cl/giftcard-bg.jpg"
+
 function escapeHtml(raw: string): string {
   return String(raw || "")
     .replace(/&/g, "&amp;")
@@ -71,40 +73,60 @@ serve(async (req) => {
             ? "1 mes de membresía (1 clase semanal + tareas y videos)"
             : "Pack Trimestral (3 meses completos + tareas y videos)"
 
+      const modalidadLabel = gc.modalidad === "online" ? "Online" : "Presencial, Ñuñoa"
       const html = `
-        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:560px;margin:0 auto;padding:28px;background:#ffffff;border:1px solid #e5e7eb;border-radius:24px;color:#0f172a;">
-          <div style="text-align:center;margin-bottom:20px;">
-            <span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;">¡Tienes un regalo musical!</span>
-            <h2 style="margin:12px 0 6px 0;font-size:24px;color:#0f172a;">Hola ${escapeHtml(gc.recipient_name)},</h2>
-            <p style="margin:0;font-size:14px;color:#475569;line-height:1.5;">
-              <strong>${escapeHtml(gc.buyer_name)}</strong> te regaló <strong>${escapeHtml(gc.plan_title)}</strong> de clases de batería con <strong>${escapeHtml(teacherName)}</strong>.
-            </p>
-          </div>
+        <div style="background:#f4f2ee;padding:32px 12px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e7e1d6;border-radius:18px;">
+            <tr><td style="padding:36px 28px 32px 28px;text-align:center;">
+              <div style="font-size:11px;letter-spacing:0.28em;text-transform:uppercase;color:#78716c;font-weight:700;">Tienes un regalo</div>
+              <h1 style="margin:10px 0 24px 0;font-size:26px;line-height:1.2;color:#1c1917;font-weight:800;letter-spacing:-0.02em;">
+                ${escapeHtml(gc.buyer_name)} te regaló clases de batería
+              </h1>
 
-          <div style="background:linear-gradient(135deg,#09090b 0%,#18181b 55%,#1e1b4b 100%);border-radius:22px;padding:24px;color:#ffffff;margin-bottom:24px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800;letter-spacing:0.08em;color:#c4b5fd;margin-bottom:14px;">
-              <span>🥁 KHORA GIFT CARD</span>
-              <span style="font-family:monospace;color:#ffffff;">${escapeHtml(gc.code)}</span>
-            </div>
-            ${
-              gc.dedication
-                ? `<p style="margin:0 0 16px 0;font-size:14px;color:#ede9fe;font-style:italic;line-height:1.6;">“${escapeHtml(gc.dedication)}”</p>`
-                : ""
-            }
-            <div style="border-top:1px dashed rgba(255,255,255,0.2);padding-top:12px;font-size:12px;color:#cbd5e1;">
-              <div><strong style="color:#ffffff;">${escapeHtml(gc.plan_title)}</strong> · ${escapeHtml(subtitle)}</div>
-              <div style="margin-top:4px;color:#34d399;font-weight:700;">100% Pagado · Vigencia 90 días</div>
-            </div>
-          </div>
+              <!-- Tarjeta -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" background="${CARD_BG_URL}" bgcolor="#140a30"
+                style="border-radius:20px;background-color:#140a30;background-image:url('${CARD_BG_URL}');background-size:cover;background-position:center 62%;">
+                <tr><td style="border-radius:20px;background-image:linear-gradient(100deg,rgba(14,8,32,0.92) 0%,rgba(20,10,48,0.7) 50%,rgba(30,14,70,0.2) 100%);padding:26px 26px 22px 26px;text-align:left;color:#ffffff;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td style="font-size:11px;font-weight:700;letter-spacing:0.3em;color:#ffffff;white-space:nowrap;">ARNALDO ALLENDE</td>
+                      <td align="right"><span style="display:inline-block;font-size:9px;font-weight:700;letter-spacing:0.28em;text-transform:uppercase;color:#ddd6fe;border:1px solid rgba(167,139,250,0.5);background:rgba(124,58,237,0.25);padding:5px 10px;border-radius:999px;">Gift Card</span></td>
+                    </tr>
+                  </table>
+                  <div style="height:44px;line-height:44px;">&nbsp;</div>
+                  <div style="width:36px;height:3px;border-radius:3px;background:#a78bfa;background-image:linear-gradient(90deg,#a78bfa,#d9bc8c);margin-bottom:10px;"></div>
+                  <div style="font-size:16px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#ffffff;">Un regalo para</div>
+                  <div style="font-size:44px;line-height:0.95;font-weight:900;letter-spacing:-0.035em;color:#ffffff;margin-top:4px;">${escapeHtml(gc.recipient_name)}</div>
+                  <div style="margin-top:12px;font-size:13px;color:rgba(255,255,255,0.85);"><strong style="color:#ffffff;">${escapeHtml(gc.plan_title)}</strong> &nbsp;·&nbsp; ${modalidadLabel}</div>
+                  <div style="height:36px;line-height:36px;">&nbsp;</div>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td style="font-size:13px;color:rgba(255,255,255,0.75);">De <em style="font-family:Georgia,serif;font-size:17px;color:#ffffff;">${escapeHtml(gc.buyer_name)}</em></td>
+                      <td align="right" style="font-family:'JetBrains Mono',Menlo,Consolas,monospace;font-size:12px;letter-spacing:0.22em;color:#d9bc8c;white-space:nowrap;">${escapeHtml(gc.code)}</td>
+                    </tr>
+                  </table>
+                </td></tr>
+              </table>
 
-          <div style="text-align:center;">
-            <a href="${redeemUrl}" style="display:inline-block;background:#7c3aed;color:#ffffff !important;text-decoration:none;font-weight:800;font-size:14px;padding:14px 28px;border-radius:14px;">
-              Canjear mi regalo y elegir horario →
-            </a>
-            <p style="margin:14px 0 0 0;font-size:11px;color:#94a3b8;">
-              Código de canje: <strong style="color:#475569;">${escapeHtml(gc.code)}</strong> · No necesitas pagar nada.
-            </p>
-          </div>
+              ${
+                gc.dedication
+                  ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;background:#fffdf9;border:1px solid #e7e1d6;border-radius:16px;">
+                      <tr><td style="padding:22px 24px;text-align:left;">
+                        <p style="margin:0;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:19px;line-height:1.4;color:#292524;">“${escapeHtml(gc.dedication)}”</p>
+                        <p style="margin:12px 0 0 0;font-size:12px;color:#78716c;">— ${escapeHtml(gc.buyer_name)}</p>
+                      </td></tr>
+                    </table>`
+                  : ""
+              }
+
+              <p style="margin:22px 0 0 0;font-size:14px;color:#57534e;line-height:1.5;">${escapeHtml(subtitle)}<br/>con <strong style="color:#1c1917;">${escapeHtml(teacherName)}</strong>. Ya está pagado, no necesitas pagar nada.</p>
+
+              <a href="${redeemUrl}" style="display:inline-block;margin-top:24px;background:#6d28d9;background-image:linear-gradient(135deg,#7c3aed,#5b21b6);color:#ffffff !important;text-decoration:none;font-weight:700;font-size:15px;padding:15px 32px;border-radius:12px;">
+                Canjear mi regalo
+              </a>
+              <p style="margin:18px 0 0 0;font-size:12px;color:#a8a29e;">Código: ${escapeHtml(gc.code)} · Válido por 90 días · Ñuñoa, cerca del metro L6</p>
+            </td></tr>
+          </table>
         </div>
       `
 
