@@ -18,6 +18,7 @@ import {
 } from "./conocimiento.js"
 import {
   calcularBloquesLibresDia,
+  calcularTemperaturaObjetivaLead,
   extraerEtiquetasAccion,
   limpiarEtiquetas,
   telefonosCoinciden,
@@ -294,4 +295,31 @@ test("construirSystemPrompt activa Modo CLIENTE CONFIRMADO tras pago verificado 
   assert.match(prompt, /JAMÁS vuelvas a mencionar precios/)
   assert.match(prompt, /JAMÁS ofrezcas ni menciones "datos de pago"/)
   assert.match(prompt, /CONOCERLO UN POCO MÁS/)
+})
+
+test("calcularTemperaturaObjetivaLead califica por hechos concretos y evita falsos CALIENTES", () => {
+  // 1 solo mensaje -> FRIO
+  assert.equal(
+    calcularTemperaturaObjetivaLead([{ fromMe: false, body: "Quiero información sobre las clases" }]),
+    "FRIO"
+  )
+  // Solo preguntó cuánto vale y no ha avanzado -> TIBIO (NO CALIENTE)
+  assert.equal(
+    calcularTemperaturaObjetivaLead([
+      { fromMe: false, body: "Quiero info" },
+      { fromMe: true, body: "Hola, para ti o alguien más?" },
+      { fromMe: false, body: "Para mí, cuánto cuestan?" },
+    ]),
+    "TIBIO"
+  )
+  // Propuso día/horario concreto tras ver precios -> CALIENTE
+  assert.equal(
+    calcularTemperaturaObjetivaLead([
+      { fromMe: false, body: "Quiero info" },
+      { fromMe: false, body: "Para mí" },
+      { fromMe: true, body: "Membresía mensual $90.000" },
+      { fromMe: false, body: "Sí me sirve, puedes los sábados?" },
+    ]),
+    "CALIENTE"
+  )
 })

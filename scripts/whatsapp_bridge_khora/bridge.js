@@ -18,8 +18,10 @@ import {
 } from "./conocimiento.js"
 import {
   buscarAlumnoPorTelefono,
+  calcularTemperaturaObjetivaLead,
   consultarDisponibilidadProxima,
   crearClienteSupabase,
+  enviarEventoMetaCapi,
   estaEnClaseAhora,
   extraerEtiquetasAccion,
   guardarLeadCrmWhatsApp,
@@ -747,6 +749,15 @@ async function procesarCalificacionLead(convId, payload) {
   if (!payload) return
   const conv = syncData.conversaciones[convId]
   const phoneLead = conv?.phone || (await resolverTelefonoReal(convId))
+
+  // CANDADO DURO CERO-ALUMNOS: nunca calificar ni etiquetar como lead nuevo a alumnos activos o ex-alumnos de Khora
+  const alumnoExistente = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phoneLead, {
+    incluirDetallesVivos: false,
+  })
+  if (alumnoExistente?.isActiveStudent || alumnoExistente?.isReturningStudent) {
+    return
+  }
+
   const leadNombre =
     limpiarNombreContacto(payload.nombre) ||
     (conv?.name && !/^\+?\d[\d\s-]+$/.test(conv.name) ? limpiarNombreContacto(conv.name) : "")
@@ -756,7 +767,8 @@ async function procesarCalificacionLead(convId, payload) {
     conv.profileType = profileType
     guardarSyncData()
   }
-  const temp = String(payload.temperatura || "TIBIO").toUpperCase()
+  // Temperatura objetiva basada en hechos reales del historial (evita falsos CALIENTES por 1 frase)
+  const temp = calcularTemperaturaObjetivaLead(conv?.mensajes || [])
   const appliedLabel = await aplicarEtiquetaWhatsApp(convId, temp)
   if (conv && appliedLabel) conv.waLabeled = true
   if (leadNombre) {
@@ -783,6 +795,20 @@ async function procesarCalificacionLead(convId, payload) {
     console.log(
       `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead}${studentNombre ? ` (Alumno: ${studentNombre})` : ""} (${saved.temperature}) · ${payload.resumen || ""}`
     )
+    // Enviar señal Lead calificado a Meta CAPI SOLO cuando alcanza CALIENTE por hechos comprobables (1 vez por chat)
+    if (saved.temperature === "CALIENTE" && conv && !conv.metaLeadSent) {
+      conv.metaLeadSent = true
+      guardarSyncData()
+      enviarEventoMetaCapi(supabase, {
+        teacherId: botConfig.teacherId,
+        eventName: "Lead",
+        source: "whatsapp_agent",
+        valueClp: 5000,
+        phone: phoneLead,
+        name: leadNombre || "",
+        eventId: `wa_lead_${normalizarTelefono(phoneLead)}`,
+      }).catch(() => {})
+    }
   }
 }
 
@@ -902,6 +928,19 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       })
       if (resInt.ok) {
         console.log(`📌 [Intención Horario] Guardado en ScheduleWaitingList: ${nameInt || phoneInt} · día=${resInt.dayOfWeek}`)
+        if (convInt && !convInt.metaLeadSent) {
+          convInt.metaLeadSent = true
+          guardarSyncData()
+          enviarEventoMetaCapi(supabase, {
+            teacherId: botConfig.teacherId,
+            eventName: "Lead",
+            source: "whatsapp_agent",
+            valueClp: 5000,
+            phone: phoneInt,
+            name: nameInt || "",
+            eventId: `wa_waitlist_${normalizarTelefono(phoneInt)}`,
+          }).catch(() => {})
+        }
       }
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
@@ -2170,6 +2209,17 @@ server.listen(PORT, async () => {
 
         const displayNombre = lead.name || alumno?.name || `+${cleanPhone}`
         console.log(`🎉 [Conversión Khora Agente] ${displayNombre} -> CONVERTED ("${etiquetaTexto}")`)
+        // Enviar evento de conversión real a Meta CAPI (Schedule $25k para prueba, Purchase $90k para activo)
+        enviarEventoMetaCapi(supabase, {
+          teacherId: botConfig.teacherId,
+          eventName: esAlumnoActivo ? "Purchase" : "Schedule",
+          source: "whatsapp_agent",
+          valueClp: esAlumnoActivo ? Number(alumno?.monthly_fee || 90000) : 25000,
+          phone: cleanPhone,
+          email: alumno?.email || "",
+          name: displayNombre,
+          eventId: `wa_conv_${esAlumnoActivo ? "purchase" : "schedule"}_${cleanPhone}`,
+        }).catch(() => {})
         await enviarAlertaAdminPush({
           supabaseUrl: SUPABASE_URL,
           supabaseKey: SUPABASE_KEY,

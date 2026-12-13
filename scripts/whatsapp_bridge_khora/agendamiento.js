@@ -2,6 +2,7 @@
 
 import fs from "fs"
 import path from "path"
+import crypto from "crypto"
 import { fileURLToPath } from "url"
 import { createClient } from "@supabase/supabase-js"
 
@@ -741,6 +742,55 @@ export async function reagendarClaseAlumno(
   }
 }
 
+// Calificación objetiva por HECHOS reales de la conversación (no por frases sueltas):
+// - FRIO: 1 solo mensaje / saludo sin avanzar
+// - TIBIO: >=2 turnos reales conversando, pero aún sin señal concreta de agendar
+// - CALIENTE: propuso día/hora, pidió/recibió link de agenda, aceptó plan/prueba tras precios o entró a lista de espera
+export function calcularTemperaturaObjetivaLead(mensajes = []) {
+  const reales = (Array.isArray(mensajes) ? mensajes : []).filter(
+    (m) =>
+      m.type !== "notification_template" &&
+      m.type !== "automated_greeting_message" &&
+      String(m.body || "").trim() !== ""
+  )
+  const cliente = reales.filter((m) => !m.fromMe)
+  if (cliente.length <= 1) return "FRIO"
+
+  const textoCliente = cliente.map((m) => String(m.body || "")).join(" ")
+  const norm = textoCliente.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+
+  const pidioORecibioLink =
+    reales.some((m) => /khora\.cl\/(agendar|regalar)/i.test(m.body || "")) ||
+    /\b(mandame\s+el\s+link|enviame\s+el\s+link|si\s+mandalo|link\s+para\s+agendar|como\s+agendo|como\s+pago|donde\s+pago)\b/i.test(norm)
+
+  const propusoDiaOHora =
+    /\b(lunes|martes|miercoles|jueves|viernes|sabado|sabados)\b/i.test(norm) &&
+    (/\b(\d{1,2}(:\d{2})?\s*(am|pm|hrs)?|manana|tarde|noche|puedes\s+los|podria\s+los|me\s+sirve\s+el|todos\s+los)\b/i.test(norm) ||
+      /\bsabados?\b/i.test(norm))
+
+  const priceIdx = reales.findIndex((m) => m.fromMe && /90\.?000|83\.?700|membres[ií]a/i.test(m.body || ""))
+  const respondioTrasPrecios =
+    priceIdx >= 0 &&
+    reales.slice(priceIdx + 1).some((m) => {
+      if (m.fromMe) return false
+      const b = String(m.body || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      const esRechazo = /\b(no\s+gracias|no\s+me\s+sirve|muy\s+caro|sin\s+plata|seguire\s+cotizando|le\s+avisare|lo\s+evaluare)\b/i.test(b)
+      return !esRechazo && b.trim().length >= 3
+    })
+
+  const aceptoQuincenalOPrueba =
+    /\b(si\s+me\s+sirve|quiero\s+(la\s+)?(clase\s+de\s+prueba|evaluacion|plan|membresia|quincenal)|partir\s+con\s+la\s+prueba|me\s+tinca|tome\s+hora|ya\s+agende|ya\s+pague)\b/i.test(norm)
+
+  let score = cliente.length >= 4 ? 25 : 15
+  if (pidioORecibioLink) score += 45
+  if (propusoDiaOHora) score += 35
+  if (aceptoQuincenalOPrueba) score += 40
+  if (respondioTrasPrecios) score += 25
+
+  if (score >= 60) return "CALIENTE"
+  return "TIBIO"
+}
+
 export async function guardarLeadCrmWhatsApp(
   supabase,
   { teacherId, phone, waConvId, name, studentName, temperature, profileType, modalidad, summary, waLabel }
@@ -754,6 +804,13 @@ export async function guardarLeadCrmWhatsApp(
     : "TIBIO"
 
   try {
+    // CANDADO DURO CERO-ALUMNOS: jamás guardar alumnos activos, prueba, pausados o inactivos como lead nuevo
+    const alumnoExistente = await buscarAlumnoPorTelefono(supabase, teacherId, cleanPhone, {
+      incluirDetallesVivos: false,
+    })
+    if (alumnoExistente?.isActiveStudent || alumnoExistente?.isReturningStudent) {
+      return { ok: false, skipped: "existing_student" }
+    }
     const nowIso = new Date().toISOString()
     const payload = {
       teacher_id: teacherId,
@@ -863,6 +920,91 @@ export async function registrarIntencionHorarioWaitlist(
     return { ok: true, id: inserted?.id, dayOfWeek: dow }
   } catch (err) {
     console.warn("[Waitlist] Excepción:", err?.message || err)
+    return { ok: false, error: err?.message }
+  }
+}
+
+// Envío servidor-a-servidor a Meta Conversions API (CAPI) con SHA-256 + registro en MetaCapiEventLog
+export async function enviarEventoMetaCapi(
+  supabase,
+  { teacherId, eventName = "Lead", source = "whatsapp_agent", valueClp = 0, phone = "", email = "", name = "", eventId = "" }
+) {
+  if (!supabase || !teacherId) return { ok: false, skipped: "no_supabase" }
+  try {
+    const { data: cfg } = await supabase
+      .from("TeacherBillingConfig")
+      .select("meta_pixel_id, meta_capi_token, meta_test_event_code")
+      .eq("teacher_id", teacherId)
+      .maybeSingle()
+
+    const pixelId = String(cfg?.meta_pixel_id || "").trim()
+    const token = String(cfg?.meta_capi_token || "").trim()
+    const testCode = String(cfg?.meta_test_event_code || "").trim()
+    if (!pixelId || !token) return { ok: false, skipped: "not_configured" }
+
+    const sha = (v) => {
+      const s = String(v || "").trim().toLowerCase()
+      return s ? crypto.createHash("sha256").update(s).digest("hex") : null
+    }
+    const cleanPhone = normalizarTelefono(phone)
+    const parts = String(name || "").trim().split(/\s+/).filter(Boolean)
+    const userData = { country: [sha("cl")] }
+    if (cleanPhone.length >= 8) userData.ph = [sha(cleanPhone)]
+    if (email) userData.em = [sha(email)]
+    if (parts[0]) userData.fn = [sha(parts[0])]
+    if (parts.length > 1) userData.ln = [sha(parts.slice(1).join(" "))]
+
+    const finalEventId = eventId || `khora_${eventName.toLowerCase()}_${cleanPhone || Date.now()}_${Date.now()}`
+    const payload = {
+      data: [
+        {
+          event_name: eventName,
+          event_time: Math.floor(Date.now() / 1000),
+          event_id: finalEventId,
+          action_source: source === "whatsapp_agent" ? "chat" : "website",
+          user_data: userData,
+          custom_data: {
+            currency: "CLP",
+            value: Number(valueClp) || 0,
+            content_name: `Khora · ${eventName}`,
+          },
+        },
+      ],
+    }
+    if (testCode) payload.test_event_code = testCode
+
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(token)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    )
+    const json = await res.json().catch(() => ({}))
+    const ok = res.ok && !json?.error
+
+    await supabase
+      .from("MetaCapiEventLog")
+      .insert({
+        teacher_id: teacherId,
+        event_name: eventName,
+        event_id: finalEventId,
+        source,
+        value_clp: Number(valueClp) || 0,
+        lead_phone: cleanPhone || null,
+        lead_email: email ? String(email).trim().toLowerCase() : null,
+        http_status: res.status,
+        ok,
+        error_message: ok ? null : String(json?.error?.message || `HTTP ${res.status}`).slice(0, 300),
+      })
+      .then(() => {}, () => {})
+
+    if (ok) console.log(`📡 [Meta CAPI] Enviado ${eventName} ($${valueClp} CLP) -> Pixel ${pixelId}`)
+    else console.warn(`⚠️ [Meta CAPI] Falló ${eventName}:`, json?.error?.message || res.status)
+    return { ok, eventId: finalEventId }
+  } catch (err) {
+    console.warn("[Meta CAPI] Excepción:", err?.message || err)
     return { ok: false, error: err?.message }
   }
 }

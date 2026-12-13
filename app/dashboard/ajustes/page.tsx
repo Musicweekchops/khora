@@ -188,10 +188,13 @@ export default function AjustesPage() {
     mp_sandbox_token: "",
     mp_sandbox_key: "",
     trial_class_price: 25000,
-    meta_pixel_id: ""
+    meta_pixel_id: "",
+    meta_capi_token: "",
+    meta_test_event_code: "",
   })
   const [loadingBilling, setLoadingBilling] = useState(false)
   const [savingBilling, setSavingBilling] = useState(false)
+  const [testingCapi, setTestingCapi] = useState(false)
 
   const [reminderMinutes, setReminderMinutes] = useState(60)
   const [firstClassOnly, setFirstClassOnly] = useState(false)
@@ -266,7 +269,9 @@ export default function AjustesPage() {
           mp_sandbox_token: data.mp_sandbox_token || "",
           mp_sandbox_key: data.mp_sandbox_key || "",
           trial_class_price: data.trial_class_price || 25000,
-          meta_pixel_id: data.meta_pixel_id || ""
+          meta_pixel_id: data.meta_pixel_id || "",
+          meta_capi_token: data.meta_capi_token || "",
+          meta_test_event_code: data.meta_test_event_code || "",
         })
       }
     } catch (err) {
@@ -293,7 +298,9 @@ export default function AjustesPage() {
           mp_sandbox_token: billing.mp_sandbox_token.trim() || null,
           mp_sandbox_key: billing.mp_sandbox_key.trim() || null,
           trial_class_price: Number(billing.trial_class_price) || 25000,
-          meta_pixel_id: billing.meta_pixel_id.trim() || null
+          meta_pixel_id: billing.meta_pixel_id.trim() || null,
+          meta_capi_token: billing.meta_capi_token.trim() || null,
+          meta_test_event_code: billing.meta_test_event_code.trim() || null,
         }, { onConflict: "teacher_id" })
 
       if (error) {
@@ -305,6 +312,42 @@ export default function AjustesPage() {
       toast.error(err.message || "Error al guardar")
     } finally {
       setSavingBilling(false)
+    }
+  }
+
+  async function handleTestMetaCapi() {
+    if (!profile?.teacherProfileId) return
+    if (!billing.meta_pixel_id.trim() || !billing.meta_capi_token.trim()) {
+      toast.error("Ingresa tu Meta Pixel ID y el Token de Conversions API primero.")
+      return
+    }
+    setTestingCapi(true)
+    try {
+      const res = await fetch("/api/meta-capi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          teacherId: profile.teacherProfileId,
+          eventName: "Lead",
+          source: "test",
+          valueClp: 0,
+          email: profile.email || "",
+          name: profile.name || "Prueba Khora",
+          pixelIdOverride: billing.meta_pixel_id.trim(),
+          tokenOverride: billing.meta_capi_token.trim(),
+          testEventCode: billing.meta_test_event_code.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (res.ok && json.ok) {
+        toast.success("Conexión con Meta CAPI verificada (evento recibido por Meta)")
+      } else {
+        toast.error("Error Meta CAPI: " + (json.error || "Revisa Pixel ID y Token"))
+      }
+    } catch (err: any) {
+      toast.error("Error probando Meta CAPI: " + (err?.message || "red"))
+    } finally {
+      setTestingCapi(false)
     }
   }
 
@@ -529,8 +572,57 @@ export default function AjustesPage() {
                         value={billing.meta_pixel_id}
                         onChange={e => setBilling(b => ({ ...b, meta_pixel_id: e.target.value }))}
                         className="w-full bg-neutral-50 border border-neutral-100 rounded-2xl px-6 py-4 text-sm font-bold outline-none focus:bg-white focus:border-emerald-300 transition-all"
-                        placeholder="ID del Pixel"
+                        placeholder="Ej: 3983519551741036"
                       />
+                    </div>
+                  </div>
+
+                  {/* Meta Conversions API (CAPI) */}
+                  <div className="space-y-4 p-5 bg-violet-500/5 border border-violet-200/60 rounded-3xl">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-black text-violet-700 uppercase tracking-wider pl-1">
+                          📡 Meta Conversions API (CAPI)
+                        </p>
+                        <p className="text-[11px] text-neutral-500 font-medium pl-1 mt-0.5">
+                          Envía automáticamente leads calificados, clases de prueba y pagos reales directo a tu Pixel de Meta.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleTestMetaCapi}
+                        disabled={testingCapi}
+                        className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-bold transition-colors disabled:opacity-50 self-start sm:self-auto cursor-pointer"
+                      >
+                        {testingCapi ? "Probando..." : "Probar conexión"}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="md:col-span-2 space-y-2">
+                        <label className="text-[9px] font-black text-neutral-400 uppercase tracking-widest px-1">
+                          Access Token (Conversions API)
+                        </label>
+                        <input
+                          type="password"
+                          value={billing.meta_capi_token}
+                          onChange={e => setBilling(b => ({ ...b, meta_capi_token: e.target.value }))}
+                          className="w-full bg-white border border-neutral-200/80 rounded-2xl px-5 py-3.5 text-xs font-mono font-bold outline-none focus:border-violet-400 transition-all"
+                          placeholder="EAA..."
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[9px] font-black text-neutral-400 uppercase tracking-widest px-1">
+                          Test Event Code (Opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={billing.meta_test_event_code}
+                          onChange={e => setBilling(b => ({ ...b, meta_test_event_code: e.target.value }))}
+                          className="w-full bg-white border border-neutral-200/80 rounded-2xl px-5 py-3.5 text-xs font-mono font-bold outline-none focus:border-violet-400 transition-all"
+                          placeholder="TEST12345"
+                        />
+                      </div>
                     </div>
                   </div>
 

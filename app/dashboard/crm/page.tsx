@@ -46,6 +46,14 @@ interface PaymentRow {
   created_at: string
 }
 
+interface MetaCapiLogRow {
+  id: string
+  event_name: string
+  value_clp: number
+  ok: boolean
+  created_at: string
+}
+
 type MeterPeriod = "7d" | "30d" | "month" | "all"
 type WaTab = "CALIENTE" | "WAITLIST" | "NEWSLETTER" | "TIBIO" | "ALL"
 
@@ -79,6 +87,8 @@ export default function CRMPage() {
   const [allWaLeads, setAllWaLeads] = useState<WhatsAppCrmLead[]>([])
   const [waitlistRows, setWaitlistRows] = useState<WaitlistRow[]>([])
   const [payments, setPayments] = useState<PaymentRow[]>([])
+  const [metaLogs, setMetaLogs] = useState<MetaCapiLogRow[]>([])
+  const [metaConnected, setMetaConnected] = useState(false)
   const [loading, setLoading] = useState(true)
   const [dragging, setDragging] = useState<string | null>(null)
   const [mobileTab, setMobileTab] = useState(COLUMNS[0].key)
@@ -95,7 +105,7 @@ export default function CRMPage() {
   }, [profile?.teacherProfileId])
 
   async function loadLeads(teacherId: string) {
-    const [{ data }, waRes, wlRes, payRes] = await Promise.all([
+    const [{ data }, waRes, wlRes, payRes, metaLogRes, metaCfgRes] = await Promise.all([
       supabase
         .from("StudentProfile")
         .select("id, status, lead_source, lifetime_value, monthly_fee, created_at, modalidad, User ( name, email, phone )")
@@ -115,6 +125,17 @@ export default function CRMPage() {
         .from("Payment")
         .select("student_id, amount, date, created_at")
         .eq("teacher_id", teacherId),
+      supabase
+        .from("MetaCapiEventLog")
+        .select("id, event_name, value_clp, ok, created_at")
+        .eq("teacher_id", teacherId)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("TeacherBillingConfig")
+        .select("meta_pixel_id, meta_capi_token")
+        .eq("teacher_id", teacherId)
+        .maybeSingle(),
     ])
 
     if (data) {
@@ -135,7 +156,43 @@ export default function CRMPage() {
     if (!payRes.error && payRes.data) {
       setPayments(payRes.data as PaymentRow[])
     }
+    if (!metaLogRes.error && metaLogRes.data) {
+      setMetaLogs(metaLogRes.data as MetaCapiLogRow[])
+    }
+    if (!metaCfgRes.error && metaCfgRes.data) {
+      setMetaConnected(Boolean(metaCfgRes.data.meta_pixel_id && metaCfgRes.data.meta_capi_token))
+    }
     setLoading(false)
+  }
+
+  function exportLookalikeCsv() {
+    // Exporta exclusivamente alumnos que sí han pagado en Khora (formato oficial Meta Ads Custom Audience)
+    const totalPaidByStudent = new Map<string, number>()
+    for (const p of payments) {
+      totalPaidByStudent.set(p.student_id, (totalPaidByStudent.get(p.student_id) || 0) + Number(p.amount || 0))
+    }
+    const payingStudents = leads.filter(
+      (l) => (totalPaidByStudent.get(l.id) || 0) > 0 || l.lifetime_value > 0 || l.status === "ACTIVE"
+    )
+    const rows = [["email", "phone", "fn", "ln", "country", "value"]]
+    for (const s of payingStudents) {
+      const cleanEmail = s.email && s.email !== "—" ? s.email.trim().toLowerCase() : ""
+      const cleanPhone = String(s.phone || "").replace(/\D/g, "")
+      if (!cleanEmail && cleanPhone.length < 8) continue
+      const parts = String(s.name || "").trim().split(/\s+/).filter(Boolean)
+      const fn = (parts[0] || "").replace(/,/g, " ")
+      const ln = parts.slice(1).join(" ").replace(/,/g, " ")
+      const val = Math.round(totalPaidByStudent.get(s.id) || s.lifetime_value || s.monthly_fee || 90000)
+      rows.push([cleanEmail, cleanPhone, fn, ln, "CL", String(val)])
+    }
+    const csv = rows.map((r) => r.join(",")).join("\n")
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `khora_meta_lookalike_pagadores_${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   async function updateWaLeadStatus(id: string, nextStatus: "CONTACTED" | "CONVERTED" | "DISCARDED") {
@@ -553,6 +610,39 @@ export default function CRMPage() {
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-neutral-300" /> En seguimiento / otros ({Math.max(0, meterStats.gestionadas - meterStats.totalCaptured)})
             </span>
+          </div>
+
+          {/* Franja compacta Meta CAPI + descarga CSV Lookalike */}
+          <div className="pt-3 mt-1 border-t border-neutral-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`px-2 py-0.5 rounded-full font-black text-[10px] border ${
+                  metaConnected
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-neutral-100 text-neutral-500 border-neutral-200"
+                }`}
+              >
+                {metaConnected ? "📡 Meta CAPI Activo" : "📡 Meta CAPI sin token"}
+              </span>
+              {metaConnected ? (
+                <span className="text-neutral-600 font-semibold">
+                  Enviados OK: <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Lead").length}</strong> Lead ·{" "}
+                  <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Schedule").length}</strong> Prueba ·{" "}
+                  <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Purchase").length}</strong> Compra
+                </span>
+              ) : (
+                <Link href="/dashboard/ajustes" className="text-violet-700 font-bold hover:underline">
+                  Pegar token en Ajustes →
+                </Link>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={exportLookalikeCsv}
+              className="px-3 py-1.5 rounded-xl bg-neutral-100 hover:bg-violet-50 hover:text-violet-700 text-neutral-700 font-bold text-[11px] transition-colors self-start sm:self-auto cursor-pointer"
+            >
+              ⬇ Exportar CSV Meta (Lookalike)
+            </button>
           </div>
         </div>
       </div>
