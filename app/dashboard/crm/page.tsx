@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
@@ -22,7 +22,46 @@ interface WhatsAppCrmLead {
   summary: string | null
   wa_label: string | null
   status: "NEW" | "CONTACTED" | "CONVERTED" | "DISCARDED"
+  followup_sent_at?: string | null
+  created_at: string
   last_message_at: string
+}
+
+interface WaitlistRow {
+  id: string
+  prospect_name: string
+  prospect_phone: string
+  prospect_email: string
+  day_of_week: number
+  start_time: string
+  end_time: string
+  created_at: string
+}
+
+interface PaymentRow {
+  student_id: string
+  amount: number
+  date: string | null
+  created_at: string
+}
+
+type MeterPeriod = "7d" | "30d" | "month" | "all"
+type WaTab = "CALIENTE" | "WAITLIST" | "NEWSLETTER" | "TIBIO" | "ALL"
+
+const DIAS_CORTO = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
+const DIAS_PLURAL = ["Domingos", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábados"]
+
+const tail8 = (p?: string | null) => String(p || "").replace(/\D/g, "").slice(-8)
+
+function formatRelativeAgo(iso?: string | null) {
+  if (!iso) return "—"
+  const diffMs = Date.now() - new Date(iso).getTime()
+  const mins = Math.max(1, Math.floor(diffMs / 60000))
+  if (mins < 60) return `Hace ${mins}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `Hace ${hrs}h`
+  const days = Math.floor(hrs / 24)
+  return `Hace ${days}d`
 }
 
 const COLUMNS = [
@@ -36,17 +75,25 @@ const COLUMNS = [
 export default function CRMPage() {
   const { profile } = useAuth()
   const [leads, setLeads] = useState<Lead[]>([])
-  const [waLeads, setWaLeads] = useState<WhatsAppCrmLead[]>([])
+  const [allWaLeads, setAllWaLeads] = useState<WhatsAppCrmLead[]>([])
+  const [waitlistRows, setWaitlistRows] = useState<WaitlistRow[]>([])
+  const [payments, setPayments] = useState<PaymentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [dragging, setDragging] = useState<string | null>(null)
   const [mobileTab, setMobileTab] = useState(COLUMNS[0].key)
+
+  // Medidor & tabla ordenada de leads WA
+  const [meterPeriod, setMeterPeriod] = useState<MeterPeriod>("30d")
+  const [waTab, setWaTab] = useState<WaTab>("CALIENTE")
+  const [waSearch, setWaSearch] = useState("")
+  const [waCollapsed, setWaCollapsed] = useState(false)
 
   useEffect(() => {
     if (profile?.teacherProfileId) loadLeads(profile.teacherProfileId)
   }, [profile?.teacherProfileId])
 
   async function loadLeads(teacherId: string) {
-    const [{ data }, waRes] = await Promise.all([
+    const [{ data }, waRes, wlRes, payRes] = await Promise.all([
       supabase
         .from("StudentProfile")
         .select("id, status, lead_source, lifetime_value, created_at, modalidad, User ( name, email, phone )")
@@ -56,8 +103,16 @@ export default function CRMPage() {
         .from("WhatsAppLead")
         .select("*")
         .eq("teacher_id", teacherId)
-        .in("status", ["NEW", "CONTACTED"])
         .order("last_message_at", { ascending: false }),
+      supabase
+        .from("ScheduleWaitingList")
+        .select("id, prospect_name, prospect_phone, prospect_email, day_of_week, start_time, end_time, created_at")
+        .eq("teacher_id", teacherId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("Payment")
+        .select("student_id, amount, date, created_at")
+        .eq("teacher_id", teacherId),
     ])
 
     if (data) {
@@ -69,21 +124,19 @@ export default function CRMPage() {
       })))
     }
     if (!waRes.error && waRes.data) {
-      const tempOrder: Record<string, number> = { CALIENTE: 0, TIBIO: 1, FRIO: 2 }
-      const sorted = [...(waRes.data as WhatsAppCrmLead[])].sort(
-        (a, b) => (tempOrder[a.temperature] ?? 9) - (tempOrder[b.temperature] ?? 9)
-      )
-      setWaLeads(sorted)
+      setAllWaLeads(waRes.data as WhatsAppCrmLead[])
+    }
+    if (!wlRes.error && wlRes.data) {
+      setWaitlistRows(wlRes.data as WaitlistRow[])
+    }
+    if (!payRes.error && payRes.data) {
+      setPayments(payRes.data as PaymentRow[])
     }
     setLoading(false)
   }
 
   async function updateWaLeadStatus(id: string, nextStatus: "CONTACTED" | "CONVERTED" | "DISCARDED") {
-    if (nextStatus === "DISCARDED" || nextStatus === "CONVERTED") {
-      setWaLeads(prev => prev.filter(l => l.id !== id))
-    } else {
-      setWaLeads(prev => prev.map(l => l.id === id ? { ...l, status: nextStatus } : l))
-    }
+    setAllWaLeads(prev => prev.map(l => l.id === id ? { ...l, status: nextStatus } : l))
     await supabase.from("WhatsAppLead").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", id)
   }
 
@@ -106,6 +159,173 @@ export default function CRMPage() {
     setDragging(null)
   }
 
+  // =========================================================================
+  // Medidor de Gestión — 100% exclusivo de leads gestionados por el agente IA
+  // =========================================================================
+  const {
+    meterStats,
+    openWaLeads,
+    waitlistByPhone,
+    tabCounts,
+    filteredWaLeads,
+  } = useMemo(() => {
+    const now = new Date()
+    const cutoffMs =
+      meterPeriod === "7d"
+        ? now.getTime() - 7 * 86400000
+        : meterPeriod === "30d"
+          ? now.getTime() - 30 * 86400000
+          : meterPeriod === "month"
+            ? new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+            : 0
+
+    const inPeriod = (iso?: string | null) => {
+      if (!cutoffMs) return true
+      if (!iso) return false
+      return new Date(iso).getTime() >= cutoffMs
+    }
+
+    // Teléfonos de alumnos históricos previos (no traídos por KHORA_AGENT) para jamás contaminar el medidor
+    const historicalStudentPhones = new Set<string>()
+    const studentByPhone = new Map<string, Lead>()
+    for (const s of leads) {
+      const t8 = tail8(s.phone)
+      if (t8.length >= 8) {
+        studentByPhone.set(t8, s)
+        if (s.lead_source !== "KHORA_AGENT" && ["ACTIVE", "PAUSED", "INACTIVE"].includes(s.status)) {
+          historicalStudentPhones.add(t8)
+        }
+      }
+    }
+
+    // Solo leads reales gestionados por el agente (excluyendo históricos)
+    const pureAgentLeads = allWaLeads.filter((l) => {
+      const t8 = tail8(l.phone)
+      return !historicalStudentPhones.has(t8)
+    })
+
+    const allAgentPhones = new Set(pureAgentLeads.map((l) => tail8(l.phone)).filter((t) => t.length >= 8))
+
+    // Waitlist exclusiva de leads del agente
+    const agentWaitlist = waitlistRows.filter((w) => {
+      const t8 = tail8(w.prospect_phone)
+      return (
+        (t8.length >= 8 && allAgentPhones.has(t8)) ||
+        /^wa_\d+@lead\.khora\.cl$/i.test(w.prospect_email || "")
+      )
+    })
+    const wlMap = new Map<string, WaitlistRow>()
+    for (const w of agentWaitlist) {
+      const t8 = tail8(w.prospect_phone)
+      if (t8.length >= 8 && !wlMap.has(t8)) wlMap.set(t8, w)
+    }
+
+    // Filtrar al período seleccionado
+    const periodWaLeads = pureAgentLeads.filter((l) => inPeriod(l.created_at || l.last_message_at))
+    const gestionadas = periodWaLeads.length
+    const conSeguimiento = periodWaLeads.filter((l) => Boolean(l.followup_sent_at)).length
+    const conRescateQuincenal = periodWaLeads.filter((l) =>
+      /quincenal|50\.?000/i.test(String(l.summary || ""))
+    ).length
+
+    const isNewsletterLead = (l: WhatsAppCrmLead) =>
+      String(l.wa_label || "").toLowerCase() === "newsletter" ||
+      /suscrito al newsletter/i.test(String(l.summary || ""))
+
+    const newsletterCount = periodWaLeads.filter(isNewsletterLead).length
+
+    const periodWaitlist = agentWaitlist.filter((w) => inPeriod(w.created_at))
+    const waitlistCount = periodWaitlist.length
+    const dayFreq: Record<number, number> = {}
+    for (const w of periodWaitlist) {
+      dayFreq[w.day_of_week] = (dayFreq[w.day_of_week] || 0) + 1
+    }
+    const topDayEntry = Object.entries(dayFreq).sort((a, b) => b[1] - a[1])[0]
+    const topWaitlistDay = topDayEntry ? DIAS_PLURAL[Number(topDayEntry[0])] : null
+
+    // Leads de pago gestionados por el agente (KHORA_AGENT o WhatsAppLead CONVERTED con StudentProfile)
+    const paidStudentIds = new Set<string>()
+    let paidTrial = 0
+    let paidActive = 0
+    for (const s of leads) {
+      if (!inPeriod(s.created_at)) continue
+      const t8 = tail8(s.phone)
+      const matchedConvertedWa = pureAgentLeads.some(
+        (l) => l.status === "CONVERTED" && tail8(l.phone) === t8 && t8.length >= 8
+      )
+      if (s.lead_source === "KHORA_AGENT" || matchedConvertedWa) {
+        if (s.status === "TRIAL" || s.status === "ACTIVE") {
+          paidStudentIds.add(s.id)
+          if (s.status === "ACTIVE") paidActive++
+          else paidTrial++
+        }
+      }
+    }
+    const paidCount = paidStudentIds.size
+    const attributedRevenue = payments
+      .filter((p) => paidStudentIds.has(p.student_id))
+      .reduce((acc, p) => acc + Number(p.amount || 0), 0)
+
+    const pct = (n: number) => (gestionadas > 0 ? Math.round((n / gestionadas) * 100) : 0)
+    const totalCaptured = Math.min(gestionadas, paidCount + waitlistCount + newsletterCount)
+
+    // Lista abierta ordenada para la tabla compacta (solo NEW y CONTACTED)
+    const tempOrder: Record<string, number> = { CALIENTE: 0, TIBIO: 1, FRIO: 2 }
+    const open = pureAgentLeads
+      .filter((l) => l.status === "NEW" || l.status === "CONTACTED")
+      .sort((a, b) => {
+        const dt = (tempOrder[a.temperature] ?? 9) - (tempOrder[b.temperature] ?? 9)
+        if (dt !== 0) return dt
+        return new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+      })
+
+    const counts: Record<WaTab, number> = {
+      CALIENTE: open.filter((l) => l.temperature === "CALIENTE" || wlMap.has(tail8(l.phone))).length,
+      WAITLIST: open.filter((l) => wlMap.has(tail8(l.phone))).length,
+      NEWSLETTER: open.filter(isNewsletterLead).length,
+      TIBIO: open.filter((l) => l.temperature === "TIBIO" && !wlMap.has(tail8(l.phone))).length,
+      ALL: open.length,
+    }
+
+    const q = waSearch.trim().toLowerCase()
+    const filtered = open.filter((l) => {
+      const t8 = tail8(l.phone)
+      if (waTab === "CALIENTE" && !(l.temperature === "CALIENTE" || wlMap.has(t8))) return false
+      if (waTab === "WAITLIST" && !wlMap.has(t8)) return false
+      if (waTab === "NEWSLETTER" && !isNewsletterLead(l)) return false
+      if (waTab === "TIBIO" && !(l.temperature === "TIBIO" && !wlMap.has(t8))) return false
+      if (q) {
+        const hay = `${l.name || ""} ${l.student_name || ""} ${l.phone || ""} ${l.summary || ""}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+
+    return {
+      meterStats: {
+        gestionadas,
+        conSeguimiento,
+        conRescateQuincenal,
+        newsletterCount,
+        newsletterPct: pct(newsletterCount),
+        waitlistCount,
+        waitlistPct: pct(waitlistCount),
+        topWaitlistDay,
+        paidCount,
+        paidTrial,
+        paidActive,
+        paidPct: pct(paidCount),
+        attributedRevenue,
+        totalCaptured,
+        totalCapturedPct: pct(totalCaptured),
+      },
+      openWaLeads: open,
+      waitlistByPhone: wlMap,
+      tabCounts: counts,
+      filteredWaLeads: filtered,
+    }
+  }, [allWaLeads, leads, waitlistRows, payments, meterPeriod, waTab, waSearch])
+
   const getLeadsForColumn = (status: string) => leads.filter(l => l.status === status)
   const totalLeads = leads.length
   const conversionRate = totalLeads > 0 ? Math.round((getLeadsForColumn("ACTIVE").length / totalLeads) * 100) : 0
@@ -116,7 +336,7 @@ export default function CRMPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-black text-neutral-900 tracking-tight">CRM Pipeline</h1>
-          <p className="text-neutral-500 font-medium mt-1">{totalLeads} contactos · {conversionRate}% conversión</p>
+          <p className="text-neutral-500 font-medium mt-1">{totalLeads} contactos · {conversionRate}% activos</p>
         </div>
         
         {/* Desktop Button */}
@@ -129,122 +349,406 @@ export default function CRMPage() {
         </Link>
       </div>
 
-      {/* Leads Calificados Automáticamente desde WhatsApp Business */}
-      {waLeads.length > 0 && (
-        <div className="bg-white rounded-3xl border border-emerald-200/80 p-5 md:p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  💬 WhatsApp IA
-                </span>
-                <h2 className="text-lg font-black text-neutral-900">
-                  Potenciales Clientes por Contactar ({waLeads.length})
-                </h2>
-              </div>
-              <p className="text-xs text-neutral-500 font-medium mt-0.5">
-                Calificados automáticamente por tu agente de WhatsApp Business según interés real (ordenados por temperatura).
-              </p>
+      {/* BLOQUE 1: Medidor de Gestión del Agente WhatsApp IA (100% solo leads del agente) */}
+      <div className="bg-white rounded-3xl border border-neutral-200/90 p-5 md:p-6 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-violet-50 text-violet-700 border border-violet-200">
+                🤖 Agente WhatsApp IA
+              </span>
+              <h2 className="text-base md:text-lg font-black text-neutral-900">
+                Medidor de Gestión
+              </h2>
+            </div>
+            <p className="text-xs text-neutral-500 font-medium mt-0.5">
+              Solo leads nuevos gestionados por el agente (excluye alumnos históricos y tráfico web).
+            </p>
+          </div>
+
+          <div className="inline-flex bg-neutral-100 p-1 rounded-xl gap-0.5 self-start sm:self-auto">
+            {(
+              [
+                { key: "7d", label: "7 días" },
+                { key: "30d", label: "30 días" },
+                { key: "month", label: "Este mes" },
+                { key: "all", label: "Todo" },
+              ] as { key: MeterPeriod; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setMeterPeriod(opt.key)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  meterPeriod === opt.key
+                    ? "bg-white text-neutral-900 shadow-sm"
+                    : "text-neutral-500 hover:text-neutral-800"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 4 KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl border border-neutral-200/80 bg-neutral-50/70 p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-neutral-500">
+                Gestionadas
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-neutral-700 border border-neutral-200">
+                100%
+              </span>
+            </div>
+            <p className="text-3xl font-black text-neutral-900 tracking-tight leading-none">
+              {meterStats.gestionadas}
+            </p>
+            <p className="text-[11px] text-neutral-600 font-medium">
+              <strong className="text-neutral-900">{meterStats.conSeguimiento}</strong> seguimiento 24h ·{" "}
+              <strong className="text-neutral-900">{meterStats.conRescateQuincenal}</strong> rescate $50k
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-violet-200/80 bg-violet-50/50 p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-violet-700">
+                Newsletter (sin pago)
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-violet-700 border border-violet-200">
+                {meterStats.newsletterPct}%
+              </span>
+            </div>
+            <p className="text-3xl font-black text-neutral-900 tracking-tight leading-none">
+              {meterStats.newsletterCount}
+            </p>
+            <p className="text-[11px] text-neutral-600 font-medium">
+              Leads del agente sumados a <strong className="text-neutral-900">Comunidad</strong>
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-amber-200/90 bg-amber-50/50 p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                Lista de Espera
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-amber-800 border border-amber-200">
+                {meterStats.waitlistPct}%
+              </span>
+            </div>
+            <p className="text-3xl font-black text-neutral-900 tracking-tight leading-none">
+              {meterStats.waitlistCount}
+            </p>
+            <p className="text-[11px] text-neutral-600 font-medium">
+              {meterStats.topWaitlistDay ? (
+                <>Más pedido: <strong className="text-neutral-900">{meterStats.topWaitlistDay}</strong></>
+              ) : (
+                "Sin horarios en espera aún"
+              )}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/50 p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                Leads de Pago
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-emerald-700 border border-emerald-200">
+                {meterStats.paidPct}%
+              </span>
+            </div>
+            <p className="text-3xl font-black text-neutral-900 tracking-tight leading-none">
+              {meterStats.paidCount}
+            </p>
+            <p className="text-[11px] text-neutral-600 font-medium">
+              Prueba: <strong className="text-neutral-900">{meterStats.paidTrial}</strong> · Activo:{" "}
+              <strong className="text-neutral-900">{meterStats.paidActive}</strong>
+              {meterStats.attributedRevenue > 0 && (
+                <> · <strong className="text-emerald-700">{formatCurrency(meterStats.attributedRevenue)}</strong></>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Barra de embudo en 1 línea */}
+        <div className="pt-3 border-t border-neutral-100 space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
+            <span>Captura total en Khora (Pago + Lista de espera + Newsletter)</span>
+            <span className="text-neutral-900 font-black">
+              {meterStats.totalCaptured} / {meterStats.gestionadas} ({meterStats.totalCapturedPct}%)
+            </span>
+          </div>
+          <div className="w-full h-2.5 bg-neutral-100 rounded-full overflow-hidden flex gap-0.5">
+            {meterStats.gestionadas > 0 && meterStats.paidCount > 0 && (
+              <div
+                className="bg-emerald-500 h-full rounded-full transition-all"
+                style={{ width: `${Math.max(3, (meterStats.paidCount / meterStats.gestionadas) * 100)}%` }}
+              />
+            )}
+            {meterStats.gestionadas > 0 && meterStats.waitlistCount > 0 && (
+              <div
+                className="bg-amber-400 h-full rounded-full transition-all"
+                style={{ width: `${Math.max(3, (meterStats.waitlistCount / meterStats.gestionadas) * 100)}%` }}
+              />
+            )}
+            {meterStats.gestionadas > 0 && meterStats.newsletterCount > 0 && (
+              <div
+                className="bg-violet-600 h-full rounded-full transition-all"
+                style={{ width: `${Math.max(3, (meterStats.newsletterCount / meterStats.gestionadas) * 100)}%` }}
+              />
+            )}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-neutral-500 font-semibold">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" /> De pago ({meterStats.paidCount})
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-400" /> Lista de espera ({meterStats.waitlistCount})
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-violet-600" /> Newsletter ({meterStats.newsletterCount})
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-neutral-300" /> En seguimiento / otros ({Math.max(0, meterStats.gestionadas - meterStats.totalCaptured)})
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* BLOQUE 2: Leads de WhatsApp IA (Ordenados con pestañas + scroll interno fijo) */}
+      {openWaLeads.length > 0 && (
+        <div className="bg-white rounded-3xl border border-neutral-200/90 p-4 md:p-5 shadow-sm space-y-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  { key: "CALIENTE", label: "🔥 Calientes" },
+                  { key: "WAITLIST", label: "📌 Lista de espera" },
+                  { key: "NEWSLETTER", label: "📬 Newsletter" },
+                  { key: "TIBIO", label: "🟡 Tibios" },
+                  { key: "ALL", label: "Todos" },
+                ] as { key: WaTab; label: string }[]
+              ).map((t) => {
+                const active = waTab === t.key
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => {
+                      setWaTab(t.key)
+                      if (waCollapsed) setWaCollapsed(false)
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                      active
+                        ? "bg-neutral-900 text-white shadow-sm"
+                        : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200/70"
+                    }`}
+                  >
+                    <span>{t.label}</span>
+                    <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${active ? "bg-white/20 text-white" : "bg-white text-neutral-700"}`}>
+                      {tabCounts[t.key]}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={waSearch}
+                onChange={(e) => setWaSearch(e.target.value)}
+                placeholder="Buscar nombre o teléfono..."
+                className="flex-1 lg:w-56 px-3 py-1.5 rounded-xl border border-neutral-200 bg-neutral-50 text-xs font-medium text-neutral-800 placeholder:text-neutral-400 focus:outline-none focus:border-violet-500 focus:bg-white"
+              />
+              <button
+                type="button"
+                onClick={() => setWaCollapsed((v) => !v)}
+                className="px-3 py-1.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-bold text-neutral-600 shrink-0 cursor-pointer"
+              >
+                {waCollapsed ? "Expandir ▼" : "Colapsar ▲"}
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {waLeads.map((wl) => {
-              const tempBadge =
-                wl.temperature === "CALIENTE"
-                  ? "bg-rose-50 text-rose-700 border-rose-200"
-                  : wl.temperature === "TIBIO"
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : "bg-sky-50 text-sky-700 border-sky-200"
-              const tempLabel =
-                wl.temperature === "CALIENTE"
-                  ? "🔥 Caliente"
-                  : wl.temperature === "TIBIO"
-                    ? "🟡 Tibio"
-                    : "❄️ Frío"
-              return (
-                <div
-                  key={wl.id}
-                  className="p-4 rounded-2xl border border-neutral-200/80 bg-neutral-50/50 flex flex-col justify-between gap-3 hover:border-emerald-300 transition-colors"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-black text-sm text-neutral-900 truncate">
-                          {wl.name || `+${wl.phone}`}
-                        </p>
-                        <p className="text-[11px] font-mono text-neutral-500">+{wl.phone}</p>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border shrink-0 ${tempBadge}`}>
-                        {tempLabel}
-                      </span>
-                    </div>
-
-                    {wl.summary && (
-                      <p className="text-xs text-neutral-700 font-medium leading-relaxed">
-                        {wl.summary}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-                      {wl.profile_type && (
-                        <span className="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200">
-                          {wl.profile_type === "APODERADO"
-                            ? wl.student_name
-                              ? `👨‍👩‍👧 Apoderado de ${wl.student_name}`
-                              : "👨‍👩‍👧 Apoderado"
-                            : "🥁 Adulto"}
-                        </span>
-                      )}
-                      {wl.modalidad && (
-                        <span className="px-2 py-0.5 rounded-lg bg-neutral-100 text-neutral-700">
-                          {wl.modalidad === "online" ? "💻 Online" : "🏠 Presencial"}
-                        </span>
-                      )}
-                      {wl.wa_label && (
-                        <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          🏷️ {wl.wa_label}
-                        </span>
-                      )}
-                      {wl.status === "CONTACTED" && (
-                        <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700">
-                          ✓ Contactado
-                        </span>
-                      )}
-                    </div>
+          {!waCollapsed && (
+            <>
+              {/* Contenedor con scroll interno fijo: nunca hace crecer la página completa */}
+              <div className="max-h-[340px] overflow-y-auto custom-scrollbar border border-neutral-100 rounded-2xl">
+                {filteredWaLeads.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-neutral-400 font-semibold">
+                    No hay leads en esta vista.
                   </div>
+                ) : (
+                  <>
+                    {/* Vista tabla limpia en Desktop */}
+                    <table className="hidden md:table w-full border-collapse">
+                      <thead className="sticky top-0 bg-neutral-50/95 backdrop-blur-sm z-10 border-b border-neutral-200/80">
+                        <tr className="text-[10px] font-extrabold uppercase tracking-wider text-neutral-500 text-left">
+                          <th className="py-2.5 px-3">Contacto</th>
+                          <th className="py-2.5 px-2">Estado</th>
+                          <th className="py-2.5 px-2">Modalidad</th>
+                          <th className="py-2.5 px-2">Resumen IA</th>
+                          <th className="py-2.5 px-2">Último</th>
+                          <th className="py-2.5 px-3 text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-100">
+                        {filteredWaLeads.map((wl) => {
+                          const waitEntry = waitlistByPhone.get(tail8(wl.phone))
+                          const isNl =
+                            String(wl.wa_label || "").toLowerCase() === "newsletter" ||
+                            /suscrito al newsletter/i.test(String(wl.summary || ""))
+                          return (
+                            <tr key={wl.id} className="hover:bg-neutral-50/70 transition-colors">
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <p className="font-bold text-xs text-neutral-900">
+                                  {wl.name || `+${wl.phone}`}
+                                  {wl.profile_type === "APODERADO" && (
+                                    <span className="ml-1 font-medium text-neutral-400">
+                                      ({wl.student_name ? `Apod. ${wl.student_name}` : "Apod."})
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] font-mono text-neutral-400">+{wl.phone}</p>
+                              </td>
+                              <td className="py-2.5 px-2 whitespace-nowrap">
+                                {waitEntry ? (
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                    📌 Espera · {DIAS_CORTO[waitEntry.day_of_week]}
+                                  </span>
+                                ) : isNl ? (
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                                    📬 Newsletter
+                                  </span>
+                                ) : wl.temperature === "CALIENTE" ? (
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                    🔥 Caliente
+                                  </span>
+                                ) : wl.temperature === "TIBIO" ? (
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50/70 text-amber-800 border border-amber-200/70">
+                                    🟡 Tibio
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                                    ❄️ Frío
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 whitespace-nowrap">
+                                {wl.modalidad ? (
+                                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-neutral-100 text-neutral-600">
+                                    {wl.modalidad === "online" ? "💻 Online" : "🏠 Presencial"}
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-neutral-300">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 max-w-[340px]">
+                                <p
+                                  className="text-xs text-neutral-600 truncate"
+                                  title={wl.summary || ""}
+                                >
+                                  {wl.summary || "—"}
+                                </p>
+                              </td>
+                              <td className="py-2.5 px-2 whitespace-nowrap text-[11px] font-semibold text-neutral-400">
+                                {formatRelativeAgo(wl.last_message_at)}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <a
+                                    href={`https://wa.me/${wl.phone}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                  >
+                                    💬 WA
+                                  </a>
+                                  {wl.status !== "CONTACTED" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => updateWaLeadStatus(wl.id, "CONTACTED")}
+                                      className="px-2 py-1 rounded-lg bg-neutral-100 hover:bg-sky-50 hover:text-sky-700 text-neutral-600 text-[11px] font-bold cursor-pointer"
+                                      title="Marcar contactado"
+                                    >
+                                      ✓
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateWaLeadStatus(wl.id, "DISCARDED")}
+                                    className="px-2 py-1 rounded-lg bg-neutral-100 hover:bg-rose-50 hover:text-rose-600 text-neutral-500 text-[11px] font-bold cursor-pointer"
+                                    title="Descartar del CRM"
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
 
-                  <div className="flex items-center gap-1.5 pt-2 border-t border-neutral-200/70">
-                    <a
-                      href={`https://wa.me/${wl.phone}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black text-center transition-colors"
-                    >
-                      💬 WhatsApp
-                    </a>
-                    {wl.status !== "CONTACTED" && (
-                      <button
-                        type="button"
-                        onClick={() => updateWaLeadStatus(wl.id, "CONTACTED")}
-                        className="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold"
-                      >
-                        Contactado
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => updateWaLeadStatus(wl.id, "DISCARDED")}
-                      className="px-2.5 py-1.5 rounded-xl bg-neutral-100 hover:bg-red-50 hover:text-red-600 text-neutral-500 text-[11px] font-bold"
-                      title="Descartar del CRM"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+                    {/* Vista compacta en Mobile (también con scroll interno) */}
+                    <div className="md:hidden divide-y divide-neutral-100">
+                      {filteredWaLeads.map((wl) => {
+                        const waitEntry = waitlistByPhone.get(tail8(wl.phone))
+                        return (
+                          <div key={wl.id} className="p-3 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-xs text-neutral-900 truncate">
+                                  {wl.name || `+${wl.phone}`}
+                                </p>
+                                <p className="text-[10px] font-mono text-neutral-400">
+                                  +{wl.phone} · {formatRelativeAgo(wl.last_message_at)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {waitEntry && (
+                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                    📌 {DIAS_CORTO[waitEntry.day_of_week]}
+                                  </span>
+                                )}
+                                <a
+                                  href={`https://wa.me/${wl.phone}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold"
+                                >
+                                  💬 WA
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => updateWaLeadStatus(wl.id, "DISCARDED")}
+                                  className="px-2 py-1 rounded-lg bg-neutral-100 text-neutral-500 text-[10px] font-bold"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                            {wl.summary && (
+                              <p className="text-[11px] text-neutral-600 line-clamp-1">{wl.summary}</p>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-neutral-400 font-semibold px-1">
+                <span>
+                  Mostrando {filteredWaLeads.length} de {openWaLeads.length} leads abiertos (scroll interno)
+                </span>
+                <span>Ordenados por temperatura y actividad</span>
+              </div>
+            </>
+          )}
         </div>
       )}
 

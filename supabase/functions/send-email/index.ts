@@ -385,6 +385,7 @@ serve(async (req) => {
     if (body.action === 'subscribe-community') {
       const rawName = (body.name || "").trim()
       const rawEmail = (body.email || "").trim().toLowerCase()
+      const cleanWaPhone = String(body.phone || "").replace(/\D/g, "")
 
       if (!rawName || !rawEmail || !rawEmail.includes("@")) {
         return new Response(
@@ -419,7 +420,7 @@ serve(async (req) => {
       // Buscar si el usuario ya existe por email
       const { data: existingUser } = await supabaseAdmin
         .from("User")
-        .select("id, name")
+        .select("id, name, phone")
         .ilike("email", rawEmail)
         .maybeSingle()
 
@@ -427,12 +428,16 @@ serve(async (req) => {
       let createdNewNewsletterUser = false
 
       if (studentUserId) {
+        const userPatch: Record<string, any> = {
+          marketing_consent: true,
+          name: existingUser?.name || rawName,
+        }
+        if (cleanWaPhone.length >= 8 && !existingUser?.phone) {
+          userPatch.phone = `+${cleanWaPhone}`
+        }
         await supabaseAdmin
           .from("User")
-          .update({
-            marketing_consent: true,
-            name: existingUser?.name || rawName,
-          })
+          .update(userPatch)
           .eq("id", studentUserId)
       } else {
         // public."User".id referencia auth.users(id): primero se crea la cuenta en Auth
@@ -469,7 +474,14 @@ serve(async (req) => {
         await supabaseAdmin
           .from("User")
           .upsert(
-            { id: authUserId, email: rawEmail, name: rawName, role: "STUDENT", marketing_consent: true },
+            {
+              id: authUserId,
+              email: rawEmail,
+              name: rawName,
+              role: "STUDENT",
+              marketing_consent: true,
+              ...(cleanWaPhone.length >= 8 ? { phone: `+${cleanWaPhone}` } : {}),
+            },
             { onConflict: "id" }
           )
         studentUserId = authUserId
@@ -515,6 +527,40 @@ serve(async (req) => {
             lead_source: "NEWSLETTER",
           })
           .eq("id", studentProfileId)
+      }
+
+      // Si vino desde WhatsApp (?w=569...), marcar el WhatsAppLead para que el bridge le devuelva el saludo automático
+      if (cleanWaPhone.length >= 8) {
+        try {
+          const tail8 = cleanWaPhone.slice(-8)
+          const { data: waLeads } = await supabaseAdmin
+            .from("WhatsAppLead")
+            .select("id, phone, summary, wa_label")
+            .eq("teacher_id", tp.id)
+            .in("status", ["NEW", "CONTACTED"])
+            .limit(80)
+          const matchedLead = (waLeads || []).find(
+            (l: any) => String(l.phone || "").replace(/\D/g, "").slice(-8) === tail8
+          )
+          if (matchedLead) {
+            const prevSum = String(matchedLead.summary || "").trim()
+            const newSum = /suscrito al newsletter/i.test(prevSum)
+              ? prevSum
+              : prevSum
+                ? `${prevSum} · Suscrito al newsletter`.slice(0, 280)
+                : "Suscrito al newsletter"
+            await supabaseAdmin
+              .from("WhatsAppLead")
+              .update({
+                wa_label: "Newsletter",
+                summary: newSum,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", matchedLead.id)
+          }
+        } catch (waErr) {
+          console.warn("[subscribe-community] Error vinculando WhatsAppLead:", waErr)
+        }
       }
 
       // Enviar inmediatamente el Correo #0 (step_order = 0) si está activo

@@ -325,11 +325,12 @@ serve(async (req) => {
           student.lead_source === "NEWSLETTER" ||
           student.lead_source === "NEWSLETTER_ONLY"
 
-        // Si el alumno es ACTIVE y no es suscriptor del newsletter, solo recibe si 'ACTIVE' está marcado en target_audiences
+        // Mutuamente excluyente: cada contacto recibe según su status real; suscriptores newsletter sin otro status entran solo en PROSPECT
         const matchesAudience =
           targetAudiences.includes(studentStatus) ||
-          (isNewsletterSubscriber && studentStatus !== "ACTIVE") ||
-          (isNewsletterSubscriber && targetAudiences.includes("PROSPECT"))
+          (isNewsletterSubscriber &&
+            !["ACTIVE", "PAUSED", "INACTIVE", "TRIAL"].includes(studentStatus) &&
+            targetAudiences.includes("PROSPECT"))
 
         if (!matchesAudience) continue
 

@@ -3,13 +3,17 @@ import assert from "node:assert/strict"
 import {
   estaEnVentanaSeguimiento,
   esCierreORechazoExplicito,
+  esSeguimientoFrenoEnPrecio,
 } from "./seguimiento.js"
 import {
   construirSystemPrompt,
+  debeActivarRescateQuincenal,
   detectarModulosRelevantes,
   esConsultaReagendamientoAlumno,
   esMensajeDeLlegada,
+  esPeticionDireccionExacta,
   esSaludoPuro,
+  esSenalAccionOConfirmacion,
   esTemaSensibleOPersonal,
 } from "./conocimiento.js"
 import {
@@ -111,7 +115,8 @@ test("construirSystemPrompt activa Modo ALUMNO KHORA con tareas, agenda y cero v
   })
   assert.match(prompt, /MODO ACTIVO: ALUMNO KHORA/i)
   assert.match(prompt, /Groove de funk 90 bpm/i)
-  assert.match(prompt, /Al día este mes/i)
+  assert.match(prompt, /agente automático de Arnaldo/i)
+  assert.match(prompt, /PROHIBIDO DAR DATOS/i)
   assert.match(prompt, /PROHIBIDO hacer preguntas de prospección/i)
 })
 
@@ -149,7 +154,8 @@ test("construirSystemPrompt activa Modo EX-ALUMNO con saludo 'Tanto tiempo' para
     },
   })
   assert.match(prompt, /MODO ACTIVO: EX-ALUMNO/i)
-  assert.match(prompt, /Tanto tiempo/i)
+  assert.match(prompt, /agente automático de Arnaldo/i)
+  assert.match(prompt, /PROHIBIDO DAR DATOS/i)
   assert.match(prompt, /PROHIBIDO.*clase de prueba/i)
 })
 
@@ -190,4 +196,102 @@ test("esCierreORechazoExplicito detecta rechazos y fechas futuras para no molest
   assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "No me sirve gracias" }]), true)
   assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "Te aviso el lunes sin falta" }]), true)
   assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "Me gustaría aprender rock" }]), false)
+})
+
+test("calcularBloquesLibresDia iguala lib/availability.ts y rechaza huecos huérfanos", () => {
+  // Ventana 10:00-12:30 (150 min) con clases de 60 min: 10:30 o 11:00 dejan hueco muerto de 30 min -> solo 10:00 y 11:30 son válidos
+  const slots = calcularBloquesLibresDia(
+    [{ start_time: "10:00:00", end_time: "12:30:00" }],
+    [],
+    60,
+    60
+  )
+  assert.deepEqual(slots, ["10:00", "11:30"])
+  assert.equal(slots.includes("11:00"), false)
+})
+
+test("debeActivarRescateQuincenal aplica doble candado y jamás filtra $50.000 antes de precios", () => {
+  const histSinPrecios = [
+    { fromMe: false, body: "Hola quiero info" },
+    { fromMe: true, body: "Hola, cómo estás? Las clases serían para ti o para alguien más?" },
+  ]
+  const histConPrecios = [
+    ...histSinPrecios,
+    { fromMe: true, body: "• Membresía mensual — $90.000/mes con transferencia bancaria o $83.700/mes con pago automático" },
+  ]
+  const histYaOfrecido = [
+    ...histConPrecios,
+    { fromMe: true, body: "También tengo formato quincenal (2 clases al mes por $50.000)" },
+  ]
+
+  // Jamás antes de mostrar precios (salvo pregunta explícita por quincenal)
+  assert.equal(debeActivarRescateQuincenal("Lo voy a evaluar", histSinPrecios), false)
+  assert.equal(debeActivarRescateQuincenal("Cuánto sale?", histSinPrecios), false)
+  assert.equal(debeActivarRescateQuincenal("Tienen plan quincenal de 2 clases al mes?", histSinPrecios), true)
+
+  // Después de ver precios: activa en presupuesto/tiempo/duda, NO en preguntas normales
+  assert.equal(debeActivarRescateQuincenal("Gracias, lo voy a evaluar", histConPrecios), true)
+  assert.equal(debeActivarRescateQuincenal("Ok, gracias seguiré cotizando", histConPrecios), true)
+  assert.equal(debeActivarRescateQuincenal("Está un poco caro para mi presupuesto ahora", histConPrecios), true)
+  assert.equal(debeActivarRescateQuincenal("No puedo todas las semanas por tiempo", histConPrecios), true)
+  assert.equal(debeActivarRescateQuincenal("Genial, qué horarios tienes el jueves?", histConPrecios), false)
+
+  // Nunca repite si ya se ofreció y nunca aplica a alumnos activos
+  assert.equal(debeActivarRescateQuincenal("Lo voy a pensar", histYaOfrecido), false)
+  assert.equal(debeActivarRescateQuincenal("Está caro", histConPrecios, { isActiveStudent: true }), false)
+})
+
+test("esSeguimientoFrenoEnPrecio detecta silencio tras precios y no dispara antes", () => {
+  assert.equal(
+    esSeguimientoFrenoEnPrecio([
+      { fromMe: false, body: "Sí, dime los valores" },
+      { fromMe: true, body: "Así funcionan los valores:" },
+      { fromMe: true, body: "• Membresía mensual — $90.000/mes con transferencia bancaria" },
+    ]),
+    true
+  )
+  assert.equal(
+    esSeguimientoFrenoEnPrecio([
+      { fromMe: false, body: "Para mí" },
+      { fromMe: true, body: "Buena. Es algo que querías hacer hace tiempo?" },
+    ]),
+    false
+  )
+  assert.equal(
+    esSeguimientoFrenoEnPrecio([
+      { fromMe: true, body: "• Membresía mensual — $90.000/mes" },
+      { fromMe: true, body: "También tengo formato quincenal por $50.000" },
+    ]),
+    false
+  )
+})
+
+test("esPeticionDireccionExacta y esSenalAccionOConfirmacion detectan post-pago y petición de dirección", () => {
+  assert.equal(esPeticionDireccionExacta("Me mandas la dirección por favor"), true)
+  assert.equal(esPeticionDireccionExacta("Cuál es la dirección exacta?"), true)
+  assert.equal(esPeticionDireccionExacta("En qué comuna quedas?"), false)
+
+  assert.equal(esSenalAccionOConfirmacion("Tomé mañana a las 11"), true)
+  assert.equal(esSenalAccionOConfirmacion("Ya pagué la clase de prueba"), true)
+  assert.equal(esSenalAccionOConfirmacion("Quiero información sobre las clases"), false)
+})
+
+test("construirSystemPrompt activa Modo CLIENTE CONFIRMADO tras pago verificado sin precios ni datos de pago", () => {
+  const prompt = construirSystemPrompt({
+    config: {},
+    textoUsuario: "Me mandas la dirección por favor",
+    reservaConfirmada: {
+      confirmado: true,
+      name: "Juan Carlos Zamora",
+      date: "2026-12-11",
+      diaSemana: "viernes",
+      startTime: "11:00",
+    },
+    historial: [],
+  })
+  assert.match(prompt, /PAGO Y RESERVA CONFIRMADOS/)
+  assert.match(prompt, /Ricardo Lyon 3505, Ñuñoa/)
+  assert.match(prompt, /JAMÁS vuelvas a mencionar precios/)
+  assert.match(prompt, /JAMÁS ofrezcas ni menciones "datos de pago"/)
+  assert.match(prompt, /CONOCERLO UN POCO MÁS/)
 })

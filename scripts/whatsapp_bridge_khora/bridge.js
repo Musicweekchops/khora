@@ -11,7 +11,9 @@ import {
   esConsultaReagendamientoAlumno,
   esAgradecimientoODespedida,
   esMensajeDeLlegada,
+  esPeticionDireccionExacta,
   esSaludoPuro,
+  esSenalAccionOConfirmacion,
   esTemaSensibleOPersonal,
 } from "./conocimiento.js"
 import {
@@ -25,19 +27,25 @@ import {
   normalizarTelefono,
   reagendarClaseAlumno,
   refrescarCacheAlumnos,
+  registrarIntencionHorarioWaitlist,
   telefonosCoinciden,
+  verificarPagoOReservaEnVivo,
 } from "./agendamiento.js"
 import { enviarAlertaAdminPush } from "./notificaciones_push.js"
 import {
   estaEnVentanaSeguimiento,
+  generarMensajeCupoLiberadoGemini,
   generarMensajeSeguimientoGemini,
+  marcarAvisoWaitlistEnviado,
   marcarSeguimientoEnviado,
+  obtenerCuposLiberadosWaitlist,
   obtenerLeadsElegiblesSeguimiento,
 } from "./seguimiento.js"
 
-const { Client, LocalAuth } = pkg
+const { Client, LocalAuth, MessageMedia } = pkg
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
+const GIFTCARD_MOCKUP_PATH = path.join(__dirname, "assets", "giftcard_mockup.png")
 
 // Cargar variables desde .env local del bridge o .env.local de la raíz de Khora
 dotenv.config({ path: path.join(__dirname, ".env") })
@@ -52,6 +60,27 @@ const SUPABASE_KEY =
 const CONFIG_PATH = path.join(__dirname, "bot_config.json")
 const SYNC_PATH = path.join(__dirname, "sync_data.json")
 const AUTH_PATH = path.join(__dirname, ".wwebjs_auth_khora")
+const NEWSLETTER_WELCOMED_PATH = path.join(__dirname, "newsletter_welcomed.json")
+
+function cargarNewsletterWelcomed() {
+  try {
+    return JSON.parse(fs.readFileSync(NEWSLETTER_WELCOMED_PATH, "utf-8"))
+  } catch {
+    return {}
+  }
+}
+
+function marcarNewsletterWelcomed(phone) {
+  const clean = normalizarTelefono(phone)
+  if (!clean) return
+  const data = cargarNewsletterWelcomed()
+  data[clean] = new Date().toISOString()
+  try {
+    fs.writeFileSync(NEWSLETTER_WELCOMED_PATH, JSON.stringify(data, null, 2), "utf-8")
+  } catch {
+    // opcional
+  }
+}
 
 const supabase = crearClienteSupabase(SUPABASE_URL, SUPABASE_KEY)
 
@@ -111,9 +140,13 @@ function guardarSyncData() {
   }
 }
 
-// Limpia nombres de perfil sucios ("Francisco Javier. ' 87.-" -> "Francisco Javier")
+// Limpia nombres de perfil sucios y evita duplicar etiquetas ("Christian Lead · Lead Khora" -> "Christian")
 function limpiarNombreContacto(raw) {
-  const soloLetras = String(raw || "")
+  const sinEtiquetas = String(raw || "")
+    .replace(/·?\s*Lead\s*Khora/gi, " ")
+    .replace(/\((?:Apod\.?[^)]*)\)/gi, " ")
+    .replace(/\b(Lead|Apod)\b/gi, " ")
+  const soloLetras = sinEtiquetas
     .replace(/[^\p{L}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -136,7 +169,11 @@ function registrarMensajeEnHistorial(convId, { fromMe, senderName, phone, body, 
     }
   }
   const conv = syncData.conversaciones[convId]
-  if (senderName && !fromMe) conv.name = senderName
+  if (senderName && !fromMe) {
+    const prevLimpio = limpiarNombreContacto(conv.name)
+    const nuevoLimpio = limpiarNombreContacto(senderName)
+    if (nuevoLimpio || !prevLimpio) conv.name = senderName
+  }
   if (phone) conv.phone = phone
   conv.lastMessageAt = timestamp || Date.now()
   conv.mensajes.push({
@@ -531,12 +568,31 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
 
   const [contextoAlumno, disponibilidadTexto] = await Promise.all([
     buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone),
-    consultarDisponibilidadProxima(supabase, botConfig.teacherId, 10),
+    consultarDisponibilidadProxima(supabase, botConfig.teacherId, 14),
   ])
 
-  if (contextoAlumno?.isActiveStudent) {
-    const apodo = limpiarNombreContacto(conv?.name || "").split(" ")[0]
-    if (apodo && apodo.length >= 2) contextoAlumno.nombreWhatsApp = apodo
+  // Verificación EN VIVO en Supabase de pago/reserva confirmada (sin esperar los 5 min del caché)
+  const historialPrevio = conv?.mensajes || []
+  const tieneLinkOAccionReciente =
+    esSenalAccionOConfirmacion(ultimoTexto) ||
+    historialPrevio.slice(-10).some(
+      (m) =>
+        /khora\.cl\/agendar/i.test(m.body || "") ||
+        (!m.fromMe && esSenalAccionOConfirmacion(m.body || ""))
+    )
+  let reservaConfirmada = null
+  if (
+    (!contextoAlumno || contextoAlumno.status === "PROSPECT" || contextoAlumno.status === "TRIAL") &&
+    (tieneLinkOAccionReciente || contextoAlumno?.status === "TRIAL")
+  ) {
+    reservaConfirmada = await verificarPagoOReservaEnVivo(supabase, botConfig.teacherId, phone)
+  }
+
+  if (reservaConfirmada?.confirmado || contextoAlumno?.isTrialConfirmed) {
+    console.log(
+      `🎉 [Modo CLIENTE CONFIRMADO] ${reservaConfirmada?.name || contextoAlumno?.name || conv?.name || phone} (+${phone}) — pago/reserva verificada`
+    )
+  } else if (contextoAlumno?.isActiveStudent) {
     console.log(
       `🎓 [Modo ALUMNO KHORA] ${contextoAlumno.name} (${contextoAlumno.status}) · Pago: ${contextoAlumno.estadoPagoMes}`
     )
@@ -559,11 +615,19 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     disponibilidadTexto,
     nombrePerfilLimpio,
     turnosCliente,
+    historial: historialPrevio,
+    reservaConfirmada,
   })
 
   const cutoffMs = Date.now() - 48 * 60 * 60 * 1000
-  const recientes = (conv?.mensajes || []).filter((m) => (m.timestamp || 0) >= cutoffMs)
-  const historial = (recientes.length > 0 ? recientes : (conv?.mensajes || []).slice(-4)).slice(-10)
+  const mensajesUtiles = (conv?.mensajes || []).filter(
+    (m) =>
+      m.type !== "automated_greeting_message" &&
+      m.type !== "notification_template" &&
+      String(m.body || "").trim() !== ""
+  )
+  const recientes = mensajesUtiles.filter((m) => (m.timestamp || 0) >= cutoffMs)
+  const historial = (recientes.length > 0 ? recientes : mensajesUtiles.slice(-4)).slice(-10)
   const contents = historial.map((m) => ({
     role: m.fromMe ? "model" : "user",
     parts: [
@@ -596,6 +660,17 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
     }
   }
 
+  // Blindaje anti-HTTP 400: Gemini exige que contents termine siempre en un turno "user"
+  while (contents.length > 0 && contents[contents.length - 1].role === "model") {
+    contents.pop()
+  }
+  if (contents.length === 0) {
+    contents.push({
+      role: "user",
+      parts: [{ text: ultimoTexto || "Hola" }],
+    })
+  }
+
   // Ruteo obligatorio del Blueprint: NUNCA enviar audio a flash-lite; usar 2.5-flash (y 2.0-flash) con 45s timeout
   const modelos = hasAudio
     ? ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
@@ -603,7 +678,7 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
   const timeoutMs = hasAudio ? 45_000 : 15_000
 
   let lastError = null
-  for (let ronda = 1; ronda <= 2; ronda++) {
+  for (let ronda = 1; ronda <= 3; ronda++) {
     for (const model of modelos) {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -649,9 +724,10 @@ async function generarRespuestaGemini({ convId, ultimoTexto, mediaInfo = null })
         lastError = err
       }
     }
-    if (ronda === 1) {
-      console.warn("⏳ [Gemini] Picos de demanda en Google, reintentando en 2.5s...")
-      await sleep(2500)
+    if (ronda < 3) {
+      const pausaMs = ronda === 1 ? 2500 : 6000
+      console.warn(`⏳ [Gemini] Picos de demanda en Google, reintentando en ${pausaMs / 1000}s (ronda ${ronda + 1}/3)...`)
+      await sleep(pausaMs)
     }
   }
 
@@ -797,7 +873,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
         }
       } else {
         console.warn(`⚠️ [Khora Agenda] No se pudo reagendar: ${resReag.motivo}`)
-        const disp = await consultarDisponibilidadProxima(supabase, botConfig.teacherId, 10)
+        const disp = await consultarDisponibilidadProxima(supabase, botConfig.teacherId, 14)
         const primerasOpciones = disp.split("\n").slice(0, 3).join("\n")
         textoOverride = `Pucha, revisé mi agenda y ${resReag.motivo.toLowerCase()}\n\nEstos son los espacios libres más cercanos:\n${primerasOpciones}\n¿Cuál te acomoda mejor?`
         await enviarAlertaAdminPush({
@@ -812,6 +888,21 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     } else if (acc.tipo === "CALIFICAR_LEAD" && acc.payload) {
       calificoLead = true
       await procesarCalificacionLead(convId, acc.payload)
+    } else if (acc.tipo === "REGISTRAR_INTENCION_HORARIO" && acc.payload && !contextoAlumno?.isActiveStudent && !contextoAlumno?.isReturningStudent) {
+      const convInt = syncData.conversaciones[convId]
+      const phoneInt = convInt?.phone || (await resolverTelefonoReal(convId))
+      const nameInt = convInt?.name ? limpiarNombreContacto(convInt.name) : ""
+      const resInt = await registrarIntencionHorarioWaitlist(supabase, {
+        teacherId: botConfig.teacherId,
+        name: nameInt || `+${phoneInt}`,
+        phone: phoneInt,
+        dayOfWeek: acc.payload.dia_semana ?? acc.payload.day_of_week,
+        startTime: acc.payload.hora_inicio || acc.payload.start_time || "09:00",
+        endTime: acc.payload.hora_fin || acc.payload.end_time || "21:00",
+      })
+      if (resInt.ok) {
+        console.log(`📌 [Intención Horario] Guardado en ScheduleWaitingList: ${nameInt || phoneInt} · día=${resInt.dayOfWeek}`)
+      }
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
       const nombre = contextoAlumno?.name || syncData.conversaciones[convId]?.name || convId
@@ -868,6 +959,7 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   }
 
   // 2. Limpieza doble obligatoria de etiquetas antes de enviar
+  const debeEnviarMockupGiftcard = /\[\[ENVIAR_MOCKUP_GIFTCARD\]\]/i.test(String(textoCrudo || ""))
   let textoLimpio = textoOverride || limpiarEtiquetas(textoCrudo)
   if (!textoLimpio) return ""
 
@@ -920,6 +1012,50 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     })
   }
 
+  // 2.1.7. Enriquecer links de Comunidad/Newsletter (khora.cl/comunidad) con ?src=wa&w=<telefono>
+  // para detectar automáticamente cuando un lead de WhatsApp se suscribe y devolverle un saludo cálido.
+  if (/https?:\/\/\S*khora\.cl\/comunidad\S*/i.test(textoLimpio)) {
+    const phoneCom = normalizarTelefono(syncData.conversaciones[convId]?.phone || convId)
+    textoLimpio = textoLimpio.replace(/https?:\/\/[^\s]*khora\.cl\/comunidad[^\s]*/gi, (rawUrl) => {
+      try {
+        const u = new URL(rawUrl)
+        if (!u.searchParams.has("src")) u.searchParams.set("src", "wa")
+        if (phoneCom.length >= 8 && !u.searchParams.has("w")) u.searchParams.set("w", phoneCom)
+        return u.toString()
+      } catch {
+        return rawUrl
+      }
+    })
+  }
+
+  // 2.2.5. Transparencia obligatoria con estudiantes en BD (ACTIVE, PAUSED, INACTIVE):
+  // Garantizar que se presente como el agente automático de Arnaldo si no lo ha hecho en las últimas 12h.
+  // Excluye TRIAL recién confirmados (modo onboarding en vivo) para no cortar la naturalidad post-pago.
+  if (
+    contextoAlumno &&
+    !contextoAlumno.isTrialConfirmed &&
+    contextoAlumno.status !== "TRIAL" &&
+    (contextoAlumno.isActiveStudent || contextoAlumno.isReturningStudent)
+  ) {
+    const yaSePresento =
+      /agente\s+autom[aá]tico|asistente\s+autom[aá]tico/i.test(textoLimpio) ||
+      (syncData.conversaciones[convId]?.mensajes || [])
+        .slice(-8)
+        .some(
+          (m) =>
+            m.fromMe &&
+            Date.now() - (m.timestamp || 0) < 12 * 60 * 60_000 &&
+            /agente\s+autom[aá]tico|asistente\s+autom[aá]tico/i.test(String(m.body || ""))
+        )
+    if (!yaSePresento) {
+      const primerNombre = String(contextoAlumno.name || "").split(" ")[0]
+      const saludoAgente = primerNombre
+        ? `Hola ${primerNombre}, soy el agente automático de Arnaldo 👋`
+        : "Hola, soy el agente automático de Arnaldo 👋"
+      textoLimpio = `${saludoAgente}\n\n${textoLimpio}`
+    }
+  }
+
   // 2.2. Candado duro: el agente nunca envía datos bancarios (solo Arnaldo)
   if (/(cuenta\s+corriente|cuenta\s+vista|cuenta\s+rut|banco\s+\w+|\b\d{1,2}\.\d{3}\.\d{3}-[\dkK]\b)/i.test(textoLimpio)) {
     console.log(`🔒 [Banco] Respuesta con posibles datos bancarios bloqueada en ${convId}.`)
@@ -958,9 +1094,17 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       await sleep(1500 + Math.random() * 1000)
     }
 
-    // Si llegó un mensaje nuevo del cliente mientras esperábamos/escribíamos, abortar esta respuesta vieja
-    // y dejar que el reintento responda con el contexto actualizado (evita preguntas repetidas)
+    // Si Arnaldo intervino manualmente desde su teléfono o llegó un mensaje nuevo del cliente, abortar burbuja vieja
     if (turnoIniciadoEn > 0) {
+      const intervinoHumano =
+        (ultimoMensajeHumanoPorChat.get(convId) || 0) > turnoIniciadoEn ||
+        (syncData.conversaciones[convId]?.mensajes || []).some(
+          (m) => m.fromMe && !m.isBot && (m.timestamp || 0) > turnoIniciadoEn
+        )
+      if (intervinoHumano) {
+        console.log(`👤 [Abortado] Arnaldo respondió en ${syncData.conversaciones[convId]?.name || convId} antes de enviar -> cancelando bot.`)
+        break
+      }
       const llegoMientrasEscribia = (syncData.conversaciones[convId]?.mensajes || []).some(
         (m) => !m.fromMe && (m.timestamp || 0) > turnoIniciadoEn
       )
@@ -980,8 +1124,17 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       // Ignorar si sendStateTyping no está disponible en algún chat
     }
 
-    // Re-chequear tras el delay de "escribiendo..."
+    // Re-chequear tras el delay de "escribiendo..." (tanto intervención humana como nuevo mensaje del cliente)
     if (turnoIniciadoEn > 0) {
+      const intervinoTrasTyping =
+        (ultimoMensajeHumanoPorChat.get(convId) || 0) > turnoIniciadoEn ||
+        (syncData.conversaciones[convId]?.mensajes || []).some(
+          (m) => m.fromMe && !m.isBot && (m.timestamp || 0) > turnoIniciadoEn
+        )
+      if (intervinoTrasTyping) {
+        console.log(`👤 [Abortado] Arnaldo respondió durante typing en ${syncData.conversaciones[convId]?.name || convId} -> cancelando bot.`)
+        break
+      }
       const llegoTrasTyping = (syncData.conversaciones[convId]?.mensajes || []).some(
         (m) => !m.fromMe && (m.timestamp || 0) > turnoIniciadoEn
       )
@@ -1009,7 +1162,100 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
     })
   }
 
+  // Enviar imagen mockup de la Gift Card si la IA emitió [[ENVIAR_MOCKUP_GIFTCARD]]
+  if (debeEnviarMockupGiftcard && fs.existsSync(GIFTCARD_MOCKUP_PATH)) {
+    try {
+      await sleep(1500)
+      const media = MessageMedia.fromFilePath(GIFTCARD_MOCKUP_PATH)
+      const caption = "Así le llega la Gift Card a su correo en la fecha y hora que elijas 🎁"
+      const sentImg = await chat.sendMessage(media, { caption })
+      if (sentImg?.id?._serialized) {
+        botSentIds.set(sentImg.id._serialized, Date.now() + 5 * 60_000)
+      }
+      console.log(`🖼️  [GiftCard Mockup] Imagen enviada a ${syncData.conversaciones[convId]?.name || convId}`)
+      registrarMensajeEnHistorial(convId, {
+        fromMe: true,
+        isBot: true,
+        body: `[Imagen: Mockup Gift Card] ${caption}`,
+        type: "image",
+        timestamp: Date.now(),
+      })
+    } catch (imgErr) {
+      console.warn("[GiftCard Mockup] Error enviando imagen:", imgErr?.message || imgErr)
+    }
+  }
+
   return textoLimpio
+}
+
+const reintentos503PorChat = new Map()
+const vigilantesDireccionPorChat = new Map()
+
+// Vigila Supabase cada 10s (hasta 3 min) tras responder "Te la envío altiro"
+// para entregar la dirección exacta apenas Mercado Pago confirme la reserva.
+function vigilarConfirmacionParaDireccion(convId, phone, labelContacto) {
+  if (vigilantesDireccionPorChat.has(convId)) return
+  let intentos = 0
+  const MAX_INTENTOS = 18 // 3 minutos (18 x 10s)
+  const direccionEstudio = botConfig.studioAddress || "Ricardo Lyon 3505, Ñuñoa"
+
+  const timer = setInterval(async () => {
+    intentos++
+    try {
+      if (connectionStatus !== "ready" || !botConfig.enabled) {
+        clearInterval(timer)
+        vigilantesDireccionPorChat.delete(convId)
+        return
+      }
+      // Si Arnaldo ya mandó la dirección manualmente mientras esperábamos, cancelar vigilancia
+      const yaMandoDireccion = (syncData.conversaciones[convId]?.mensajes || [])
+        .slice(-6)
+        .some((m) => m.fromMe && /ricardo\s+lyon|3505/i.test(m.body || ""))
+      if (yaMandoDireccion) {
+        console.log(`✅ [Dirección post-pago] Arnaldo ya envió la dirección manualmente a ${labelContacto} -> cerrando vigilancia.`)
+        clearInterval(timer)
+        vigilantesDireccionPorChat.delete(convId)
+        return
+      }
+
+      const reserva = await verificarPagoOReservaEnVivo(supabase, botConfig.teacherId, phone)
+      if (reserva?.confirmado) {
+        clearInterval(timer)
+        vigilantesDireccionPorChat.delete(convId)
+        const msgDir = `Listo, confirmado. La dirección es ${direccionEstudio} (a dos cuadras de Metro Ñuñoa L6). Nos vemos 🙌`
+        console.log(`📍 [Dirección post-pago] Pago confirmado en Supabase para ${labelContacto} -> enviando dirección automáticamente.`)
+        await enviarRespuestaConSeguridad(convId, msgDir, null, 0)
+        refrescarCacheAlumnos(supabase, botConfig.teacherId).catch(() => {})
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: reserva.name || labelContacto,
+          titulo: `📍 Dirección enviada · ${reserva.name || labelContacto}`,
+          mensaje: `Pago confirmado en Supabase (${reserva.diaSemana} ${reserva.date} ${reserva.startTime}). Se envió la dirección automáticamente.`,
+          url: "/dashboard/whatsapp",
+        }).catch(() => {})
+        return
+      }
+
+      if (intentos >= MAX_INTENTOS) {
+        clearInterval(timer)
+        vigilantesDireccionPorChat.delete(convId)
+        console.log(`⏰ [Dirección post-pago] 3 min sin confirmación en Supabase para ${labelContacto} -> avisando por Push sin entregar dirección.`)
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: labelContacto,
+          titulo: `⏳ Pidió dirección sin pago confirmado · ${labelContacto}`,
+          mensaje: "Pidió la dirección tras agendar, pero tras 3 min aún no aparece el pago confirmado en Supabase. Revisa el chat.",
+          url: "/dashboard/whatsapp",
+        }).catch(() => {})
+      }
+    } catch (err) {
+      console.warn("[Dirección post-pago] Error en vigilancia:", err?.message || err)
+    }
+  }, 10_000)
+
+  vigilantesDireccionPorChat.set(convId, timer)
 }
 
 async function procesarTurnoChat(convId) {
@@ -1028,6 +1274,21 @@ async function procesarTurnoChat(convId) {
       return
     }
 
+    const conv = syncData.conversaciones[convId]
+    // Si el último mensaje real del chat ya es nuestro (ignorando saludo automático de WA Business), no volver a llamar a Gemini
+    const lastRealMsg = [...(conv?.mensajes || [])]
+      .reverse()
+      .find(
+        (m) =>
+          m.type !== "automated_greeting_message" &&
+          m.type !== "notification_template" &&
+          String(m.body || "").trim() !== ""
+      )
+    if (lastRealMsg?.fromMe) {
+      chatsPendientesReintentar.delete(convId)
+      return
+    }
+
     // Marcar visto y mostrar "escribiendo..." mientras Gemini piensa (igual que PodFlow)
     try {
       const chat = await waClient.getChatById(convId)
@@ -1037,9 +1298,31 @@ async function procesarTurnoChat(convId) {
       // Ignorar si el chat no soporta seen/typing
     }
 
-    const conv = syncData.conversaciones[convId]
     const lastUserMsg = [...(conv?.mensajes || [])].reverse().find((m) => !m.fromMe)
     const ultimoTexto = lastUserMsg?.body || ""
+
+    // Caso especial post-pago en proceso: cliente pide dirección exacta tras recibir link / agendar,
+    // pero el webhook de Mercado Pago aún no confirma en Supabase -> responde "Te la envío altiro"
+    // y vigila Supabase cada 10s (hasta 3 min) para entregarla automáticamente al confirmarse.
+    if (esPeticionDireccionExacta(ultimoTexto)) {
+      const phoneDir = conv?.phone || normalizarTelefono(convId)
+      const historialDir = conv?.mensajes || []
+      const veniaDeAgendarOPago = historialDir.slice(-10).some(
+        (m) =>
+          /khora\.cl\/agendar/i.test(m.body || "") ||
+          (!m.fromMe && esSenalAccionOConfirmacion(m.body || ""))
+      )
+      if (veniaDeAgendarOPago && phoneDir) {
+        const yaConfirmado = await verificarPagoOReservaEnVivo(supabase, botConfig.teacherId, phoneDir)
+        if (!yaConfirmado?.confirmado) {
+          console.log(`⏳ [Dirección post-pago] ${conv?.name || phoneDir} pidió dirección mientras se confirma en Supabase -> "Te la envío altiro" + vigilancia activa.`)
+          chatsPendientesReintentar.delete(convId)
+          await enviarRespuestaConSeguridad(convId, "Te la envío altiro", null, turnoIniciadoEn)
+          vigilarConfirmacionParaDireccion(convId, phoneDir, conv?.name || `+${phoneDir}`)
+          return
+        }
+      }
+    }
 
     let resultado = null
     let inicioGeneracion = turnoIniciadoEn
@@ -1059,10 +1342,31 @@ async function procesarTurnoChat(convId) {
     }
     // Un solo turno procesado: evitar reintento duplicado ya cubierto
     chatsPendientesReintentar.delete(convId)
+    reintentos503PorChat.delete(convId)
 
     await enviarRespuestaConSeguridad(convId, resultado.rawText, resultado.contextoAlumno, inicioGeneracion)
   } catch (err) {
-    console.error(`[Bridge] Error respondiendo a ${convId}:`, err?.message || err)
+    const errMsg = String(err?.message || err)
+    console.error(`[Bridge] Error respondiendo a ${convId}:`, errMsg)
+    const esErrorTemporal = /503|429|UNAVAILABLE|high demand|overloaded|abort/i.test(errMsg)
+    const intentosPrevios = reintentos503PorChat.get(convId) || 0
+    if (esErrorTemporal && intentosPrevios < 2) {
+      reintentos503PorChat.set(convId, intentosPrevios + 1)
+      const esperaSeg = intentosPrevios === 0 ? 25 : 60
+      console.warn(`🔁 [Reintento automático] Gemini saturado para ${convId} -> reintentando en ${esperaSeg}s (${intentosPrevios + 1}/2)...`)
+      setTimeout(() => procesarTurnoChat(convId), esperaSeg * 1000)
+    } else if (esErrorTemporal) {
+      reintentos503PorChat.delete(convId)
+      const nombreChat = syncData.conversaciones[convId]?.name || convId
+      await enviarAlertaAdminPush({
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: SUPABASE_KEY,
+        studentName: nombreChat,
+        titulo: `⚠️ Lead esperando respuesta · ${nombreChat}`,
+        mensaje: "Google Gemini estuvo saturado (503) y no se pudo responder tras reintentos. Revisa este chat.",
+        url: "/dashboard/whatsapp",
+      }).catch(() => {})
+    }
   } finally {
     respondiendoChats.delete(convId)
     // NOTA CRÍTICA DEL BLUEPRINT: NO borrar mediaRecientePorChat aquí (TTL 6 min)
@@ -1193,6 +1497,110 @@ async function sincronizarChatsIniciales(limiteChats = 100) {
   }
 }
 
+// Catch-up seguro al arrancar/reconectar:
+// Responde solo a PROSPECTOS no pausados que escribieron mientras el bridge estuvo apagado o el Mac en reposo (últimas 4 horas).
+// Nunca toca alumnos activos/ex-alumnos ni chats personales.
+async function procesarMensajesPendientesAlArrancar(ventanaMinutos = 240) {
+  if (connectionStatus !== "ready" || !botConfig.enabled) return
+  try {
+    const now = Date.now()
+    const maxEdadMs = ventanaMinutos * 60_000
+    const pausedSet = new Set(botConfig.chatsPausados || [])
+
+    // Traer leads abiertos de Khora para distinguir prospectos reales de contactos personales
+    const leadPhones = new Set()
+    const leadConvIds = new Set()
+    if (supabase && botConfig.teacherId) {
+      const { data: openLeads } = await supabase
+        .from("WhatsAppLead")
+        .select("phone, wa_conv_id")
+        .eq("teacher_id", botConfig.teacherId)
+        .in("status", ["NEW", "CONTACTED"])
+        .limit(60)
+      for (const l of openLeads || []) {
+        const clean = String(l.phone || "").replace(/\D/g, "")
+        if (clean.length >= 8) leadPhones.add(clean.slice(-8))
+        if (l.wa_conv_id) leadConvIds.add(l.wa_conv_id)
+      }
+    }
+
+    const candidatos = []
+    for (const conv of Object.values(syncData.conversaciones || {})) {
+      const convId = conv?.id
+      if (!convId || convId.endsWith("@g.us") || convId === "0@c.us" || convId === "status@broadcast") continue
+      if (pausedSet.has(convId) || estaSilenciadoTemporalmente(convId)) continue
+
+      const phone = String(conv.phone || "").replace(/\D/g, "")
+      if (phone && !esNumeroPermitido(phone)) continue
+
+      const msgsReales = (conv.mensajes || []).filter(
+        (m) =>
+          m.type !== "notification_template" &&
+          m.type !== "automated_greeting_message" &&
+          String(m.body || "").trim() !== ""
+      )
+      if (msgsReales.length === 0) continue
+
+      const ultimo = msgsReales[msgsReales.length - 1]
+      if (ultimo.fromMe) continue
+
+      const edadMs = now - (ultimo.timestamp || conv.lastMessageAt || 0)
+      if (edadMs < 10_000 || edadMs > maxEdadMs) continue
+
+      // Unir todas las burbujas consecutivas del cliente al final del chat (ej. pregunta + "Gracias" aparte)
+      const burbujasFinalesCliente = []
+      for (let i = msgsReales.length - 1; i >= 0; i--) {
+        if (msgsReales[i].fromMe) break
+        burbujasFinalesCliente.unshift(String(msgsReales[i].body || "").trim())
+      }
+      const textoBloqueCliente = burbujasFinalesCliente.filter(Boolean).join(" ")
+      if (!textoBloqueCliente || esTemaSensibleOPersonal(textoBloqueCliente)) continue
+      // Solo omitir por agradecimiento/despedida si TODO el bloque pendiente es una despedida corta (y ya hubo respuesta nuestra antes)
+      const huboRespuestaNuestra = msgsReales.some((m) => m.fromMe)
+      if (huboRespuestaNuestra && burbujasFinalesCliente.length === 1 && esAgradecimientoODespedida(textoBloqueCliente)) continue
+
+      // Nunca hacer catch-up sobre alumnos activos o ex-alumnos en BD
+      if (phone) {
+        const alumno = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
+          incluirDetallesVivos: false,
+        })
+        if (alumno?.isActiveStudent || alumno?.isReturningStudent) continue
+      }
+
+      // Verificar que sea un prospecto real (Lead Khora, historial con bot, o consulta explícita de clases)
+      const esLeadConocido =
+        leadConvIds.has(convId) ||
+        (phone.length >= 8 && leadPhones.has(phone.slice(-8))) ||
+        /lead\s*khora/i.test(conv.name || "") ||
+        msgsReales.some((m) => m.isBot)
+      const pareceConsultaClases =
+        /\b(clases?|bater[ií]a|precio|valor|valores|mensualidad|horario|prueba|informaci[oó]n|ubicaci[oó]n|d[oó]nde|presencial|online)\b/i.test(
+          textoBloqueCliente
+        )
+      if (!esLeadConocido && !pareceConsultaClases) continue
+
+      candidatos.push({
+        convId,
+        label: conv.name || `+${phone}` || convId,
+        minAgo: Math.max(1, Math.round(edadMs / 60_000)),
+      })
+      if (candidatos.length >= 10) break
+    }
+
+    if (candidatos.length === 0) return
+    console.log(`🔁 [Catch-up arranque] Detectado(s) ${candidatos.length} prospecto(s) sin responder de las últimas ${(ventanaMinutos / 60).toFixed(0)}h (${ventanaMinutos} min).`)
+    for (let i = 0; i < candidatos.length; i++) {
+      const c = candidatos[i]
+      if (i > 0) await new Promise((r) => setTimeout(r, 4_000))
+      if (connectionStatus !== "ready" || !botConfig.enabled) break
+      console.log(`🔁 [Catch-up arranque] Retomando ${c.label} (escribió hace ${c.minAgo} min)...`)
+      await procesarTurnoChat(c.convId)
+    }
+  } catch (err) {
+    console.warn("[Catch-up arranque] Error:", err?.message || err)
+  }
+}
+
 waClient.on("ready", () => {
   connectionStatus = "ready"
   currentQr = null
@@ -1203,7 +1611,9 @@ waClient.on("ready", () => {
   console.log("✅ ¡WhatsApp Conectado Exitosamente!")
   console.log(`📱 Número activo: +${connectedPhoneInfo.wid} (${connectedPhoneInfo.pushname})`)
   console.log("👀 Escuchando mensajes entrantes y salientes en vivo...")
-  sincronizarChatsIniciales(100)
+  sincronizarChatsIniciales(100).then(() => {
+    setTimeout(() => procesarMensajesPendientesAlArrancar(240), 3_000)
+  })
 })
 
 waClient.on("disconnected", (reason) => {
@@ -1219,7 +1629,7 @@ waClient.on("message_create", async (msg) => {
     if (edadSeg > 90) return
 
     const convId = msg.fromMe ? msg.to : msg.from
-    if (!convId || convId.endsWith("@g.us") || convId === "status@broadcast") return
+    if (!convId || convId.endsWith("@g.us") || convId === "status@broadcast" || convId === "0@c.us") return
 
     const serializedId = msg.id?._serialized
     const bodyText = String(msg.body || "").trim()
@@ -1228,6 +1638,7 @@ waClient.on("message_create", async (msg) => {
       "e2e_notification",
       "notification_template",
       "automated_greeting_message",
+      "interactive",
       "gp2",
       "ciphertext",
       "call_log",
@@ -1265,8 +1676,8 @@ waClient.on("message_create", async (msg) => {
         incluirDetallesVivos: false,
       })
       const esAlumnoOEx = Boolean(conocidoEnKhora?.isActiveStudent || conocidoEnKhora?.isReturningStudent)
-      const duracionSilencioMs = esAlumnoOEx ? 2 * 60 * 60_000 : 5 * 60_000
-      const etiquetaSilencio = esAlumnoOEx ? "2h (alumno/ex-alumno Khora)" : "5m (prospecto nuevo)"
+      const duracionSilencioMs = esAlumnoOEx ? 2 * 60 * 60_000 : 20 * 60_000
+      const etiquetaSilencio = esAlumnoOEx ? "2h (alumno/ex-alumno Khora)" : "20m (prospecto nuevo)"
 
       silenciarChatTemporalmente(convId, duracionSilencioMs, "intervencion_humana_en_vivo")
       console.log(`👤 [Humano] Mensaje desde teléfono -> ${syncData.conversaciones[convId]?.name || convId}: "${(bodyText || `[${msg.type}]`).slice(0, 70)}" (silenciado ${etiquetaSilencio})`)
@@ -1280,9 +1691,10 @@ waClient.on("message_create", async (msg) => {
       return
     }
 
-    // 3. Mensaje entrante de cliente
+    // 3. Mensaje entrante de cliente (priorizar nombre guardado en agenda/contacto si es válido, sobre pushname vacío/emoji)
     const contact = await msg.getContact().catch(() => null)
-    const senderName = contact?.pushname || contact?.name || ""
+    const nombreContactoGuardado = contact?.name && limpiarNombreContacto(contact.name) ? contact.name : ""
+    const senderName = nombreContactoGuardado || contact?.pushname || contact?.name || ""
     const phone = await resolverTelefonoReal(convId, contact)
 
     const esAudioEntrante = msg.type === "ptt" || msg.type === "audio"
@@ -1678,12 +2090,15 @@ server.listen(PORT, async () => {
     try {
       const { data: openLeads } = await supabase
         .from("WhatsAppLead")
-        .select("id, phone, wa_conv_id, name, student_name, status")
+        .select("id, phone, wa_conv_id, name, student_name, status, wa_label, summary")
         .eq("teacher_id", botConfig.teacherId)
         .in("status", ["NEW", "CONTACTED"])
         .limit(50)
 
       if (!openLeads || openLeads.length === 0) return
+
+      const newsletterWelcomed = cargarNewsletterWelcomed()
+      const pausedSet = new Set(botConfig.chatsPausados || [])
 
       const hace14Dias = new Date(Date.now() - 14 * 86400000).toLocaleDateString("en-CA", {
         timeZone: "America/Santiago",
@@ -1703,6 +2118,34 @@ server.listen(PORT, async () => {
           incluirDetallesVivos: false,
         })
         const booking = (recentBookings || []).find((b) => telefonosCoinciden(b.phone, cleanPhone))
+
+        // Detectar si un lead de WhatsApp acaba de sumarse al Newsletter -> devolver saludo cálido 1 sola vez
+        const seSumoNewsletter =
+          lead.wa_label === "Newsletter" || /suscrito al newsletter/i.test(String(lead.summary || ""))
+        if (seSumoNewsletter && !newsletterWelcomed[cleanPhone] && !alumno?.isActiveStudent && !booking) {
+          const convIdNl =
+            lead.wa_conv_id ||
+            Object.values(syncData.conversaciones || {}).find((c) => telefonosCoinciden(c.phone, cleanPhone))?.id ||
+            null
+          if (convIdNl && botConfig.enabled && !pausedSet.has(convIdNl) && !estaSilenciadoTemporalmente(convIdNl)) {
+            const primerNombreNl = String(lead.name || "").replace(/·?\s*Lead\s*Khora/gi, "").trim().split(" ")[0]
+            const saludoNl = primerNombreNl ? `Hola ${primerNombreNl}, vi` : "Hola, vi"
+            const msgNl = `${saludoNl} que te sumaste a la comunidad 🙌 Échale un ojo a tu correo (a veces cae en promociones) que ahí te va a llegar el material. Cualquier duda o cuando quieras ver clases, me escribes por acá nomás.`
+            await enviarRespuestaConSeguridad(convIdNl, msgNl)
+            marcarNewsletterWelcomed(cleanPhone)
+            newsletterWelcomed[cleanPhone] = new Date().toISOString()
+            await marcarSeguimientoEnviado(supabase, botConfig.teacherId, cleanPhone)
+            console.log(`📬 [Newsletter WA] Bienvenida enviada a ${lead.name || `+${cleanPhone}`}`)
+            await enviarAlertaAdminPush({
+              supabaseUrl: SUPABASE_URL,
+              supabaseKey: SUPABASE_KEY,
+              studentName: lead.name || `+${cleanPhone}`,
+              titulo: `📬 Lead WA se sumó al Newsletter · ${lead.name || `+${cleanPhone}`}`,
+              mensaje: "Se envió mensaje automático de bienvenida por WhatsApp.",
+              url: "/dashboard/whatsapp",
+            }).catch(() => {})
+          }
+        }
 
         if (!alumno?.isActiveStudent && !booking) continue
 
@@ -1768,53 +2211,98 @@ server.listen(PORT, async () => {
         chatsPausados: botConfig.chatsPausados || [],
         maxPorVentana: 5,
       })
-      if (elegibles.length === 0) return
+      if (elegibles.length > 0) {
+        console.log(`🔄 [Seguimiento 24h] ${elegibles.length} lead(s) elegible(s) en ventana actual.`)
+        for (let i = 0; i < elegibles.length; i++) {
+          // Re-verificar que sigamos dentro de la ventana y activos
+          if (!botConfig.enabled || botConfig.followupEnabled === false || !estaEnVentanaSeguimiento(new Date())) break
 
-      console.log(`🔄 [Seguimiento 24h] ${elegibles.length} lead(s) elegible(s) en ventana actual.`)
-      for (let i = 0; i < elegibles.length; i++) {
-        // Re-verificar que sigamos dentro de la ventana y activos
-        if (!botConfig.enabled || botConfig.followupEnabled === false || !estaEnVentanaSeguimiento(new Date())) break
+          const item = elegibles[i]
+          // Re-verificar en vivo que nadie haya escrito en este chat mientras esperábamos
+          const convActual = syncData.conversaciones[item.convId]
+          const msgsActuales = (convActual?.mensajes || []).filter(
+            (m) =>
+              m.type !== "automated_greeting_message" &&
+              m.type !== "notification_template" &&
+              String(m.body || "").trim() !== ""
+          )
+          const ultimoActual = msgsActuales[msgsActuales.length - 1]
+          if (!ultimoActual || (ultimoActual.timestamp || 0) > item.ultimoTimestamp) {
+            console.log(`⏭️  [Seguimiento 24h] ${item.lead.name || item.phone} tuvo actividad reciente -> omitido.`)
+            continue
+          }
+          if (estaSilenciadoTemporalmente(item.convId)) continue
 
-        const item = elegibles[i]
-        // Re-verificar en vivo que nadie haya escrito en este chat mientras esperábamos
-        const convActual = syncData.conversaciones[item.convId]
-        const msgsActuales = (convActual?.mensajes || []).filter((m) => String(m.body || "").trim() !== "")
-        const ultimoActual = msgsActuales[msgsActuales.length - 1]
-        if (!ultimoActual || !ultimoActual.fromMe || (ultimoActual.timestamp || 0) > item.ultimoTimestamp) {
-          console.log(`⏭️  [Seguimiento 24h] ${item.lead.name || item.phone} tuvo actividad reciente -> omitido.`)
-          continue
-        }
-        if (estaSilenciadoTemporalmente(item.convId)) continue
+          const textoSeg = await generarMensajeSeguimientoGemini({
+            geminiApiKey: GEMINI_API_KEY,
+            lead: item.lead,
+            historial: item.historial,
+          })
+          if (!textoSeg || /\[\[SKIP\]\]/i.test(textoSeg)) {
+            console.log(`⏭️  [Seguimiento 24h] IA decidió omitir a ${item.lead.name || item.phone} (cierre/fecha futura).`)
+            await marcarSeguimientoEnviado(supabase, botConfig.teacherId, item.phone)
+            continue
+          }
 
-        const textoSeg = await generarMensajeSeguimientoGemini({
-          geminiApiKey: GEMINI_API_KEY,
-          lead: item.lead,
-          historial: item.historial,
-        })
-        if (!textoSeg || /\[\[SKIP\]\]/i.test(textoSeg)) {
-          console.log(`⏭️  [Seguimiento 24h] IA decidió omitir a ${item.lead.name || item.phone} (cierre/fecha futura).`)
+          await enviarRespuestaConSeguridad(item.convId, textoSeg)
           await marcarSeguimientoEnviado(supabase, botConfig.teacherId, item.phone)
-          continue
+          const etiquetaLead = item.lead.name || `+${item.phone}`
+          console.log(`✅ [Seguimiento 24h] Enviado a ${etiquetaLead}: "${textoSeg}"`)
+          await enviarAlertaAdminPush({
+            supabaseUrl: SUPABASE_URL,
+            supabaseKey: SUPABASE_KEY,
+            studentName: etiquetaLead,
+            titulo: `🔄 Seguimiento 24h · ${etiquetaLead}`,
+            mensaje: textoSeg.slice(0, 140),
+            url: "/dashboard/whatsapp",
+          }).catch(() => {})
+
+          // Espaciado orgánico de 2 a 3.5 minutos entre envíos (nunca al mismo instante)
+          if (i < elegibles.length - 1) {
+            const esperaMs = Math.round(120_000 + Math.random() * 90_000)
+            console.log(`⏳ [Seguimiento 24h] Esperando ${(esperaMs / 60000).toFixed(1)} min antes del próximo envío...`)
+            await sleep(esperaMs)
+          }
         }
+      }
 
-        await enviarRespuestaConSeguridad(item.convId, textoSeg)
-        await marcarSeguimientoEnviado(supabase, botConfig.teacherId, item.phone)
-        const etiquetaLead = item.lead.name || `+${item.phone}`
-        console.log(`✅ [Seguimiento 24h] Enviado a ${etiquetaLead}: "${textoSeg}"`)
-        await enviarAlertaAdminPush({
-          supabaseUrl: SUPABASE_URL,
-          supabaseKey: SUPABASE_KEY,
-          studentName: etiquetaLead,
-          titulo: `🔄 Seguimiento 24h · ${etiquetaLead}`,
-          mensaje: textoSeg.slice(0, 140),
-          url: "/dashboard/whatsapp",
-        }).catch(() => {})
-
-        // Espaciado orgánico de 2 a 3.5 minutos entre envíos (nunca al mismo instante)
-        if (i < elegibles.length - 1) {
-          const esperaMs = Math.round(120_000 + Math.random() * 90_000)
-          console.log(`⏳ [Seguimiento 24h] Esperando ${(esperaMs / 60000).toFixed(1)} min antes del próximo envío...`)
-          await sleep(esperaMs)
+      // Vigilante de cupos liberados sobre ScheduleWaitingList (SOLO prospectos nuevos, tras >=72h inactivos, cooldown 7d)
+      if (botConfig.enabled && botConfig.followupEnabled !== false && estaEnVentanaSeguimiento(new Date())) {
+        const cuposMatch = await obtenerCuposLiberadosWaitlist({
+          supabase,
+          teacherId: botConfig.teacherId,
+          syncData,
+          chatsPausados: botConfig.chatsPausados || [],
+          maxPorVentana: 3,
+          minHorasInactividad: 72,
+        })
+        if (cuposMatch.length > 0) {
+          console.log(`📌 [Waitlist Cupos] ${cuposMatch.length} prospecto(s) con cupo libre en horario de interés.`)
+          for (let i = 0; i < cuposMatch.length; i++) {
+            if (!botConfig.enabled || botConfig.followupEnabled === false || !estaEnVentanaSeguimiento(new Date())) break
+            const item = cuposMatch[i]
+            if (estaSilenciadoTemporalmente(item.convId)) continue
+            const textoCupo = await generarMensajeCupoLiberadoGemini({
+              geminiApiKey: GEMINI_API_KEY,
+              item,
+            })
+            if (!textoCupo) continue
+            await enviarRespuestaConSeguridad(item.convId, textoCupo)
+            marcarAvisoWaitlistEnviado(item.phone)
+            const etiqueta = item.name || `+${item.phone}`
+            console.log(`✅ [Waitlist Cupos] Aviso tibio enviado a ${etiqueta} (${item.diaNombre} ${item.slotLibre}): "${textoCupo}"`)
+            await enviarAlertaAdminPush({
+              supabaseUrl: SUPABASE_URL,
+              supabaseKey: SUPABASE_KEY,
+              studentName: etiqueta,
+              titulo: `📌 Aviso cupo liberado · ${etiqueta}`,
+              mensaje: `${item.diaNombre} ${item.dateStr} ${item.slotLibre}: ${textoCupo.slice(0, 110)}`,
+              url: "/dashboard/whatsapp",
+            }).catch(() => {})
+            if (i < cuposMatch.length - 1) {
+              await sleep(Math.round(120_000 + Math.random() * 60_000))
+            }
+          }
         }
       }
     } catch (err) {

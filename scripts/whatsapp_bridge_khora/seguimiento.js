@@ -3,10 +3,17 @@
 import fs from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
-import { buscarAlumnoPorTelefono, telefonosCoinciden } from "./agendamiento.js"
+import {
+  buscarAlumnoPorTelefono,
+  obtenerBloquesLibresProximosDias,
+  telefonosCoinciden,
+} from "./agendamiento.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const LOCAL_FOLLOWUP_LOG = path.join(__dirname, "followup_sent.json")
+const LOCAL_WAITLIST_LOG = path.join(__dirname, "waitlist_notified.json")
+
+const SOLO_REACCION_REGEX = /^[\s👍👌🙏🙌👏❤️🔥😊🙂✅]+$/u
 
 const RECHAZO_O_FECHA_FUTURA_REGEX =
   /\b(no\s+me\s+sirve|no\s+gracias|no\s+me\s+interesa|muy\s+caro|no\s+puedo\s+pagar|no\s+necesito|ya\s+encontre|encontre\s+otro|te\s+aviso\s+el\s+(lunes|martes|miercoles|jueves|viernes|sabado|domingo)|mas\s+tardar\s+el\s+(lunes|martes|miercoles|jueves|viernes|sabado))\b/i
@@ -150,8 +157,10 @@ export async function obtenerLeadsElegiblesSeguimiento({
     if (msgsReales.length < 2) continue
 
     const ultimo = msgsReales[msgsReales.length - 1]
-    // Candado 3: último mensaje debe ser nuestro (el cliente no ha respondido)
-    if (!ultimo.fromMe) continue
+    // Candado 3: último mensaje debe ser nuestro, o bien una reacción suelta del cliente (ej. "👍") tras un mensaje nuestro
+    const esReaccionSuelta = !ultimo.fromMe && SOLO_REACCION_REGEX.test(String(ultimo.body || "").trim())
+    const penultimo = msgsReales[msgsReales.length - 2]
+    if (!ultimo.fromMe && !(esReaccionSuelta && penultimo?.fromMe)) continue
 
     // Candado 2: inactividad real entre 24h y 72h
     const inactivoMs = now - (ultimo.timestamp || conv.lastMessageAt || 0)
@@ -186,21 +195,41 @@ export async function obtenerLeadsElegiblesSeguimiento({
   return elegibles
 }
 
+export function esSeguimientoFrenoEnPrecio(historial = []) {
+  const msgs = Array.isArray(historial) ? historial : []
+  const yaOfrecioQuincenal = msgs.some(
+    (m) => m.fromMe && /quincenal|50\.?000|2\s+clases\s+al\s+mes|dos\s+clases\s+al\s+mes/i.test(m.body || "")
+  )
+  if (yaOfrecioQuincenal) return false
+
+  // Revisar los últimos mensajes propios consecutivos al final de la conversación (donde el cliente quedó mudo)
+  const ultimosPropios = []
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (!msgs[i].fromMe) break
+    ultimosPropios.push(msgs[i])
+  }
+  return ultimosPropios.some((m) => /90\.?000|83\.?700|membres[ií]a\s+mensual/i.test(m.body || ""))
+}
+
 export async function generarMensajeSeguimientoGemini({ geminiApiKey, lead, historial }) {
   if (!geminiApiKey) return ""
   const resumenChat = (historial || [])
     .map((m) => `${m.fromMe ? "Arnaldo" : "Cliente"}: ${String(m.body || "").slice(0, 200)}`)
     .join("\n")
+  const frenoEnPrecio = esSeguimientoFrenoEnPrecio(historial)
+
+  const instruccionRescate = frenoEnPrecio
+    ? `- CARTA DE RESCATE ACTIVADA (el cliente quedó en silencio justo después de ver los precios): ofrécele tranquilo en 1 línea (máx. 220 caracteres) el formato quincenal (2 clases al mes por $50.000) con material/tareas entre medio, sin llamarlo "barato" ni pegar links. Referencia: "Hola ${lead.name || ""}, cómo vas? Quedaste viendo los valores ayer — si el semanal se te hace mucho por tiempo o presupuesto, también tengo opción quincenal (2 clases al mes por $50.000) con material entre medio. Si te sirve o prefieres partir con la clase de prueba, me cuentas nomás."`
+    : `- NO repitas precios ni direcciones, y NO menciones ningún plan quincenal (este lead aún no vio precios).`
 
   const prompt = `
 Eres Arnaldo Allende (profe de batería en Chile). Pasaron más de 24 horas desde tu último mensaje con este prospecto y no ha respondido.
-Escribe UN solo mensaje muy corto (1 línea, máximo 180 caracteres), tranquilo, natural y sin presión para retomar la conversación conectando con algo concreto de lo que hablaron.
+Escribe UN solo mensaje muy corto (${frenoEnPrecio ? "1 a 2 líneas, máximo 240 caracteres" : "1 línea, máximo 180 caracteres"}), tranquilo, natural y sin presión para retomar la conversación conectando con algo concreto de lo que hablaron.
 
 REGLAS ESTRICTAS:
 - Tono chileno tranquilo y real (NUNCA exageradamente feliz, CERO signos "¡!" de apertura, CERO "Buenísimo!", "Qué bacán!", "Súper!").
 - NO pegues ningún link.
-- NO repitas precios ni direcciones.
-- Si en el último mensaje se le mostraron los precios y no respondió, puedes preguntarle tranquilo si le quedó alguna duda de las opciones o ofrecer mandarle un par de videos tuyos tocando ("¿Quieres que te mande un par de videos míos tocando para que veas el estilo?").
+${instruccionRescate}
 - Si en el historial el cliente claramente rechazó, dijo que avisará en una fecha futura que aún no llega, o ya cerró la conversación, devuelve ÚNICAMENTE la palabra exacta: [[SKIP]]
 
 DATOS DEL LEAD:
@@ -242,4 +271,191 @@ ${resumenChat}
     }
   }
   return ""
+}
+
+// =============================================================================
+// Vigilante de Cupos Liberados sobre ScheduleWaitingList (SOLO prospectos nuevos)
+// =============================================================================
+export function cargarRegistroWaitlistLocal() {
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_WAITLIST_LOG, "utf-8"))
+  } catch {
+    return {}
+  }
+}
+
+export function marcarAvisoWaitlistEnviado(phone) {
+  const clean = String(phone || "").replace(/\D/g, "")
+  if (!clean) return
+  const data = cargarRegistroWaitlistLocal()
+  data[clean] = new Date().toISOString()
+  try {
+    fs.writeFileSync(LOCAL_WAITLIST_LOG, JSON.stringify(data, null, 2), "utf-8")
+  } catch {
+    // opcional
+  }
+}
+
+function hhmmToMin(h = "00:00") {
+  const [hh, mm] = String(h).slice(0, 5).split(":").map(Number)
+  return (hh || 0) * 60 + (mm || 0)
+}
+
+export async function obtenerCuposLiberadosWaitlist({
+  supabase,
+  teacherId,
+  syncData,
+  chatsPausados = [],
+  maxPorVentana = 3,
+  minHorasInactividad = 72,
+}) {
+  if (!supabase || !teacherId) return []
+  const pausedSet = new Set(chatsPausados || [])
+  const notificados = cargarRegistroWaitlistLocal()
+  const now = Date.now()
+  const COOLDOWN_MS = 7 * 24 * 60 * 60_000 // Máximo 1 aviso cada 7 días por prospecto
+  const MIN_INACT_MS = minHorasInactividad * 60 * 60_000
+
+  const [{ data: waitlist }, diasLibres, { data: recentBookings }, { data: convertedLeads }] = await Promise.all([
+    supabase
+      .from("ScheduleWaitingList")
+      .select("id, prospect_name, prospect_phone, day_of_week, start_time, end_time, created_at")
+      .eq("teacher_id", teacherId)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    obtenerBloquesLibresProximosDias(supabase, teacherId, 10),
+    supabase
+      .from("Booking")
+      .select("phone, status")
+      .eq("teacher_id", teacherId)
+      .in("status", ["CONFIRMED", "PENDING"]),
+    supabase
+      .from("WhatsAppLead")
+      .select("phone, status")
+      .eq("teacher_id", teacherId)
+      .in("status", ["CONVERTED", "DISCARDED"]),
+  ])
+
+  if (!waitlist || waitlist.length === 0 || !diasLibres || diasLibres.length === 0) return []
+
+  const elegibles = []
+  const telefonosProcesados = new Set()
+
+  for (const row of waitlist) {
+    if (elegibles.length >= maxPorVentana) break
+    const cleanPhone = String(row.prospect_phone || "").replace(/\D/g, "")
+    if (cleanPhone.length < 8 || telefonosProcesados.has(cleanPhone.slice(-8))) continue
+
+    // Cooldown 7 días
+    const prevIso = notificados[cleanPhone]
+    if (prevIso && now - new Date(prevIso).getTime() < COOLDOWN_MS) continue
+
+    // Excluir si ya convirtió/descartó o agendó
+    if ((convertedLeads || []).some((l) => telefonosCoinciden(l.phone, cleanPhone))) continue
+    if ((recentBookings || []).some((b) => telefonosCoinciden(b.phone, cleanPhone))) continue
+
+    // REGLA ESTRICTA: SOLO prospectos nuevos (jamás alumnos activos ni ex-alumnos)
+    const alumno = await buscarAlumnoPorTelefono(supabase, teacherId, cleanPhone, {
+      incluirDetallesVivos: false,
+    })
+    if (alumno?.isActiveStudent || alumno?.isReturningStudent) continue
+
+    // Buscar chat real en WhatsApp (debe existir y no estar pausado)
+    const conv = Object.values(syncData?.conversaciones || {}).find((c) => telefonosCoinciden(c.phone, cleanPhone))
+    if (!conv || pausedSet.has(conv.id)) continue
+
+    const msgsReales = (conv.mensajes || []).filter(
+      (m) =>
+        m.type !== "notification_template" &&
+        m.type !== "automated_greeting_message" &&
+        String(m.body || "").trim() !== ""
+    )
+    const ultimo = msgsReales[msgsReales.length - 1]
+    const lastTs = ultimo?.timestamp || conv.lastMessageAt || 0
+    if (lastTs && now - lastTs < MIN_INACT_MS) continue
+    if (esCierreORechazoExplicito(msgsReales)) continue
+
+    // Cruzar day_of_week + rango start_time..end_time contra bloques libres reales
+    const reqStart = hhmmToMin(row.start_time || "09:00")
+    const reqEnd = hhmmToMin(row.end_time || "21:00")
+    const diaMatch = diasLibres.find((d) => {
+      if (d.dow !== Number(row.day_of_week)) return false
+      return d.libres.some((slot) => {
+        const m = hhmmToMin(slot)
+        return m >= reqStart && m <= reqEnd
+      })
+    })
+    if (!diaMatch) continue
+
+    const slotsMatch = diaMatch.libres.filter((slot) => {
+      const m = hhmmToMin(slot)
+      return m >= reqStart && m <= reqEnd
+    })
+    if (slotsMatch.length === 0) continue
+
+    telefonosProcesados.add(cleanPhone.slice(-8))
+    elegibles.push({
+      waitlistId: row.id,
+      convId: conv.id,
+      phone: cleanPhone,
+      name: String(row.prospect_name || conv.name || "").replace(/·?\s*Lead\s*Khora/gi, "").trim(),
+      diaNombre: diaMatch.diaNombre,
+      dateStr: diaMatch.dateStr,
+      diasDesdeHoy: diaMatch.diasDesdeHoy,
+      slotLibre: slotsMatch[0],
+      todosLosSlots: slotsMatch.slice(0, 3),
+    })
+  }
+
+  return elegibles
+}
+
+export async function generarMensajeCupoLiberadoGemini({ geminiApiKey, item }) {
+  const primerNombre = String(item?.name || "").split(" ")[0]
+  const saludo = primerNombre ? `Hola ${primerNombre}` : "Hola"
+  const refDia = item.diasDesdeHoy < 7 ? `este ${item.diaNombre}` : `el próximo ${item.diaNombre}`
+  const fallback = `${saludo}, cómo estás? Te escribo cortito porque se liberó un cupo ${refDia} a las ${item.slotLibre} — me acordé que te acomodaba ese horario. Si te sirve me avisas nomás.`
+
+  if (!geminiApiKey) return fallback
+
+  const prompt = `
+Eres Arnaldo Allende (profe de batería en Chile).
+Escribe UN solo mensaje muy corto, tibio y tranquilo (1 a 2 líneas, máximo 190 caracteres) para un prospecto nuevo que antes mostró interés en tomar clases el día ${item.diaNombre}.
+Acaba de aparecer disponibilidad real ${refDia} (${item.dateStr}) a las ${item.slotLibre}.
+
+REGLAS ESTRICTAS:
+- Saludo natural + mencionar que se liberó un cupo en el horario que le quedaba cómodo + cierre sin presión ("si te sirve me avisas nomás").
+- Tono chileno tranquilo (CERO signos "¡!" de apertura, CERO "Buenísimo!", CERO links, CERO precios).
+- Nombre del prospecto: ${primerNombre || "(sin nombre)"}
+`.trim()
+
+  for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 12_000)
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.4, maxOutputTokens: 256 },
+          }),
+        }
+      )
+      clearTimeout(timer)
+      if (!res.ok) continue
+      const data = await res.json()
+      const txt = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || "")
+        .join("")
+        .trim()
+      if (txt) return txt
+    } catch {
+      clearTimeout(timer)
+    }
+  }
+  return fallback
 }

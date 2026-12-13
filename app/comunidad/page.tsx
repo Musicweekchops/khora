@@ -63,11 +63,14 @@ export default function ComunidadPage() {
 
     setSubmitting(true)
     try {
+      const sp = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
+      const waPhone = (sp?.get("w") || sp?.get("phone") || "").replace(/\D/g, "")
       const { data, error } = await supabase.functions.invoke("send-email", {
         body: {
           action: "subscribe-community",
           name: name.trim(),
           email: email.trim().toLowerCase(),
+          ...(waPhone.length >= 8 ? { phone: waPhone } : {}),
         },
       })
 

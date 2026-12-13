@@ -275,6 +275,7 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
       status: match.status,
       isActiveStudent,
       isReturningStudent,
+      isTrialConfirmed: match.status === "TRIAL" && (pagoEsteMes || (upcoming && upcoming.length > 0)),
       modalidad: match.modalidad,
       monthly_fee: match.monthly_fee,
       mp_subscription_status: match.mp_subscription_status,
@@ -283,10 +284,50 @@ export async function buscarAlumnoPorTelefono(supabase, teacherId, phoneRaw, { i
       tareasCompletadasTexto,
       anotacionesTexto,
       estadoPagoMes,
+      pagoEsteMes,
       recuperacionesPendientes,
     }
   } catch (err) {
     console.warn("[Agenda] Error buscando alumno por teléfono:", err?.message || err)
+    return null
+  }
+}
+
+// Consulta EN VIVO en Supabase si un teléfono ya tiene reserva confirmada / pago aprobado
+// (sin esperar el refresco de 5 min del caché de alumnos).
+export async function verificarPagoOReservaEnVivo(supabase, teacherId, phoneRaw) {
+  if (!supabase || !teacherId || !phoneRaw) return null
+  const digits = normalizarTelefono(phoneRaw)
+  if (digits.length < 8) return null
+  try {
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
+    const { data: bookings, error } = await supabase
+      .from("Booking")
+      .select("id, name, email, phone, date, start_time, total_price, status, is_monthly_plan, created_at")
+      .eq("teacher_id", teacherId)
+      .eq("status", "CONFIRMED")
+      .gte("date", todayStr)
+      .order("created_at", { ascending: false })
+      .limit(30)
+
+    if (error || !bookings || bookings.length === 0) return null
+    const match = bookings.find((b) => telefonosCoinciden(b.phone, digits))
+    if (!match) return null
+
+    const dow = new Date(`${match.date}T12:00:00Z`).getUTCDay()
+    return {
+      confirmado: true,
+      bookingId: match.id,
+      name: match.name || "",
+      email: match.email || "",
+      date: match.date,
+      diaSemana: DIAS_ES[dow] || "",
+      startTime: String(match.start_time || "").slice(0, 5),
+      totalPrice: Number(match.total_price || 0),
+      isMonthlyPlan: Boolean(match.is_monthly_plan),
+    }
+  } catch (err) {
+    console.warn("[Agenda] Error verificando pago/reserva en vivo:", err?.message || err)
     return null
   }
 }
@@ -302,21 +343,89 @@ function fromMinutes(mins) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
 }
 
-export function calcularBloquesLibresDia(availBlocks = [], busyIntervals = [], durationMin = 60) {
+function getContinuousFreeWindows(rangeStartMin, rangeEndMin, occupiedMin = []) {
+  const clipped = []
+  for (const occ of occupiedMin) {
+    const s = Math.max(rangeStartMin, occ.start)
+    const e = Math.min(rangeEndMin, occ.end)
+    if (s < e) clipped.push({ start: s, end: e })
+  }
+  clipped.sort((a, b) => a.start - b.start)
+  const merged = []
+  for (const item of clipped) {
+    if (merged.length === 0) merged.push({ ...item })
+    else {
+      const last = merged[merged.length - 1]
+      if (item.start <= last.end) last.end = Math.max(last.end, item.end)
+      else merged.push({ ...item })
+    }
+  }
+  const freeWindows = []
+  let cursor = rangeStartMin
+  for (const occ of merged) {
+    if (cursor < occ.start) freeWindows.push({ start: cursor, end: occ.start })
+    cursor = Math.max(cursor, occ.end)
+  }
+  if (cursor < rangeEndMin) freeWindows.push({ start: cursor, end: rangeEndMin })
+  return freeWindows
+}
+
+function isSlotLeavingOrphanGap(slotStartMin, slotEndMin, windowStartMin, windowEndMin, minDurationMinutes) {
+  const windowLength = windowEndMin - windowStartMin
+  const slotDuration = slotEndMin - slotStartMin
+  if (windowLength < slotDuration) return true
+  const maxClassesInitial = Math.floor(windowLength / minDurationMinutes)
+  const gapBefore = slotStartMin - windowStartMin
+  const gapAfter = windowEndMin - slotEndMin
+  const maxClassesAfter =
+    1 + Math.floor(gapBefore / minDurationMinutes) + Math.floor(gapAfter / minDurationMinutes)
+  if (maxClassesAfter < maxClassesInitial) return true
+  if (windowLength >= minDurationMinutes * 2) {
+    if (gapBefore > 0 && gapBefore < minDurationMinutes) return true
+    if (gapAfter > 0 && gapAfter < minDurationMinutes) return true
+  } else if (gapBefore > 0 && gapAfter > 0) {
+    return true
+  }
+  return false
+}
+
+// Matemática idéntica a lib/availability.ts (getAvailableSlots) para que el agente jamás ofrezca un horario que /agendar rechace
+export function calcularBloquesLibresDia(
+  availBlocks = [],
+  busyIntervals = [],
+  durationMin = 60,
+  minDurationMin = null
+) {
+  const minDur = minDurationMin && minDurationMin > 0 ? minDurationMin : Math.min(durationMin, 60)
+  const occupiedMin = (busyIntervals || []).map((b) => {
+    const start = toMinutes(b.start_time)
+    const end = b.end_time ? toMinutes(b.end_time) : start + 60
+    return { start, end }
+  })
+
   const libres = []
+  const step = Math.min(30, durationMin)
+
   for (const av of availBlocks) {
-    const start = toMinutes(av.start_time)
-    const end = toMinutes(av.end_time)
-    for (let cursor = start; cursor + durationMin <= end; cursor += 60) {
-      const slotStart = cursor
-      const slotEnd = cursor + durationMin
-      const choca = busyIntervals.some((b) => {
-        const bStart = toMinutes(b.start_time)
-        const bEnd = b.end_time ? toMinutes(b.end_time) : bStart + 60
-        return slotStart < bEnd && slotEnd > bStart
-      })
-      if (!choca) {
-        libres.push(fromMinutes(slotStart))
+    const rangeStart = toMinutes(av.start_time)
+    const rangeEnd = toMinutes(av.end_time)
+    const freeWindows = getContinuousFreeWindows(rangeStart, rangeEnd, occupiedMin)
+
+    for (const win of freeWindows) {
+      if (win.end - win.start < durationMin) continue
+      const candidates = new Set()
+      let cursor = win.start
+      while (cursor + durationMin <= win.end) {
+        candidates.add(cursor)
+        cursor += step
+      }
+      const endAnchor = win.end - durationMin
+      if (endAnchor >= win.start) candidates.add(endAnchor)
+
+      for (const startMin of Array.from(candidates).sort((a, b) => a - b)) {
+        const endMin = startMin + durationMin
+        if (isSlotLeavingOrphanGap(startMin, endMin, win.start, win.end, minDur)) continue
+        libres.push(fromMinutes(startMin))
       }
     }
   }
@@ -359,16 +468,15 @@ export async function estaEnClaseAhora(supabase, teacherId, excludeStudentId = n
   }
 }
 
-export async function consultarDisponibilidadProxima(supabase, teacherId, dias = 7) {
-  if (!supabase || !teacherId) return ""
-
+export async function obtenerBloquesLibresProximosDias(supabase, teacherId, dias = 14) {
+  if (!supabase || !teacherId) return []
   try {
     const now = new Date()
     const todayStr = now.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
     const futureDate = new Date(now.getTime() + dias * 86400000)
     const endStr = futureDate.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
 
-    const [{ data: avail }, { data: classes }, { data: bookings }] = await Promise.all([
+    const [{ data: avail }, { data: classes }, { data: bookings }, { data: classTypes }] = await Promise.all([
       supabase
         .from("Availability")
         .select("day_of_week, start_time, end_time")
@@ -380,21 +488,29 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
         .gte("date", todayStr)
         .lte("date", endStr)
         .neq("status", "CANCELLED")
-        .neq("status", "CANCELLED_BY_STUDENT"),
+        .neq("status", "CANCELLED_BY_STUDENT")
+        .neq("status", "RESCHEDULED"),
       supabase
         .from("Booking")
-        .select("date, start_time, end_time, status")
+        .select("date, start_time, end_time, status, created_at")
         .eq("teacher_id", teacherId)
         .gte("date", todayStr)
         .lte("date", endStr)
         .in("status", ["CONFIRMED", "PENDING"]),
+      supabase
+        .from("ClassType")
+        .select("duration")
+        .eq("teacher_id", teacherId),
     ])
 
-    if (!avail || avail.length === 0) {
-      return "No hay bloques de disponibilidad configurados en Khora."
-    }
+    if (!avail || avail.length === 0) return []
 
-    const lines = []
+    const validDurations = (classTypes || [])
+      .map((c) => Number(c.duration))
+      .filter((d) => !isNaN(d) && d > 0)
+    const minDuration = validDurations.length > 0 ? Math.min(...validDurations) : 60
+
+    const resultado = []
     for (let i = 1; i <= dias; i++) {
       const d = new Date(now.getTime() + i * 86400000)
       const dateStr = d.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
@@ -402,19 +518,54 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
       const dayAvail = avail.filter((a) => Number(a.day_of_week) === dow)
       if (dayAvail.length === 0) continue
 
+      const pendingCutoffMs = now.getTime() - 30 * 60_000
       const busy = [
         ...(classes || []).filter((c) => c.date === dateStr),
-        ...(bookings || []).filter((b) => b.date === dateStr),
+        ...(bookings || []).filter((b) => {
+          if (b.date !== dateStr) return false
+          if (b.status === "PENDING") {
+            const createdMs = b.created_at ? new Date(b.created_at).getTime() : 0
+            return createdMs > pendingCutoffMs
+          }
+          return true
+        }),
       ]
-      const libres = calcularBloquesLibresDia(dayAvail, busy, 60)
+      const libres = calcularBloquesLibresDia(dayAvail, busy, 60, minDuration)
       if (libres.length > 0) {
-        lines.push(`- ${DIAS_ES[dow]} ${dateStr}: ${libres.join(", ")}`)
+        resultado.push({
+          dateStr,
+          dow,
+          diaNombre: DIAS_ES[dow],
+          diasDesdeHoy: i,
+          libres,
+        })
       }
     }
+    return resultado
+  } catch (err) {
+    console.warn("[Agenda] Error obteniendo bloques libres:", err?.message || err)
+    return []
+  }
+}
 
-    return lines.length > 0
-      ? lines.join("\n")
-      : `No hay espacios libres en los próximos ${dias} días.`
+export async function consultarDisponibilidadProxima(supabase, teacherId, dias = 14) {
+  if (!supabase || !teacherId) return ""
+  try {
+    const diasLibres = await obtenerBloquesLibresProximosDias(supabase, teacherId, dias)
+    if (diasLibres.length === 0) {
+      return `No hay espacios libres en los próximos ${dias} días.`
+    }
+    return diasLibres
+      .map((item) => {
+        const ref =
+          item.diasDesdeHoy === 1
+            ? "mañana"
+            : item.diasDesdeHoy < 7
+              ? `este ${item.diaNombre}`
+              : `próximo ${item.diaNombre} (en ${item.diasDesdeHoy} días)`
+        return `- ${item.diaNombre} ${item.dateStr} [${ref}]: ${item.libres.join(", ")}`
+      })
+      .join("\n")
   } catch (err) {
     console.warn("[Agenda] Error consultando disponibilidad:", err?.message || err)
     return ""
@@ -637,6 +788,81 @@ export async function guardarLeadCrmWhatsApp(
     return { ok: true, phone: cleanPhone, temperature: validTemp }
   } catch (err) {
     console.warn("[CRM Lead] Excepción:", err?.message || err)
+    return { ok: false, error: err?.message }
+  }
+}
+
+// Registra la intención de horario de un PROSPECTO NUEVO en ScheduleWaitingList (sin duplicados).
+// Nunca se usa para alumnos activos ni ex-alumnos.
+export async function registrarIntencionHorarioWaitlist(
+  supabase,
+  { teacherId, name = "", phone, dayOfWeek, startTime = "09:00", endTime = "21:00" }
+) {
+  if (!supabase || !teacherId || !phone) return { ok: false, motivo: "Faltan datos" }
+  const cleanPhone = normalizarTelefono(phone)
+  if (cleanPhone.length < 8) return { ok: false, motivo: "Teléfono inválido" }
+  const dow = Number(dayOfWeek)
+  if (!Number.isInteger(dow) || dow < 0 || dow > 6) return { ok: false, motivo: "day_of_week inválido" }
+
+  const normHora = (h, fallback) => {
+    const m = String(h || "").trim().match(/^(\d{1,2}):(\d{2})/)
+    if (!m) return `${fallback}:00`
+    return `${String(Number(m[1])).padStart(2, "0")}:${m[2]}:00`
+  }
+  const st = normHora(startTime, "09:00")
+  const et = normHora(endTime, "21:00")
+
+  try {
+    // Nunca registrar alumnos activos o ex-alumnos en la waitlist de prospectos
+    const alumno = await buscarAlumnoPorTelefono(supabase, teacherId, cleanPhone, {
+      incluirDetallesVivos: false,
+    })
+    if (alumno?.isActiveStudent || alumno?.isReturningStudent) {
+      return { ok: false, motivo: "Es alumno existente en Khora" }
+    }
+
+    // Evitar duplicados para el mismo teléfono + día de la semana
+    const { data: existentes } = await supabase
+      .from("ScheduleWaitingList")
+      .select("id, prospect_phone, day_of_week")
+      .eq("teacher_id", teacherId)
+      .eq("day_of_week", dow)
+      .limit(50)
+
+    const dup = (existentes || []).find((r) => telefonosCoinciden(r.prospect_phone, cleanPhone))
+    if (dup) {
+      await supabase
+        .from("ScheduleWaitingList")
+        .update({
+          prospect_name: String(name || "Interesado WhatsApp").trim() || "Interesado WhatsApp",
+          start_time: st,
+          end_time: et,
+        })
+        .eq("id", dup.id)
+      return { ok: true, updated: true, id: dup.id, dayOfWeek: dow }
+    }
+
+    const { data: inserted, error } = await supabase
+      .from("ScheduleWaitingList")
+      .insert({
+        teacher_id: teacherId,
+        prospect_name: String(name || "Interesado WhatsApp").trim() || "Interesado WhatsApp",
+        prospect_email: `wa_${cleanPhone}@lead.khora.cl`,
+        prospect_phone: `+${cleanPhone}`,
+        day_of_week: dow,
+        start_time: st,
+        end_time: et,
+      })
+      .select("id")
+      .single()
+
+    if (error) {
+      console.warn("[Waitlist] Error guardando intención:", error.message)
+      return { ok: false, error: error.message }
+    }
+    return { ok: true, id: inserted?.id, dayOfWeek: dow }
+  } catch (err) {
+    console.warn("[Waitlist] Excepción:", err?.message || err)
     return { ok: false, error: err?.message }
   }
 }
