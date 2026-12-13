@@ -626,9 +626,18 @@ export default function CRMPage() {
               </span>
               {metaConnected ? (
                 <span className="text-neutral-600 font-semibold">
-                  Enviados OK: <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Lead").length}</strong> Lead ·{" "}
-                  <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Schedule").length}</strong> Prueba ·{" "}
-                  <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Purchase").length}</strong> Compra
+                  Solo pagos reales enviados:{" "}
+                  <strong>{metaLogs.filter((l) => l.ok && l.event_name === "Purchase").length}</strong> Compras
+                  {metaLogs.filter((l) => l.ok && l.event_name === "Purchase").length > 0 && (
+                    <>
+                      {" "}
+                      ({formatCurrency(
+                        metaLogs
+                          .filter((l) => l.ok && l.event_name === "Purchase")
+                          .reduce((sum, l) => sum + Number(l.value_clp || 0), 0)
+                      )})
+                    </>
+                  )}
                 </span>
               ) : (
                 <Link href="/dashboard/ajustes" className="text-violet-700 font-bold hover:underline">

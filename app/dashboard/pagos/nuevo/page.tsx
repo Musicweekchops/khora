@@ -29,8 +29,8 @@ export default function NuevoPagoPage() {
   }, [profile?.teacherProfileId])
 
   async function loadStudents(teacherId: string) {
-    const { data } = await supabase.from("StudentProfile").select("id, User ( name )").eq("teacher_id", teacherId)
-    if (data) setStudents(data.map((s: any) => ({ id: s.id, name: s.User?.name ?? "—" })))
+    const { data } = await supabase.from("StudentProfile").select("id, User ( name, email, phone )").eq("teacher_id", teacherId)
+    if (data) setStudents(data.map((s: any) => ({ id: s.id, name: s.User?.name ?? "—", email: s.User?.email ?? "", phone: s.User?.phone ?? "" })))
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -41,7 +41,7 @@ export default function NuevoPagoPage() {
       if (!profile?.teacherProfileId) throw new Error("Sin perfil")
       if (!form.student_id) throw new Error("Selecciona un alumno")
 
-      const { error: insertErr } = await supabase.from("Payment").insert({
+      const { data: insertedPay, error: insertErr } = await supabase.from("Payment").insert({
         student_id: form.student_id,
         teacher_id: profile.teacherProfileId,
         amount: parseFloat(form.amount),
@@ -52,9 +52,30 @@ export default function NuevoPagoPage() {
         period_start: form.payment_type === "MONTHLY" ? form.period_start : null,
         period_end: form.payment_type === "MONTHLY" ? form.period_end : null,
         classes_included: form.payment_type === "MONTHLY" ? parseInt(form.classes_included) : 1,
-      })
+      }).select("id").single()
 
       if (insertErr) throw insertErr
+
+      // Enviar Purchase con monto real a Meta CAPI
+      const payAmount = parseFloat(form.amount)
+      if (payAmount > 0) {
+        const stInfo: any = students.find((s) => s.id === form.student_id)
+        supabase.functions
+          .invoke("send-email", {
+            body: {
+              action: "meta-capi",
+              teacherId: profile.teacherProfileId,
+              eventName: "Purchase",
+              source: "manual_payment",
+              valueClp: payAmount,
+              email: stInfo?.email || "",
+              phone: stInfo?.phone || "",
+              name: stInfo?.name || "",
+              eventId: insertedPay?.id ? `khora_pay_${insertedPay.id}` : undefined,
+            },
+          })
+          .catch(() => {})
+      }
 
       // Actualizar lifetime_value
       const { data: payments } = await supabase.from("Payment").select("amount").eq("student_id", form.student_id)

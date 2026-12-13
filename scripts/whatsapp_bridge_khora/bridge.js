@@ -795,20 +795,7 @@ async function procesarCalificacionLead(convId, payload) {
     console.log(
       `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead}${studentNombre ? ` (Alumno: ${studentNombre})` : ""} (${saved.temperature}) · ${payload.resumen || ""}`
     )
-    // Enviar señal Lead calificado a Meta CAPI SOLO cuando alcanza CALIENTE por hechos comprobables (1 vez por chat)
-    if (saved.temperature === "CALIENTE" && conv && !conv.metaLeadSent) {
-      conv.metaLeadSent = true
-      guardarSyncData()
-      enviarEventoMetaCapi(supabase, {
-        teacherId: botConfig.teacherId,
-        eventName: "Lead",
-        source: "whatsapp_agent",
-        valueClp: 5000,
-        phone: phoneLead,
-        name: leadNombre || "",
-        eventId: `wa_lead_${normalizarTelefono(phoneLead)}`,
-      }).catch(() => {})
-    }
+    // Política Meta CAPI: NO enviar eventos sin pago real. Solo pagos confirmados ($25k/$50k/$90k) disparan Purchase.
   }
 }
 
@@ -928,19 +915,6 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       })
       if (resInt.ok) {
         console.log(`📌 [Intención Horario] Guardado en ScheduleWaitingList: ${nameInt || phoneInt} · día=${resInt.dayOfWeek}`)
-        if (convInt && !convInt.metaLeadSent) {
-          convInt.metaLeadSent = true
-          guardarSyncData()
-          enviarEventoMetaCapi(supabase, {
-            teacherId: botConfig.teacherId,
-            eventName: "Lead",
-            source: "whatsapp_agent",
-            valueClp: 5000,
-            phone: phoneInt,
-            name: nameInt || "",
-            eventId: `wa_waitlist_${normalizarTelefono(phoneInt)}`,
-          }).catch(() => {})
-        }
       }
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
@@ -2209,17 +2183,7 @@ server.listen(PORT, async () => {
 
         const displayNombre = lead.name || alumno?.name || `+${cleanPhone}`
         console.log(`🎉 [Conversión Khora Agente] ${displayNombre} -> CONVERTED ("${etiquetaTexto}")`)
-        // Enviar evento de conversión real a Meta CAPI (Schedule $25k para prueba, Purchase $90k para activo)
-        enviarEventoMetaCapi(supabase, {
-          teacherId: botConfig.teacherId,
-          eventName: esAlumnoActivo ? "Purchase" : "Schedule",
-          source: "whatsapp_agent",
-          valueClp: esAlumnoActivo ? Number(alumno?.monthly_fee || 90000) : 25000,
-          phone: cleanPhone,
-          email: alumno?.email || "",
-          name: displayNombre,
-          eventId: `wa_conv_${esAlumnoActivo ? "purchase" : "schedule"}_${cleanPhone}`,
-        }).catch(() => {})
+        // Los eventos Purchase a Meta CAPI se envían exclusivamente desde pagos reales (Mercado Pago y registro de pago en Khora) para cero duplicados y monto exacto.
         await enviarAlertaAdminPush({
           supabaseUrl: SUPABASE_URL,
           supabaseKey: SUPABASE_KEY,

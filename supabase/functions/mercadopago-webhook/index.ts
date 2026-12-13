@@ -847,12 +847,38 @@ serve(async (req) => {
         let receiptRecipientEmail = payerEmail ? payerEmail.trim().toLowerCase() : ""
         const { data: billingRow } = await supabaseAdmin
           .from("StudentProfile")
-          .select("billing_contact_email, is_dependent")
+          .select("billing_contact_email, billing_contact_phone, is_dependent, User ( name, email, phone )")
           .eq("id", targetStudentId)
           .maybeSingle()
 
         if (billingRow?.billing_contact_email && billingRow.billing_contact_email.includes("@")) {
           receiptRecipientEmail = billingRow.billing_contact_email.trim().toLowerCase()
+        }
+
+        // Enviar Purchase con monto real a Meta CAPI (solo pagos aprobados: $25k prueba, $50k quincenal, $90k mensual, etc.)
+        if (amountVal > 0 && teacherId) {
+          const userRec: any = Array.isArray((billingRow as any)?.User)
+            ? (billingRow as any).User[0]
+            : (billingRow as any)?.User
+          await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: supabaseKey,
+              Authorization: `Bearer ${supabaseKey}`,
+            },
+            body: JSON.stringify({
+              action: "meta-capi",
+              teacherId,
+              eventName: "Purchase",
+              source: "mercadopago",
+              valueClp: amountVal,
+              email: receiptRecipientEmail || userRec?.email || "",
+              phone: billingRow?.billing_contact_phone || userRec?.phone || "",
+              name: payerName || userRec?.name || "",
+              eventId: `mp_pay_${paymentId}`,
+            }),
+          }).catch(() => {})
         }
 
         if (receiptRecipientEmail && !receiptRecipientEmail.endsWith("@alumno.khora.cl")) {

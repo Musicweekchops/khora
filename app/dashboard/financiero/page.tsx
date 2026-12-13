@@ -296,7 +296,7 @@ export default function FinancieroPage() {
     setSaveError("")
 
     const paymentDate = modal.receipt_url ? (modal.notes?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || new Date().toISOString().split("T")[0]) : new Date().toISOString().split("T")[0]
-    const { error } = await supabase.from("Payment").insert({
+    const { data: insertedPay, error } = await supabase.from("Payment").insert({
       student_id: modal.studentId,
       teacher_id: profile.teacherProfileId,
       amount: Number(modal.amount),
@@ -306,12 +306,35 @@ export default function FinancieroPage() {
       notes: modal.notes || null,
       receipt_url: modal.receipt_url || null,
       transfer_id: modal.transfer_id || null,
-    })
+    }).select("id").single()
 
     if (error) {
       setSaveError("Error al guardar el pago.")
       setSaving(false)
       return
+    }
+
+    // Enviar señal Purchase con monto real a Meta CAPI (solo pagos reales: $25k, $50k, $90k, etc.)
+    const payAmount = Number(modal.amount)
+    if (payAmount > 0) {
+      const stInfo =
+        trackerStudents.find((s) => s.id === modal.studentId) ||
+        students.find((s) => s.id === modal.studentId)
+      supabase.functions
+        .invoke("send-email", {
+          body: {
+            action: "meta-capi",
+            teacherId: profile.teacherProfileId,
+            eventName: "Purchase",
+            source: "manual_payment",
+            valueClp: payAmount,
+            email: (stInfo as any)?.billing_contact_email || (stInfo as any)?.email || "",
+            phone: (stInfo as any)?.billing_contact_phone || (stInfo as any)?.phone || "",
+            name: (stInfo as any)?.name || "",
+            eventId: insertedPay?.id ? `khora_pay_${insertedPay.id}` : undefined,
+          },
+        })
+        .catch(() => {})
     }
 
     setModal(null)
