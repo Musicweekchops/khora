@@ -971,7 +971,7 @@ export async function enviarEventoMetaCapi(
         },
       ],
     }
-    if (testCode) payload.test_event_code = testCode
+    if (/^TEST\d+$/i.test(testCode)) payload.test_event_code = testCode.toUpperCase()
 
     const res = await fetch(
       `https://graph.facebook.com/v21.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(token)}`,

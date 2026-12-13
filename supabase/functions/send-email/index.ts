@@ -295,6 +295,142 @@ serve(async (req) => {
 
     const body = await req.json()
 
+    // 0b. Meta Conversions API (CAPI) — envío server-side y prueba de conexión
+    if (body.action === 'meta-capi') {
+      const {
+        teacherId,
+        eventName = "Lead",
+        source = "crm_manual",
+        valueClp = 0,
+        email = "",
+        phone = "",
+        name = "",
+        eventId = "",
+        testEventCode = "",
+        pixelIdOverride = "",
+        tokenOverride = "",
+      } = body || {}
+
+      if (!teacherId) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "Falta teacherId" }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
+        )
+      }
+
+      const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? ""
+      const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
+      const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2.39.3")
+      const supabaseAdmin = createClient(supabaseUrl, supabaseKey)
+
+      const { data: cfg } = await supabaseAdmin
+        .from("TeacherBillingConfig")
+        .select("meta_pixel_id, meta_capi_token, meta_test_event_code")
+        .eq("teacher_id", teacherId)
+        .maybeSingle()
+
+      const pixelId = String(pixelIdOverride || cfg?.meta_pixel_id || "").trim()
+      const accessToken = String(tokenOverride || cfg?.meta_capi_token || "").trim()
+      const rawTestCode = String(testEventCode || cfg?.meta_test_event_code || "").trim()
+      // Meta solo acepta códigos tipo TEST12345 generados en Events Manager -> Test events
+      const validTestCode = /^TEST\d+$/i.test(rawTestCode) ? rawTestCode.toUpperCase() : ""
+
+      if (!pixelId || !accessToken) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "Falta configurar Meta Pixel ID y Token CAPI en Ajustes." }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 }
+        )
+      }
+
+      const sha256Hex = async (val: string) => {
+        const data = new TextEncoder().encode(val)
+        const buf = await crypto.subtle.digest("SHA-256", data)
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("")
+      }
+
+      const normEmail = String(email || "").trim().toLowerCase()
+      const normPhone = String(phone || "").replace(/\D/g, "")
+      const nameParts = String(name || "").trim().toLowerCase().split(/\s+/).filter(Boolean)
+      const fn = nameParts[0] || ""
+      const ln = nameParts.slice(1).join(" ") || ""
+
+      const userData: Record<string, any> = {
+        country: [await sha256Hex("cl")],
+      }
+      if (normEmail) userData.em = [await sha256Hex(normEmail)]
+      if (normPhone.length >= 8) userData.ph = [await sha256Hex(normPhone)]
+      if (fn) userData.fn = [await sha256Hex(fn)]
+      if (ln) userData.ln = [await sha256Hex(ln)]
+      // Si es prueba sin email/teléfono, agregar un external_id hasheado para que Meta acepte el match
+      if (!userData.em && !userData.ph) {
+        userData.external_id = [await sha256Hex(String(teacherId))]
+      }
+
+      const finalEventId = eventId || `khora_${String(eventName).toLowerCase()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      const actionSource = source === "whatsapp_agent" ? "chat" : "website"
+      const eventObj: Record<string, any> = {
+        event_name: eventName,
+        event_time: Math.floor(Date.now() / 1000),
+        event_id: finalEventId,
+        action_source: actionSource,
+        user_data: userData,
+        custom_data: {
+          currency: "CLP",
+          value: Number(valueClp) || 0,
+          content_name: source === "test" ? "Prueba conexión Khora CAPI" : `Khora · ${eventName}`,
+        },
+      }
+      if (actionSource === "website") {
+        eventObj.event_source_url = "https://khora.cl/dashboard/ajustes"
+      }
+
+      const payload: Record<string, any> = { data: [eventObj] }
+      if (validTestCode) {
+        payload.test_event_code = validTestCode
+      }
+
+      const metaRes = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(accessToken)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      )
+      const metaJson = await metaRes.json().catch(() => ({}))
+      const ok = metaRes.ok && !metaJson?.error
+      const errMsg = ok
+        ? null
+        : String(metaJson?.error?.error_user_msg || metaJson?.error?.message || `HTTP ${metaRes.status}`).slice(0, 300)
+
+      await supabaseAdmin
+        .from("MetaCapiEventLog")
+        .insert({
+          teacher_id: teacherId,
+          event_name: eventName,
+          event_id: finalEventId,
+          source,
+          value_clp: Number(valueClp) || 0,
+          lead_phone: normPhone.length >= 8 ? normPhone : null,
+          lead_email: normEmail || null,
+          http_status: metaRes.status,
+          ok,
+          error_message: errMsg,
+        })
+
+      return new Response(
+        JSON.stringify({
+          ok,
+          status: metaRes.status,
+          eventId: finalEventId,
+          eventsReceived: metaJson?.events_received ?? (ok ? 1 : 0),
+          ignoredInvalidTestCode: Boolean(rawTestCode && !validTestCode),
+          error: errMsg,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }
+      )
+    }
+
     // 1. Subida segura de cabecera a Storage vía Service Role
     if (body.action === 'upload-header') {
       const { base64, ext = "png", contentType = "image/png" } = body

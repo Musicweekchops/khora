@@ -323,10 +323,9 @@ export default function AjustesPage() {
     }
     setTestingCapi(true)
     try {
-      const res = await fetch("/api/meta-capi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const { data: json, error } = await supabase.functions.invoke("send-email", {
+        body: {
+          action: "meta-capi",
           teacherId: profile.teacherProfileId,
           eventName: "Lead",
           source: "test",
@@ -336,13 +335,17 @@ export default function AjustesPage() {
           pixelIdOverride: billing.meta_pixel_id.trim(),
           tokenOverride: billing.meta_capi_token.trim(),
           testEventCode: billing.meta_test_event_code.trim(),
-        }),
+        },
       })
-      const json = await res.json()
-      if (res.ok && json.ok) {
-        toast.success("Conexión con Meta CAPI verificada (evento recibido por Meta)")
+      if (error) {
+        toast.error("Error probando Meta CAPI: " + error.message)
+      } else if (json?.ok) {
+        const extra = json.ignoredInvalidTestCode
+          ? " (Nota: el Test Event Code no tenía formato TEST12345 y se envió como evento normal)"
+          : ""
+        toast.success(`Conexión con Meta CAPI verificada (${json.eventsReceived ?? 1} evento recibido por Meta)${extra}`)
       } else {
-        toast.error("Error Meta CAPI: " + (json.error || "Revisa Pixel ID y Token"))
+        toast.error("Error Meta CAPI: " + (json?.error || "Revisa Pixel ID y Token"))
       }
     } catch (err: any) {
       toast.error("Error probando Meta CAPI: " + (err?.message || "red"))
@@ -620,7 +623,7 @@ export default function AjustesPage() {
                           value={billing.meta_test_event_code}
                           onChange={e => setBilling(b => ({ ...b, meta_test_event_code: e.target.value }))}
                           className="w-full bg-white border border-neutral-200/80 rounded-2xl px-5 py-3.5 text-xs font-mono font-bold outline-none focus:border-violet-400 transition-all"
-                          placeholder="TEST12345"
+                          placeholder="Vacío en producción (ej: TEST12345)"
                         />
                       </div>
                     </div>
