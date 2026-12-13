@@ -5,10 +5,11 @@ import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import { formatCurrency } from "@/lib/utils"
+import PredictivePanel from "@/components/crm/PredictivePanel"
 
 interface Lead {
   id: string; status: string; name: string; email: string; phone: string
-  lead_source: string; lifetime_value: number; created_at: string; modalidad: string
+  lead_source: string; lifetime_value: number; created_at: string; modalidad: string; monthly_fee?: number
 }
 
 interface WhatsAppCrmLead {
@@ -83,6 +84,7 @@ export default function CRMPage() {
   const [mobileTab, setMobileTab] = useState(COLUMNS[0].key)
 
   // Medidor & tabla ordenada de leads WA
+  const [crmView, setCrmView] = useState<"pipeline" | "pronostico">("pipeline")
   const [meterPeriod, setMeterPeriod] = useState<MeterPeriod>("30d")
   const [waTab, setWaTab] = useState<WaTab>("CALIENTE")
   const [waSearch, setWaSearch] = useState("")
@@ -96,7 +98,7 @@ export default function CRMPage() {
     const [{ data }, waRes, wlRes, payRes] = await Promise.all([
       supabase
         .from("StudentProfile")
-        .select("id, status, lead_source, lifetime_value, created_at, modalidad, User ( name, email, phone )")
+        .select("id, status, lead_source, lifetime_value, monthly_fee, created_at, modalidad, User ( name, email, phone )")
         .eq("teacher_id", teacherId)
         .order("created_at", { ascending: false }),
       supabase
@@ -121,6 +123,7 @@ export default function CRMPage() {
         name: s.User?.name ?? "—", email: s.User?.email ?? "—", phone: s.User?.phone ?? "",
         lead_source: s.lead_source ?? "", lifetime_value: s.lifetime_value ?? 0,
         created_at: s.created_at, modalidad: s.modalidad ?? "online",
+        monthly_fee: Number(s.monthly_fee || 90000),
       })))
     }
     if (!waRes.error && waRes.data) {
@@ -333,21 +336,59 @@ export default function CRMPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-black text-neutral-900 tracking-tight">CRM Pipeline</h1>
           <p className="text-neutral-500 font-medium mt-1">{totalLeads} contactos · {conversionRate}% activos</p>
         </div>
-        
-        {/* Desktop Button */}
-        <Link href="/dashboard/alumnos/nuevo" className="hidden md:inline-flex px-6 py-3 bg-neutral-900 text-white rounded-2xl text-sm font-bold hover:bg-violet-600 transition-colors shadow-lg">
-          + Nuevo Lead
-        </Link>
-        {/* Mobile FAB-style icon button in header */}
-        <Link href="/dashboard/alumnos/nuevo" className="md:hidden w-12 h-12 flex items-center justify-center bg-neutral-900 text-white rounded-full hover:bg-violet-600 transition-colors shadow-lg text-xl font-bold flex-shrink-0">
-          +
-        </Link>
+
+        <div className="flex items-center gap-2.5">
+          {/* Switch limpio de 2 vistas (sin recargar menú lateral) */}
+          <div className="inline-flex bg-neutral-100 p-1 rounded-2xl border border-neutral-200/80">
+            <button
+              type="button"
+              onClick={() => setCrmView("pipeline")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                crmView === "pipeline"
+                  ? "bg-white text-neutral-900 shadow-sm"
+                  : "text-neutral-500 hover:text-neutral-800"
+              }`}
+            >
+              Pipeline CRM
+            </button>
+            <button
+              type="button"
+              onClick={() => setCrmView("pronostico")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                crmView === "pronostico"
+                  ? "bg-violet-600 text-white shadow-sm"
+                  : "text-neutral-500 hover:text-neutral-800"
+              }`}
+            >
+              🧠 Pronóstico IA
+            </button>
+          </div>
+
+          {/* Desktop Button */}
+          <Link href="/dashboard/alumnos/nuevo" className="hidden md:inline-flex px-5 py-2.5 bg-neutral-900 text-white rounded-2xl text-xs font-bold hover:bg-violet-600 transition-colors shadow-lg">
+            + Nuevo Lead
+          </Link>
+          {/* Mobile FAB-style icon button in header */}
+          <Link href="/dashboard/alumnos/nuevo" className="md:hidden w-10 h-10 flex items-center justify-center bg-neutral-900 text-white rounded-full hover:bg-violet-600 transition-colors shadow-lg text-lg font-bold flex-shrink-0">
+            +
+          </Link>
+        </div>
       </div>
+
+      {crmView === "pronostico" && profile?.teacherProfileId ? (
+        <PredictivePanel
+          teacherId={profile.teacherProfileId}
+          students={leads}
+          payments={payments}
+          waitlistRows={waitlistRows}
+        />
+      ) : (
+      <>
 
       {/* BLOQUE 1: Medidor de Gestión del Agente WhatsApp IA (100% solo leads del agente) */}
       <div className="bg-white rounded-3xl border border-neutral-200/90 p-5 md:p-6 shadow-sm space-y-5">
@@ -895,6 +936,8 @@ export default function CRMPage() {
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
       <style jsx global>{`
         .custom-scrollbar::-webkit-scrollbar { width: 4px; }
