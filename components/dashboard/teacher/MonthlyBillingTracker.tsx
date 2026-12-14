@@ -190,7 +190,7 @@ export default function MonthlyBillingTracker({
       const amountToSave = s.monthly_fee > 0 ? s.monthly_fee : 90000
       const monthNameCap = getMonthNameEs(selectedMonth, true)
 
-      const { error } = await supabase.from("Payment").insert({
+      const { data: insertedPay, error } = await supabase.from("Payment").insert({
         student_id: s.id,
         teacher_id: teacherId,
         amount: amountToSave,
@@ -198,9 +198,28 @@ export default function MonthlyBillingTracker({
         billing_month: selectedMonth,
         method: "TRANSFER",
         notes: `Mensualidad ${monthNameCap}`,
-      })
+      }).select("id").single()
 
       if (error) throw error
+
+      // Enviar señal Purchase con monto real a Meta CAPI
+      if (amountToSave > 0) {
+        supabase.functions
+          .invoke("send-email", {
+            body: {
+              action: "meta-capi",
+              teacherId,
+              eventName: "Purchase",
+              source: "monthly_tracker_payment",
+              valueClp: amountToSave,
+              email: s.billing_contact_email || s.email || "",
+              phone: s.billing_contact_phone || s.phone || "",
+              name: s.name || "",
+              eventId: insertedPay?.id ? `khora_pay_${insertedPay.id}` : undefined,
+            },
+          })
+          .catch(() => {})
+      }
 
       toast.success(
         `${s.name} marcado Al día en ${getMonthYearLabelEs(selectedMonth)} (${formatCurrency(amountToSave)})`

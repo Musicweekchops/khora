@@ -1916,6 +1916,98 @@ waClient.on("message_create", async (msg) => {
   }
 })
 
+// Reacciones con emoji positivo (👍, ❤️, 👌, ✅, 🙌, 🔥) sobre nuestra última pregunta
+// Permite que un prospecto confirme "sí" reaccionando a "¿te mando el link de la comunidad?" o "¿te cuento los valores?"
+const reaccionesProcesadas = new Set()
+const EMOJI_CONFIRMACION_REGEX = /^(👍|❤️|❤|👌|✅|🙌|🔥|💯|🥁|😊|🙂|🙏|💪|👏)/u
+
+waClient.on("message_reaction", async (reaction) => {
+  try {
+    if (!botConfig.enabled) return
+    const emoji = String(reaction?.reaction || "").trim()
+    if (!emoji || !EMOJI_CONFIRMACION_REGEX.test(emoji)) return
+    if (reaction?.id?.fromMe) return
+
+    const edadSeg = reaction?.timestamp ? Date.now() / 1000 - reaction.timestamp : 0
+    if (edadSeg > 90) return
+
+    const remoteId = reaction?.id?.remote || reaction?.senderId || ""
+    if (!remoteId || remoteId.endsWith("@g.us") || remoteId === "status@broadcast") return
+
+    const targetMsgId = reaction?.msgId?._serialized || ""
+    // Ubicar conversación por remoteId o por el ID del mensaje reaccionado
+    let convId = syncData.conversaciones[remoteId] ? remoteId : null
+    if (!convId && targetMsgId) {
+      for (const [cid, c] of Object.entries(syncData.conversaciones || {})) {
+        if ((c?.mensajes || []).some((m) => m.id === targetMsgId)) {
+          convId = cid
+          break
+        }
+      }
+    }
+    if (!convId) return
+    if (Array.isArray(botConfig.chatsPausados) && botConfig.chatsPausados.includes(convId)) return
+
+    const conv = syncData.conversaciones[convId]
+    const phone = normalizarTelefono(conv?.phone || convId)
+    if (!esNumeroPermitido(phone)) return
+
+    // Nunca responder a reacciones de alumnos activos (ej. 👍 a "nos vemos mañana")
+    const alumnoCheck = await buscarAlumnoPorTelefono(supabase, botConfig.teacherId, phone, {
+      incluirDetallesVivos: false,
+    })
+    if (alumnoCheck?.isActiveStudent) return
+
+    const msgsReales = (conv?.mensajes || []).filter(
+      (m) =>
+        m.type !== "notification_template" &&
+        m.type !== "automated_greeting_message" &&
+        String(m.body || "").trim() !== ""
+    )
+    const ultimo = msgsReales[msgsReales.length - 1]
+    if (!ultimo || !ultimo.fromMe) return
+
+    // Solo disparar si nuestro último mensaje tenía una pregunta o propuesta abierta
+    const textoUltimo = String(ultimo.body || "")
+    const esPreguntaOPropuesta = /\?|\b(te\s+tinca|te\s+mando|te\s+cuento|te\s+sumo|quieres\s+que)\b/i.test(textoUltimo)
+    if (!esPreguntaOPropuesta) return
+
+    const dedupeKey = `${convId}:${targetMsgId || ultimo.id || ultimo.timestamp}`
+    if (reaccionesProcesadas.has(dedupeKey)) return
+    reaccionesProcesadas.add(dedupeKey)
+    if (reaccionesProcesadas.size > 300) {
+      const first = reaccionesProcesadas.values().next().value
+      reaccionesProcesadas.delete(first)
+    }
+
+    const labelContacto = conv?.name || `+${phone}` || convId
+    console.log(`👍 [Reacción Positiva] ${labelContacto} reaccionó ${emoji} a nuestra pregunta -> interpretando como confirmación.`)
+
+    conv.mensajes.push({
+      id: `react_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fromMe: false,
+      isBot: false,
+      body: `Sí (reaccionó con ${emoji} a tu mensaje anterior)`,
+      timestamp: Date.now(),
+      type: "reaction",
+    })
+    if (conv.mensajes.length > 40) conv.mensajes = conv.mensajes.slice(-40)
+    conv.lastMessageAt = Date.now()
+    guardarSyncData()
+
+    if (debounceTimers.has(convId)) {
+      clearTimeout(debounceTimers.get(convId))
+    }
+    const timer = setTimeout(() => {
+      debounceTimers.delete(convId)
+      procesarTurnoChat(convId)
+    }, 3_500)
+    debounceTimers.set(convId, timer)
+  } catch (err) {
+    console.warn("[message_reaction] Error:", err?.message || err)
+  }
+})
+
 // =============================================================================
 // Servidor HTTP Local de Control para el Panel UI de Khora (Puerto 3099)
 // =============================================================================

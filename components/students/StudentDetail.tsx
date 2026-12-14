@@ -561,7 +561,7 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
       const monthlyFee = student.monthly_fee && student.monthly_fee > 0 ? student.monthly_fee : 90000
       const classesIncluded = amt >= monthlyFee * 0.7 ? 4 : 1
 
-      const { error } = await supabase.from("Payment").insert({
+      const { data: insertedPay, error } = await supabase.from("Payment").insert({
         student_id: studentId,
         teacher_id: student.teacher_id,
         amount: amt,
@@ -572,8 +572,27 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
         notes: newPaymentForm.notes || null,
         receipt_url: newPaymentForm.receipt_url || null,
         transfer_id: newPaymentForm.transfer_id || null,
-      })
+      }).select("id").single()
       if (error) throw error
+
+      // Enviar señal Purchase con monto real a Meta CAPI
+      if (amt > 0) {
+        supabase.functions
+          .invoke("send-email", {
+            body: {
+              action: "meta-capi",
+              teacherId: student.teacher_id,
+              eventName: "Purchase",
+              source: "student_detail_payment",
+              valueClp: amt,
+              email: student.billing_contact_email || student.user?.email || "",
+              phone: student.user?.phone || "",
+              name: student.user?.name || "",
+              eventId: insertedPay?.id ? `khora_pay_${insertedPay.id}` : undefined,
+            },
+          })
+          .catch(() => {})
+      }
       toast.success("Pago registrado exitosamente")
       setShowAddPaymentModal(false)
       setNewPaymentForm({

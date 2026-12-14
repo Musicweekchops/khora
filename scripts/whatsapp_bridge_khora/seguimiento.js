@@ -48,6 +48,14 @@ export function estaEnVentanaSeguimiento(date = new Date()) {
 }
 
 export function esCierreORechazoExplicito(mensajes = []) {
+  const ultimosPropios = [...(mensajes || [])]
+    .filter((m) => m.fromMe && String(m.body || "").trim() !== "")
+    .slice(-2)
+  // Si ya le entregamos el link de la comunidad/newsletter gratuita como cierre, no perseguirlo 24h después
+  if (ultimosPropios.some((m) => /khora\.cl\/comunidad/i.test(String(m.body || "")))) {
+    return true
+  }
+
   const ultimosCliente = [...(mensajes || [])]
     .filter((m) => !m.fromMe && String(m.body || "").trim() !== "")
     .slice(-3)
@@ -139,8 +147,14 @@ export async function obtenerLeadsElegiblesSeguimiento({
     const cleanPhone = String(lead.phone || "").replace(/\D/g, "")
     if (cleanPhone.length < 8) continue
 
-    // Candado 6: máximo 1 seguimiento por lead
+    // Candado 6: máximo 1 seguimiento por lead, y jamás seguir a quien ya está en Newsletter
     if (lead.followup_sent_at || enviadosLocal[cleanPhone]) continue
+    if (
+      String(lead.wa_label || "").toLowerCase() === "newsletter" ||
+      /suscrito al newsletter/i.test(String(lead.summary || ""))
+    ) {
+      continue
+    }
 
     // Buscar conversación real en syncData
     const conv =
@@ -220,7 +234,12 @@ export async function generarMensajeSeguimientoGemini({ geminiApiKey, lead, hist
 
   const instruccionRescate = frenoEnPrecio
     ? `- CARTA DE RESCATE ACTIVADA (el cliente quedó en silencio justo después de ver los precios): ofrécele tranquilo en 1 línea (máx. 220 caracteres) el formato quincenal (2 clases al mes por $50.000) con material/tareas entre medio, sin llamarlo "barato" ni pegar links. Referencia: "Hola ${lead.name || ""}, cómo vas? Quedaste viendo los valores ayer — si el semanal se te hace mucho por tiempo o presupuesto, también tengo opción quincenal (2 clases al mes por $50.000) con material entre medio. Si te sirve o prefieres partir con la clase de prueba, me cuentas nomás."`
-    : `- NO repitas precios ni direcciones, y NO menciones ningún plan quincenal (este lead aún no vio precios).`
+    : `- NO repitas precios ni direcciones, y NO menciones ningún plan quincenal (este lead aún no vio precios).
+- SENTIDO COMÚN ESTRICTO: JAMÁS preguntes "si pudo pensar" o "si pudo revisar" algo obvio sobre su propia vida (PROHIBIDO: "pudiste pensar si habías tocado antes?", "pudiste ver si es para ti?").
+- Si el cliente dejó de responder en la etapa inicial (solo saludó, preguntó ubicación o dijo "para mí"), NO le repitas la pregunta técnica anterior; retoma simple y humano ofreciendo avanzar. Ejemplos naturales:
+  * "Hola ${lead.name || ""}, cómo estás? Quedó pendiente lo de las clases de batería — si sigues con ganas de partir, te cuento cómo funcionan los horarios y valores."
+  * "Hola ${lead.name || ""}, todo bien? Te escribo cortito por si todavía te interesa tomar clases de batería en Ñuñoa, me avisas nomás."
+- Solo usa "pudiste ver tus horarios / coordinar..." si en el historial el cliente REALMENTE dijo que iba a revisar sus horarios o turnos.`
 
   const prompt = `
 Eres Arnaldo Allende (profe de batería en Chile). Pasaron más de 24 horas desde tu último mensaje con este prospecto y no ha respondido.
