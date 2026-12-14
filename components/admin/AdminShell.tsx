@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation"
 
 const NAV = [
   { section: "Plataforma", items: [
-    { label: "Resumen", href: "/dashboard/admin", icon: "▣" },
+    { label: "Resumen", href: "/hq", icon: "▣" },
     { label: "Editar Landing", href: "/dashboard/admin/landing", icon: "✏" },
   ]},
   { section: "Sistema", items: [
@@ -65,7 +65,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             <div key={group.section}>
               <p className="px-3 pb-1 text-[10px] font-semibold text-neutral-400 uppercase tracking-widest">{group.section}</p>
               {group.items.map(item => {
-                const active = pathname === item.href || (item.href !== "/dashboard/admin" && pathname?.startsWith(item.href))
+                const active =
+                  pathname === item.href ||
+                  (item.href === "/hq" && pathname === "/dashboard/admin") ||
+                  (item.href !== "/hq" && item.href !== "/dashboard/admin" && pathname?.startsWith(item.href))
                 return (
                   <Link key={item.href} href={item.href}>
                     <div className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-all ${
