@@ -8,6 +8,7 @@ import {
 import {
   construirSystemPrompt,
   debeActivarRescateQuincenal,
+  detectarComportamientoLead,
   detectarModulosRelevantes,
   esConsultaReagendamientoAlumno,
   esMensajeDeLlegada,
@@ -321,5 +322,55 @@ test("calcularTemperaturaObjetivaLead califica por hechos concretos y evita fals
       { fromMe: false, body: "Sí me sirve, puedes los sábados?" },
     ]),
     "CALIENTE"
+  )
+})
+
+test("detectarComportamientoLead clasifica los 6 perfiles reales y activa rescate en objeciones suaves", () => {
+  // 1. Fuera de zona
+  assert.equal(
+    detectarComportamientoLead("Soy de Rancagua, tiene sucursal?", []).perfil,
+    "FUERA_DE_ZONA"
+  )
+  // 2. Comparador tras precios ("estoy viendo alternativas" / "ver los presupuestos")
+  const histPrecios = [
+    { fromMe: false, body: "Quiero info" },
+    { fromMe: true, body: "Membresía mensual $90.000" },
+  ]
+  assert.equal(
+    detectarComportamientoLead("no aún, estoy viendo alternativas", histPrecios).perfil,
+    "COMPARADOR_PRECIO"
+  )
+  assert.equal(debeActivarRescateQuincenal("no aún, estoy viendo alternativas", histPrecios), true)
+  assert.equal(debeActivarRescateQuincenal("lo hablaremos con mi señora para ver los presupuestos", histPrecios), true)
+  // 3. Decidido directo
+  assert.equal(
+    detectarComportamientoLead("Hay donde estacionar cerca? Quiero la clase de prueba", []).perfil,
+    "DECIDIDO_DIRECTO"
+  )
+  // 4. Apoderado
+  assert.equal(
+    detectarComportamientoLead("Es para mi hijo de 8 años, está de vacaciones del colegio", []).perfil,
+    "APODERADO"
+  )
+  // 5. Inseguro emocional
+  assert.equal(
+    detectarComportamientoLead("He soñado con hacerlo pero tengo miedo y no tengo batería", []).perfil,
+    "INSEGURO_EMOCIONAL"
+  )
+  // 6. Trabado en horario
+  assert.equal(
+    detectarComportamientoLead("Esta semana estoy turno de noche, solo puedo los sábados", []).perfil,
+    "TRABADO_HORARIO"
+  )
+})
+
+test("limpiarEtiquetas elimina corchetes temporales filtrados como [este Viernes]", () => {
+  assert.equal(
+    limpiarEtiquetas("Perfecto, para este [este Viernes] 18 de diciembre tengo a las 10:00"),
+    "Perfecto, para este Viernes 18 de diciembre tengo a las 10:00"
+  )
+  assert.equal(
+    limpiarEtiquetas("Para [próximo sábado] 26 tengo libre"),
+    "Para próximo sábado 26 tengo libre"
   )
 })

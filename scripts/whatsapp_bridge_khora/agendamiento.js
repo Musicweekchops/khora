@@ -92,6 +92,9 @@ export function crearClienteSupabase(url, key) {
 export function limpiarEtiquetas(texto = "") {
   return String(texto || "")
     .replace(/\[\[[A-Z_]+(?::[\s\S]*?)?\]\]/gi, "")
+    // Limpieza defensiva por si el modelo copia el marcador temporal interno (ej. "para este [este Viernes] 18")
+    .replace(/\b(este|pr[oó]ximo)\s+\[\1\s+([^\]]+)\]/gi, "$1 $2")
+    .replace(/\[(este\s+[^\]]+|pr[oó]ximo\s+[^\]]+|ma[nñ]ana)\]/gi, "$1")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
 }
@@ -564,7 +567,7 @@ export async function consultarDisponibilidadProxima(supabase, teacherId, dias =
             : item.diasDesdeHoy < 7
               ? `este ${item.diaNombre}`
               : `próximo ${item.diaNombre} (en ${item.diasDesdeHoy} días)`
-        return `- ${item.diaNombre} ${item.dateStr} [${ref}]: ${item.libres.join(", ")}`
+        return `- ${item.diaNombre} ${item.dateStr} (${ref}): ${item.libres.join(", ")}`
       })
       .join("\n")
   } catch (err) {
@@ -793,7 +796,22 @@ export function calcularTemperaturaObjetivaLead(mensajes = []) {
 
 export async function guardarLeadCrmWhatsApp(
   supabase,
-  { teacherId, phone, waConvId, name, studentName, temperature, profileType, modalidad, summary, waLabel }
+  {
+    teacherId,
+    phone,
+    waConvId,
+    name,
+    studentName,
+    temperature,
+    profileType,
+    modalidad,
+    summary,
+    waLabel,
+    behaviorProfile,
+    metaAdId,
+    metaCtwaClid,
+    metaAdTitle,
+  }
 ) {
   if (!supabase || !teacherId || !phone) return { ok: false, reason: "missing_params" }
   const cleanPhone = normalizarTelefono(phone)
@@ -826,12 +844,24 @@ export async function guardarLeadCrmWhatsApp(
     if (modalidad) payload.modalidad = String(modalidad).trim().toLowerCase()
     if (summary) payload.summary = String(summary).trim().slice(0, 280)
     if (waLabel) payload.wa_label = String(waLabel).trim()
+    if (behaviorProfile) payload.behavior_profile = String(behaviorProfile).trim().toUpperCase()
+    if (metaAdId) payload.meta_ad_id = String(metaAdId).trim().slice(0, 120)
+    if (metaCtwaClid) payload.meta_ctwa_clid = String(metaCtwaClid).trim().slice(0, 250)
+    if (metaAdTitle) payload.meta_ad_title = String(metaAdTitle).trim().slice(0, 180)
 
     let { error } = await supabase
       .from("WhatsAppLead")
       .upsert(payload, { onConflict: "teacher_id,phone" })
 
-    // Respaldo si aún no se aplica la migración 063 (columna student_name)
+    // Respaldo si aún no se aplica la migración 068 o 063
+    if (error && /behavior_profile|meta_ad_id|meta_ctwa_clid|meta_ad_title/i.test(error.message || "")) {
+      delete payload.behavior_profile
+      delete payload.meta_ad_id
+      delete payload.meta_ctwa_clid
+      delete payload.meta_ad_title
+      const retry068 = await supabase.from("WhatsAppLead").upsert(payload, { onConflict: "teacher_id,phone" })
+      error = retry068.error
+    }
     if (error && payload.student_name && /student_name/i.test(error.message || "")) {
       delete payload.student_name
       const retry = await supabase.from("WhatsAppLead").upsert(payload, { onConflict: "teacher_id,phone" })

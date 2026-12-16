@@ -150,7 +150,7 @@ const QUINCENAL_YA_MENCIONADO_REGEX = /quincenal|50\.?000|2\s+clases\s+al\s+mes|
 const PREGUNTA_EXPLICITA_QUINCENAL_REGEX =
   /\b(quincenal|cada\s+15\s+dias|2\s+clases\s+al\s+mes|dos\s+clases\s+al\s+mes|2\s+veces\s+al\s+mes|dos\s+veces\s+al\s+mes|semana\s+por\s+medio)\b/i
 const FRENO_PRECIO_TIEMPO_DUDA_REGEX =
-  /\b(caro|muy\s+caro|presupuesto|no\s+me\s+alcanza|no\s+puedo\s+pagar|sin\s+plata|poca\s+plata|lucas|justo\s+de\s+plata|ando\s+justo|mas\s+(barat\w*|economic\w*)|cuotas|entrando\s+a\s+trabajar|cuando\s+entre\s+a\s+trabajar|lo\s+voy\s+a\s+(pensar|evaluar|ver)|reviso\s+y\s+(te\s+)?(aviso|comento)|te\s+aviso|ver\s+si\s+puedo|no\s+puedo\s+todas\s+las\s+semanas|poco\s+tiempo|no\s+me\s+da\s+el\s+tiempo|cotizando|seguir[e]?\s+cotizando|ver\s+otras\s+opciones|otras\s+opciones)\b/i
+  /\b(caro|muy\s+caro|presupuestos?|no\s+me\s+alcanza|no\s+puedo\s+pagar|sin\s+plata|poca\s+plata|lucas|justo\s+de\s+plata|ando\s+justo|mas\s+(barat\w*|economic\w*)|cuotas|entrando\s+a\s+trabajar|cuando\s+entre\s+a\s+trabajar|lo\s+voy\s+a\s+(pensar|evaluar|ver)|evaluarlo|reviso\s+y\s+(te\s+)?(aviso|comento)|te\s+aviso|ver\s+si\s+puedo|no\s+puedo\s+todas\s+las\s+semanas|poco\s+tiempo|no\s+me\s+da\s+el\s+tiempo|cotizando|seguir[e]?\s+cotizando|viendo\s+alternativas|otras\s+alternativas|alternativas|ver\s+otras\s+opciones|otras\s+opciones|hablar(lo|emos)?\s+con\s+mi|debo\s+organizarme)\b/i
 
 const PETICION_DIRECCION_EXACTA_REGEX =
   /\b((me\s+)?(mandas|pasas|das|envias|compartes)\s+la\s+direccion|cual\s+es\s+la\s+direccion|la\s+direccion\s+(por\s*favor|porfa|exacta)|direccion\s+exacta|calle\s+y\s+numero|como\s+llego\s+exacto)\b/i
@@ -197,6 +197,107 @@ export function debeActivarRescateQuincenal(texto = "", historial = [], contexto
 
   // Candado 2: señal real de freno por presupuesto, tiempo o duda tras precios
   return FRENO_PRECIO_TIEMPO_DUDA_REGEX.test(tNorm)
+}
+
+// Motor de Perfilado Conductual en Vivo (basado en auditoría de 54 conversaciones reales)
+// Clasifica cómo se está comportando el prospecto y devuelve la jugada táctica exacta para este turno.
+export function detectarComportamientoLead(textoUsuario = "", historial = []) {
+  const msgs = Array.isArray(historial) ? historial : []
+  const clientMsgs = msgs.filter(
+    (m) =>
+      !m.fromMe &&
+      m.type !== "notification_template" &&
+      m.type !== "automated_greeting_message" &&
+      String(m.body || "").trim() !== ""
+  )
+  const todoCliente = [...clientMsgs.map((m) => String(m.body || "")), String(textoUsuario || "")]
+    .join(" ")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  const ultimoNorm = String(textoUsuario || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+
+  const yaVioPrecios = msgs.some((m) => m.fromMe && PRECIOS_ENVIADOS_REGEX.test(m.body || ""))
+  const yaOfrecioQuincenal = msgs.some((m) => m.fromMe && QUINCENAL_YA_MENCIONADO_REGEX.test(m.body || ""))
+  const yaEnvioComunidad = msgs.some((m) => m.fromMe && /khora\.cl\/comunidad/i.test(m.body || ""))
+  const turnosCliente = clientMsgs.length
+
+  const esFueraDeZona =
+    /\b(rancagua|vina|valparaiso|concepcion|temuco|antofagasta|la\s+serena|puerto\s+montt|talca|chillan|curico|los\s+angeles|coquimbo|iquique|arica|osorno|valdivia|quilpue|villa\s+alemana|paine|talagante|melipilla|nos\s+queda\s+lejos|me\s+queda\s+lejos|otra\s+region|soy\s+de\s+region|sucursal)\b/i.test(
+      todoCliente
+    )
+  const esApoderado =
+    /\b(mi\s+hij[oa]|mis\s+hij[oa]s|para\s+un\s+ni[nñ][oa]|para\s+mi\s+sobrin[oa]|para\s+mi\s+niet[oa]|tiene\s+(?:[5-9]|1[0-5])\s+anos|vacaciones\s+del\s+colegio)\b/i.test(
+      todoCliente
+    )
+  const esComparadorPrecio =
+    yaVioPrecios &&
+    (FRENO_PRECIO_TIEMPO_DUDA_REGEX.test(ultimoNorm) ||
+      /\b(ok\s+muchas\s+gracias|gracias\s+por\s+la\s+info|ninguna\s+duda|todo\s+claro)\b/i.test(ultimoNorm))
+  const esTrabadoHorario =
+    /\b(turno\s+de\s+noche|mis\s+turnos|pautas\s+de\s+trabajo|depende\s+de\s+los\s+horarios|solo\s+puedo\s+los|unicamente\s+los|sabados?|fines?\s+de\s+semana)\b/i.test(
+      todoCliente
+    )
+  const esInseguroEmocional =
+    /\b(tengo\s+miedo|me\s+da\s+miedo|jamas\s+me\s+he\s+atrevido|nunca\s+me\s+atrevi|he\s+sonado|siempre\s+he\s+querido|no\s+tengo\s+bateria|soy\s+adult[oa]|tdah|partir\s+de\s+cero|nunca\s+he\s+tocado)\b/i.test(
+      todoCliente
+    )
+  const esDecididoDirecto =
+    /\b(estacionar|cuanto\s+dura|con\s+que\s+frecuencia|que\s+horarios\s+tienes|disponibilidad|quiero\s+(la\s+)?clase\s+de\s+prueba|te\s+tinca\s+hacer|como\s+agendo|mandame\s+el\s+link|todos\s+los\s+(lunes|martes|miercoles|jueves|viernes|sabados))\b/i.test(
+      todoCliente
+    )
+
+  let perfil = "EXPLORADOR"
+  if (esFueraDeZona) perfil = "FUERA_DE_ZONA"
+  else if (esComparadorPrecio) perfil = "COMPARADOR_PRECIO"
+  else if (esDecididoDirecto) perfil = "DECIDIDO_DIRECTO"
+  else if (esApoderado) perfil = "APODERADO"
+  else if (esTrabadoHorario) perfil = "TRABADO_HORARIO"
+  else if (esInseguroEmocional) perfil = "INSEGURO_EMOCIONAL"
+
+  const etapa = yaVioPrecios ? "POST_PRECIOS" : turnosCliente >= 2 ? "AVANZANDO_A_VALORES" : "DESCUBRIMIENTO"
+
+  let estrategia = ""
+  switch (perfil) {
+    case "DECIDIDO_DIRECTO":
+      estrategia =
+        "PERFIL DECIDIDO/DIRECTO: Responde directo y sin relleno ni cuestionario largo. Si pregunta horarios, estacionamiento, duración o valores, entrega la info clara al tiro y propón el siguiente paso concreto (elegir día/hora o clase de prueba $25.000)."
+      break
+    case "INSEGURO_EMOCIONAL":
+      estrategia =
+        "PERFIL PRINCIPIANTE CON MIEDO/SUEÑO POSTERGADO: Baja la barrera al mínimo. Valida con calma (cero tono exagerado), recuerda que acá en el estudio está la batería lista y, cuando toque hablar de partir, ancla primero en la clase de prueba 1:1 ($25.000) como paso sin compromiso."
+      break
+    case "COMPARADOR_PRECIO":
+      estrategia = !yaOfrecioQuincenal
+        ? "PERFIL COMPARADOR / FRENO TRAS PRECIOS: NO te despidas pasivamente todavía. Ofrece tranquilo el formato quincenal (2 clases al mes por $50.000 con tareas y videos entre medio) o partir solo con la clase de prueba ($25.000). Si ya insiste en verlo después, invita a la comunidad gratuita preguntando '¿Te envío el link?'."
+        : !yaEnvioComunidad
+          ? "PERFIL COMPARADOR (ya conoció el quincenal $50.000): Cierra con altura sin insistir en ventas, e invítalo a la comunidad gratuita para recibir ejercicios y partituras preguntando primero '¿Te envío el link?'."
+          : "PERFIL COMPARADOR (ya tiene toda la info y comunidad): Cierre breve, tranquilo y sin presión."
+      break
+    case "APODERADO":
+      estrategia =
+        "PERFIL APODERADO (clases para hijo/a): Transmite orden, paciencia y seguimiento real (tareas y videos entre sesiones para que los papás vean progreso). Pregunta días/horarios post-colegio y propón partir con la clase de prueba ($25.000) para ver cómo engancha el niño."
+      break
+    case "TRABADO_HORARIO":
+      estrategia =
+        "PERFIL TRABADO EN HORARIO/TURNOS: Muestra solo bloques reales compatibles con el día que pidió (sin inventar). Si no calza ahora o está coordinando turnos, emite [[REGISTRAR_INTENCION_HORARIO:...]] silenciosamente para avisarle apenas se libere un cupo en ese día."
+      break
+    case "FUERA_DE_ZONA":
+      estrategia = !yaEnvioComunidad
+        ? "PERFIL FUERA DE ZONA / REGIÓN: Ofrece 1 sola vez la modalidad online en vivo (1:1 con tareas y videos). Si insiste en solo presencial, despídete con altura e invítalo a la comunidad gratuita preguntando '¿Te envío el link?' (captura de email sin presionar)."
+        : "PERFIL FUERA DE ZONA (ya se entregó comunidad): Cierre mínimo y cordial."
+      break
+    default:
+      estrategia =
+        turnosCliente >= 2 && !yaVioPrecios
+          ? "REGLA ANTI-FUGA (ya llevan 2+ turnos sin ver valores): NO hagas una 3ª o 4ª pregunta de cuestionario. Conecta breve con lo que dijo y avanza ya a modalidad o pregunta '¿Te cuento cómo funcionan los planes y valores?'."
+          : "PERFIL EXPLORADOR INICIAL: Haz máximo 1 pregunta corta y natural para entender para quién son las clases y si parte de cero."
+  }
+
+  return { perfil, etapa, turnosCliente, yaVioPrecios, estrategia }
 }
 
 export function detectarModulosRelevantes(texto = "", contextoAlumno = null, historial = []) {
@@ -478,6 +579,9 @@ export function construirSystemPrompt({
     ? `\nHOY ES: ${hoyDiaP} ${hoyFechaP} (hora Chile).\nDISPONIBILIDAD REAL CONSULTADA EN LA AGENDA DE KHORA (usa SOLO estos horarios, jamás inventes otros):\n${disponibilidadTexto}`
     : ""
 
+  const comportamiento = detectarComportamientoLead(textoUsuario, historial)
+  const bloqueEstrategiaAdaptativa = `\nESTRATEGIA ADAPTATIVA EN VIVO (Perfil detectado: ${comportamiento.perfil} · Etapa: ${comportamiento.etapa}):\n- ${comportamiento.estrategia}\n- TOPE DE PREGUNTAS: Nunca hagas más de 2 preguntas de descubrimiento antes de entregar valor concreto (modalidad/planes/horarios). Si el cliente pregunta directo por ubicación o valores, respóndelo en ese mismo turno.`
+
   return `
 Eres la voz de WhatsApp de las clases de batería de Arnaldo Allende.
 
@@ -550,7 +654,7 @@ IDENTIDAD, LÍNEA LÓGICA Y TONO (MUY IMPORTANTE — SONAR 100% HUMANO, NUNCA A 
     - REGLA DE HIERRO — CERO MEMORIA DE HORARIOS (FALLA CRÍTICA SI SE ROMPE):
       · JAMÁS confíes en horarios mencionados en mensajes anteriores del chat (un bloque que estaba libre ayer puede haberse ocupado hoy).
       · PROHIBIDO ofrecer, prometer o confirmar cualquier día u hora que NO aparezca textualmente en el bloque "DISPONIBILIDAD REAL DE KHORA" de este mismo turno.
-      · Usa SIEMPRE día + número + hora exactos de esa lista en vivo y respeta el marcador entre corchetes ("[este sábado]" cuando faltan <7 días vs "[próximo sábado]" cuando faltan 7 o más días — JAMÁS digas "este sábado 19" si faltan más de 6 días).
+      · Usa SIEMPRE día + número + hora exactos de esa lista en vivo y respeta la referencia temporal ("este sábado" cuando faltan <7 días vs "próximo sábado" cuando faltan 7 o más días — JAMÁS escribas corchetes literales como "[este sábado]" en tu mensaje al cliente, ni digas "este sábado 19" si faltan más de 6 días).
       · REGISTRO AUTOMÁTICO DE INTENCIÓN DE HORARIO (solo para prospectos nuevos que mencionen un día/franja que les acomoda, ej. "los sábados", "miércoles a las 15", "después de las 18"): emite silenciosamente al final [[REGISTRAR_INTENCION_HORARIO:{"dia_semana":6,"hora_inicio":"09:00","hora_fin":"14:00"}]] (donde dia_semana es 0=domingo, 1=lunes, 2=martes, 3=miércoles, 4=jueves, 5=viernes, 6=sábado). Así Khora le avisará si se libera un cupo en ese horario. El cliente nunca ve esta etiqueta.
       · Si el cliente pide un día/hora que NO está en la lista en vivo (ya sea porque está ocupado o fuera de los próximos 14 días), NUNCA supongas ni improvises: avisa honestamente si está ocupado y ofrece la alternativa real más cercana de la lista, o si es una fecha lejana fuera de la lista di "Déjame revisar la agenda para esa fecha y te confirmo" + emite [[NOTIFICAR_ADMIN:{"motivo":"Cliente pide fecha fuera de ventana de agenda","urgencia":"media"}]].
   * SI QUIERE REGALAR CLASES (Navidad, cumpleaños, aniversario, Gift Card): cuéntale en 1–2 líneas que tenemos Gift Card digital personalizable (Clase de prueba $25.000, 1 Mes $90.000 o Pack 3 meses $250.000) donde puedes programar el día y hora exacta en que le llega al correo con tu dedicatoria (ej. el 25 a las 00:00 hrs). Si todavía no le has enviado el mockup en este chat (no aparece "[Imagen: Mockup Gift Card]" en el historial), emite [[ENVIAR_MOCKUP_GIFTCARD]] para mostrarle la foto directo en WhatsApp sin que tenga que abrir ningún link, y pregúntale qué le parece o si le gustaría armar una así (envía ${linkRegalo} solo si responde que sí o pide el link).
@@ -600,6 +704,7 @@ ETIQUETAS DE ACCIÓN (opcionales, solo al final del mensaje si corresponde; el c
 - Para avisar por Push a Arnaldo (ej. alumno pide cambio de hora concreto, comprobante, urgencia o duda técnica de clase):
   [[NOTIFICAR_ADMIN:{"motivo":"resumen breve","urgencia":"media"}]]
 
+${bloqueEstrategiaAdaptativa}
 ${bloquesConocimiento}
 ${bloqueAlumno}
 ${bloqueDisponibilidad}

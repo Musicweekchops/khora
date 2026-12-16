@@ -7,6 +7,7 @@ import qrcode from "qrcode-terminal"
 import pkg from "whatsapp-web.js"
 import {
   construirSystemPrompt,
+  detectarComportamientoLead,
   esConsultaDeClasesAlumno,
   esConsultaReagendamientoAlumno,
   esAgradecimientoODespedida,
@@ -779,6 +780,7 @@ async function procesarCalificacionLead(convId, payload) {
     if (conv && savedContact) conv.contactSaved = true
   }
   if (conv) guardarSyncData()
+  const behaviorInfo = detectarComportamientoLead("", conv?.mensajes || [])
   const saved = await guardarLeadCrmWhatsApp(supabase, {
     teacherId: botConfig.teacherId,
     phone: phoneLead,
@@ -790,10 +792,14 @@ async function procesarCalificacionLead(convId, payload) {
     modalidad: payload.modalidad || null,
     summary: payload.resumen || null,
     waLabel: appliedLabel,
+    behaviorProfile: behaviorInfo.perfil,
+    metaAdId: conv?.metaAdId || null,
+    metaCtwaClid: conv?.metaCtwaClid || null,
+    metaAdTitle: conv?.metaAdTitle || null,
   })
   if (saved.ok) {
     console.log(
-      `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead}${studentNombre ? ` (Alumno: ${studentNombre})` : ""} (${saved.temperature}) · ${payload.resumen || ""}`
+      `🎯 [CRM Khora] Lead guardado: ${leadNombre || "+" + phoneLead}${studentNombre ? ` (Alumno: ${studentNombre})` : ""} (${saved.temperature} · ${behaviorInfo.perfil}) · ${payload.resumen || ""}`
     )
     // Política Meta CAPI: NO enviar eventos sin pago real. Solo pagos confirmados ($25k/$50k/$90k) disparan Purchase.
   }
@@ -1708,6 +1714,20 @@ waClient.on("message_create", async (msg) => {
     const contact = await msg.getContact().catch(() => null)
     const nombreContactoGuardado = contact?.name && limpiarNombreContacto(contact.name) ? contact.name : ""
     const senderName = nombreContactoGuardado || contact?.pushname || contact?.name || ""
+
+    // 3.0. Capturar atribución de anuncio Click-to-WhatsApp de Meta (ad_id / ctwa_clid) si el lead llegó desde un anuncio
+    const ctwa = msg?._data?.ctwaContext || msg?._data?.referral || null
+    if (ctwa && (ctwa.sourceId || ctwa.ctwaClid || ctwa.sourceUrl)) {
+      if (!syncData.conversaciones[convId]) {
+        syncData.conversaciones[convId] = { id: convId, phone: "", name: senderName, mensajes: [] }
+      }
+      const cMeta = syncData.conversaciones[convId]
+      if (ctwa.sourceId && !cMeta.metaAdId) cMeta.metaAdId = String(ctwa.sourceId)
+      if (ctwa.ctwaClid && !cMeta.metaCtwaClid) cMeta.metaCtwaClid = String(ctwa.ctwaClid)
+      if (ctwa.title && !cMeta.metaAdTitle) cMeta.metaAdTitle = String(ctwa.title).slice(0, 180)
+      guardarSyncData()
+      console.log(`📣 [Meta Ad] Lead llegó desde anuncio: ad_id=${cMeta.metaAdId || "-"} · "${cMeta.metaAdTitle || "sin título"}"`)
+    }
     const phone = await resolverTelefonoReal(convId, contact)
 
     const esAudioEntrante = msg.type === "ptt" || msg.type === "audio"

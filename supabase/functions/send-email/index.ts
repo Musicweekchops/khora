@@ -350,7 +350,30 @@ serve(async (req) => {
 
       const normEmail = String(email || "").trim().toLowerCase()
       const normPhone = String(phone || "").replace(/\D/g, "")
-      const nameParts = String(name || "").trim().toLowerCase().split(/\s+/).filter(Boolean)
+      let resolvedName = String(name || "").trim()
+      let resolvedCtwaClid = ""
+
+      // Enriquecer Match Quality (EMQ) desde WhatsAppLead si existe (nombre real + ctwa_clid del anuncio)
+      if (normPhone.length >= 8) {
+        try {
+          const tail8 = normPhone.slice(-8)
+          const { data: waMatch } = await supabaseAdmin
+            .from("WhatsAppLead")
+            .select("name, meta_ctwa_clid")
+            .eq("teacher_id", teacherId)
+            .ilike("phone", `%${tail8}`)
+            .limit(1)
+            .maybeSingle()
+          if (waMatch) {
+            if (!resolvedName && waMatch.name) resolvedName = String(waMatch.name).trim()
+            if (waMatch.meta_ctwa_clid) resolvedCtwaClid = String(waMatch.meta_ctwa_clid).trim()
+          }
+        } catch (_e) {
+          // columna opcional si aún no se aplica migración 068
+        }
+      }
+
+      const nameParts = resolvedName.toLowerCase().split(/\s+/).filter(Boolean)
       const fn = nameParts[0] || ""
       const ln = nameParts.slice(1).join(" ") || ""
 
@@ -361,10 +384,10 @@ serve(async (req) => {
       if (normPhone.length >= 8) userData.ph = [await sha256Hex(normPhone)]
       if (fn) userData.fn = [await sha256Hex(fn)]
       if (ln) userData.ln = [await sha256Hex(ln)]
-      // Si es prueba sin email/teléfono, agregar un external_id hasheado para que Meta acepte el match
-      if (!userData.em && !userData.ph) {
-        userData.external_id = [await sha256Hex(String(teacherId))]
-      }
+      if (resolvedCtwaClid) userData.ctwa_clid = resolvedCtwaClid
+      // Agregar external_id hasheado siempre para mejorar Event Match Quality (EMQ)
+      const extKey = normPhone.length >= 8 ? normPhone : normEmail || String(teacherId)
+      userData.external_id = [await sha256Hex(extKey)]
 
       const finalEventId = eventId || `khora_${String(eventName).toLowerCase()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
       const actionSource = source === "whatsapp_agent" ? "chat" : "website"
