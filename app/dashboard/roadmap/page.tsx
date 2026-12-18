@@ -302,7 +302,7 @@ export default function RoadmapPage() {
         </div>
       </div>
 
-      {/* BANNER SESIÓN GRUPAL EN VIVO (ZOOM) */}
+      {/* BANNER CLASE GRUPAL EN VIVO */}
       <div className="bg-violet-50/70 border border-violet-200/80 rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5">
           <div className="w-10 h-10 rounded-2xl bg-violet-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
@@ -310,10 +310,10 @@ export default function RoadmapPage() {
           </div>
           <div>
             <h2 className="text-sm font-black text-neutral-900">
-              Sesión Grupal en Vivo Semanal (Zoom)
+              Clase Grupal en Vivo Semanal
             </h2>
             <p className="text-xs text-neutral-600 mt-0.5 leading-relaxed">
-              Estudia tu clase grabada en la semana y conéctate a la sesión grupal en vivo para corregir técnica, resolver dudas y tocar juntos.
+              Estudia tu clase grabada en la semana y conéctate a la clase grupal en vivo para corregir técnica, resolver dudas y tocar juntos.
             </p>
           </div>
         </div>
@@ -324,14 +324,14 @@ export default function RoadmapPage() {
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex-shrink-0 shadow-sm"
           >
-            Unirme al Zoom <ExternalLink className="w-3.5 h-3.5" />
+            Entrar a la clase en vivo <ExternalLink className="w-3.5 h-3.5" />
           </a>
         ) : isTeacher ? (
           <Link
             href="/dashboard/productos"
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-violet-200 text-violet-700 rounded-xl text-[11px] font-bold hover:bg-violet-100/50 transition-colors flex-shrink-0"
           >
-            Pega tu link de Zoom en la descripción del curso →
+            Agrega el enlace de la clase en vivo en el curso →
           </Link>
         ) : null}
       </div>
