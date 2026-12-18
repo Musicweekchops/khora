@@ -144,7 +144,7 @@ export default function RoadmapPage() {
       if (modIds.length > 0) {
         const { data: lData } = await supabase
           .from("Lesson")
-          .select("id, module_id, title, video_url, pdf_url, xp_value, sort_order")
+          .select("*")
           .in("module_id", modIds)
           .order("sort_order", { ascending: true })
         lessonsData = lData || []

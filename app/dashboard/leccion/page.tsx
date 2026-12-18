@@ -49,7 +49,7 @@ function LessonPlayerInner() {
     try {
       const { data: lData } = await supabase
         .from("Lesson")
-        .select("id, module_id, title, description, video_url, pdf_url, xp_value")
+        .select("*")
         .eq("id", lessonId)
         .maybeSingle()
 
