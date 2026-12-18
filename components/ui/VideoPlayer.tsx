@@ -19,11 +19,14 @@ export default function VideoPlayer({ url, title }: VideoPlayerProps) {
       return { provider: 'youtube', id }
     }
 
-    // Vimeo
-    const vimeoMatch = url.match(/(?:https?:\/\/)?(?:www\.)?vimeo\.com\/(.+)/)
+    // Vimeo (soporta vimeo.com/ID, vimeo.com/ID/HASH y player.vimeo.com/video/ID?h=HASH)
+    const playerVimeoMatch = url.match(/player\.vimeo\.com\/video\/(\d+)(?:\?[^#]*h=([a-zA-Z0-9]+))?/i)
+    if (playerVimeoMatch) {
+      return { provider: 'vimeo', id: playerVimeoMatch[1], hash: playerVimeoMatch[2] || '' }
+    }
+    const vimeoMatch = url.match(/(?:https?:\/\/)?(?:www\.)?vimeo\.com\/(\d+)(?:\/([a-zA-Z0-9]+))?/i)
     if (vimeoMatch) {
-      const id = vimeoMatch[1].split('?')[0]
-      return { provider: 'vimeo', id }
+      return { provider: 'vimeo', id: vimeoMatch[1], hash: vimeoMatch[2] || '' }
     }
 
     return null
@@ -57,10 +60,11 @@ export default function VideoPlayer({ url, title }: VideoPlayerProps) {
   }
 
   if (embedInfo.provider === 'vimeo') {
+    const hashParam = (embedInfo as any).hash ? `?h=${(embedInfo as any).hash}&title=0&byline=0&portrait=0` : `?title=0&byline=0&portrait=0`
     return (
       <div className="relative w-full aspect-video rounded-[32px] overflow-hidden bg-black shadow-xl">
         <iframe
-          src={`https://player.vimeo.com/video/${embedInfo.id}`}
+          src={`https://player.vimeo.com/video/${embedInfo.id}${hashParam}`}
           title={title || "Vimeo video player"}
           allow="autoplay; fullscreen; picture-in-picture"
           allowFullScreen
