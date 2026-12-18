@@ -152,6 +152,7 @@ export default function Sidebar({ user }: SidebarProps) {
   const { profile, signOut } = useAuth()
   const [academyBrand, setAcademyBrand] = useState<{ name: string; logo_url: string | null } | null>(null)
   const [pendingBookings, setPendingBookings] = useState(0)
+  const [studentHasCourse, setStudentHasCourse] = useState(false)
 
   useEffect(() => {
     const targetAcademyId = profile?.academyId || profile?.academyProfileId
@@ -184,6 +185,21 @@ export default function Sidebar({ user }: SidebarProps) {
     return () => clearInterval(interval)
   }, [profile?.teacherProfileId])
 
+  // Check if student has any active COURSE purchase so we show "Mi Programa" automatically
+  useEffect(() => {
+    if (user.role !== "STUDENT" || !profile?.studentProfileId) return
+    supabase
+      .from("Purchase")
+      .select("id, Product!inner(type)")
+      .eq("student_id", profile.studentProfileId)
+      .eq("status", "COMPLETED")
+      .eq("Product.type", "COURSE")
+      .limit(1)
+      .then(({ data }) => {
+        setStudentHasCourse(Boolean(data && data.length > 0))
+      })
+  }, [user.role, profile?.studentProfileId])
+
   // Determinar navegación según rol y si el profesor pertenece a una academia
   let navItems =
     user.role === 'ACADEMY'
@@ -194,7 +210,9 @@ export default function Sidebar({ user }: SidebarProps) {
           ? [...ACADEMY_TEACHER_NAV]
           : user.role === 'TEACHER'
             ? [...TEACHER_NAV]
-            : [...STUDENT_NAV]
+            : studentHasCourse
+              ? [{ name: "Mi Programa", href: "/dashboard/roadmap", icon: Icons.roadmap }, ...STUDENT_NAV]
+              : [...STUDENT_NAV]
 
   const isArnaldo = profile?.email === 'arnaldoallende@hotmail.com'
   if (isArnaldo && user.role === 'TEACHER' && !profile?.academyId) {

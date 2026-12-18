@@ -101,6 +101,9 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
   const [showSendVideoModal, setShowSendVideoModal] = useState(false)
   const [showTestEmailModal, setShowTestEmailModal] = useState(false)
   const [teacherName, setTeacherName] = useState("")
+  const [teacherCourses, setTeacherCourses] = useState<Array<{ id: string; title: string; price: number }>>([])
+  const [enrolledCourseIds, setEnrolledCourseIds] = useState<Set<string>>(new Set())
+  const [togglingCourseId, setTogglingCourseId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<"overview" | "schedule" | "classes" | "tasks" | "payments" | "notes" | "materiales" | "videos">("overview")
   const [newNote, setNewNote] = useState("")
@@ -181,6 +184,30 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
               setTeacherName((data.User as any)?.name || "")
             }
           })
+
+        // Cargar cursos del profesor y accesos activos de este alumno (para activación 1-clic por transferencia)
+        Promise.all([
+          supabase
+            .from("Product")
+            .select("id, title, price")
+            .eq("teacher_id", sp.teacher_id)
+            .eq("type", "COURSE")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("Purchase")
+            .select("product_id")
+            .eq("student_id", studentId)
+            .eq("status", "COMPLETED"),
+        ]).then(([cRes, pRes]) => {
+          if (cRes.data) {
+            setTeacherCourses(
+              cRes.data.map((c: any) => ({ id: c.id, title: c.title, price: Number(c.price || 0) }))
+            )
+          }
+          if (pRes.data) {
+            setEnrolledCourseIds(new Set(pRes.data.map((p: any) => p.product_id)))
+          }
+        })
       }
     }
 
@@ -609,6 +636,47 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
     }
   }
 
+  async function handleToggleCourseAccess(course: { id: string; title: string; price: number }) {
+    if (!studentId || !student?.teacher_id || togglingCourseId) return
+    setTogglingCourseId(course.id)
+    const hasAccess = enrolledCourseIds.has(course.id)
+    try {
+      if (hasAccess) {
+        const { error } = await supabase
+          .from("Purchase")
+          .delete()
+          .eq("student_id", studentId)
+          .eq("product_id", course.id)
+        if (error) throw error
+        setEnrolledCourseIds((prev) => {
+          const next = new Set(prev)
+          next.delete(course.id)
+          return next
+        })
+        toast.success(`Acceso revocado: ${course.title}`)
+      } else {
+        const { error } = await supabase.from("Purchase").upsert(
+          {
+            student_id: studentId,
+            product_id: course.id,
+            teacher_id: student.teacher_id,
+            amount_paid: course.price || 0,
+            payment_method: "TRANSFER",
+            status: "COMPLETED",
+          },
+          { onConflict: "student_id,product_id" }
+        )
+        if (error) throw error
+        setEnrolledCourseIds((prev) => new Set(prev).add(course.id))
+        toast.success(`Acceso activado a "${course.title}" — ya puede verlo en Mi Programa`)
+      }
+    } catch (err: any) {
+      toast.error("No se pudo actualizar el acceso: " + (err?.message || "error"))
+    } finally {
+      setTogglingCourseId(null)
+    }
+  }
+
   if (loading) return <div className="animate-pulse space-y-4">{[1,2,3].map(i => <div key={i} className="h-24 bg-white rounded-2xl" />)}</div>
   if (!student) return <p className="text-neutral-500">Alumno no encontrado</p>
 
@@ -850,6 +918,34 @@ export default function StudentDetail({ studentId }: { studentId: string }) {
           <MiniStat label="Pagado" value={formatCurrency(totalPaid)} icon="💰" />
           <MiniStat label="Tipo" value={student.modalidad === "online" ? "Virtual" : "Casa"} icon="🎓" />
         </div>
+
+        {/* Acceso 1-clic a Programas / Cursos (para pagos por transferencia) */}
+        {teacherCourses.length > 0 && (
+          <div className="mt-5 pt-4 border-t border-neutral-100 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400 mr-1">
+              Acceso a Programas:
+            </span>
+            {teacherCourses.map((course) => {
+              const active = enrolledCourseIds.has(course.id)
+              const busy = togglingCourseId === course.id
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleToggleCourseAccess(course)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                    active
+                      ? "bg-violet-600 text-white border-violet-600 shadow-sm hover:bg-violet-700"
+                      : "bg-neutral-50 text-neutral-600 border-neutral-200 hover:border-violet-300 hover:text-violet-700"
+                  }`}
+                >
+                  {busy ? "..." : active ? `✓ ${course.title}` : `+ Activar ${course.title}`}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* TABS */}

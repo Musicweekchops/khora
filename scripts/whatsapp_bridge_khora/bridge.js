@@ -1596,7 +1596,8 @@ async function procesarMensajesPendientesAlArrancar(ventanaMinutos = 240) {
         /\b(clases?|bater[ií]a|precio|valor|valores|mensualidad|horario|prueba|informaci[oó]n|ubicaci[oó]n|d[oó]nde|presencial|online)\b/i.test(
           textoBloqueCliente
         )
-      if (!esLeadConocido && !pareceConsultaClases) continue
+      const esSaludoInicialNuevo = !huboRespuestaNuestra && esSaludoPuro(textoBloqueCliente)
+      if (!esLeadConocido && !pareceConsultaClases && !esSaludoInicialNuevo) continue
 
       candidatos.push({
         convId,

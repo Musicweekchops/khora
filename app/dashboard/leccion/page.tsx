@@ -2,162 +2,251 @@
 
 import React, { useState, useEffect, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
-import dynamic from "next/dynamic"
 import confetti from "canvas-confetti"
 import { ArrowLeft, CheckCircle2, Download, FileText } from "lucide-react"
+import { supabase } from "@/lib/supabase"
+import { useAuth } from "@/lib/context/AuthContext"
+import VideoPlayer from "@/components/ui/VideoPlayer"
 
-const ReactPlayer = dynamic(() => import("react-player"), { ssr: false }) as any
+interface LessonData {
+  id: string
+  module_id: string
+  title: string
+  description: string | null
+  video_url: string
+  pdf_url: string | null
+  xp_value: number
+}
 
-// Mock data (replace with Supabase fetch later)
-const MOCK_LESSON = {
-  id: "l1",
-  title: "El Agarre Alemán",
-  description: "En esta lección aprenderemos el punto de fulcro exacto para maximizar el rebote sin perder control.",
-  video_url: "https://vimeo.com/76979871", // Example public vimeo video
-  pdf_url: "/partituras/agarre_aleman.pdf",
-  xp_value: 50,
-  is_completed: false
+function computeTier(xp: number): "S" | "A" | "B" | "C" | "D" | "UNRANKED" {
+  if (xp >= 2500) return "S"
+  if (xp >= 1500) return "A"
+  if (xp >= 800) return "B"
+  if (xp >= 350) return "C"
+  if (xp > 0) return "D"
+  return "UNRANKED"
 }
 
 function LessonPlayerInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  // const lessonId = searchParams.get("lessonId")
-  // const moduleId = searchParams.get("moduleId")
-  
-  const [lesson, setLesson] = useState(MOCK_LESSON)
-  const [isCompleted, setIsCompleted] = useState(lesson.is_completed)
+  const { profile } = useAuth()
+  const lessonId = searchParams.get("lessonId")
+
+  const [lesson, setLesson] = useState<LessonData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [isCompleted, setIsCompleted] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [showCompletionUI, setShowCompletionUI] = useState(false)
-  const [isPlaying, setIsPlaying] = useState(false)
 
-  // This would sync to Supabase in a real implementation
-  const handleMarkAsCompleted = () => {
-    setIsCompleted(true)
-    setShowCompletionUI(true)
-    
-    // Gamification fireworks
-    confetti({
-      particleCount: 100,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#6366f1', '#8b5cf6', '#14b8a6', '#ffffff']
-    })
+  useEffect(() => {
+    if (!lessonId || !profile) return
+    loadLesson()
+  }, [lessonId, profile])
 
-    // Auto-redirect after celebration
-    setTimeout(() => {
-      router.push("/dashboard/roadmap")
-    }, 3000)
+  async function loadLesson() {
+    setLoading(true)
+    try {
+      const { data: lData } = await supabase
+        .from("Lesson")
+        .select("id, module_id, title, description, video_url, pdf_url, xp_value")
+        .eq("id", lessonId)
+        .maybeSingle()
+
+      if (lData) {
+        setLesson({
+          id: lData.id,
+          module_id: lData.module_id,
+          title: lData.title,
+          description: lData.description || null,
+          video_url: lData.video_url || "",
+          pdf_url: lData.pdf_url || null,
+          xp_value: Number(lData.xp_value || 50),
+        })
+      }
+
+      if (profile?.studentProfileId && lessonId) {
+        const { data: prog } = await supabase
+          .from("StudentProgress")
+          .select("status")
+          .eq("student_id", profile.studentProfileId)
+          .eq("lesson_id", lessonId)
+          .maybeSingle()
+        if (prog?.status === "COMPLETED") {
+          setIsCompleted(true)
+        }
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleMarkAsCompleted() {
+    if (!lesson || isCompleted || saving) return
+    setSaving(true)
+    try {
+      if (profile?.studentProfileId) {
+        await supabase.from("StudentProgress").upsert(
+          {
+            student_id: profile.studentProfileId,
+            lesson_id: lesson.id,
+            status: "COMPLETED",
+            completed_at: new Date().toISOString(),
+          },
+          { onConflict: "student_id,lesson_id" }
+        )
+
+        const { data: prevStats } = await supabase
+          .from("StudentStats")
+          .select("total_xp, current_streak")
+          .eq("student_id", profile.studentProfileId)
+          .maybeSingle()
+
+        const nextXp = Number(prevStats?.total_xp || 0) + Number(lesson.xp_value || 50)
+        const nextStreak = Math.max(1, Number(prevStats?.current_streak || 0) + 1)
+
+        await supabase.from("StudentStats").upsert(
+          {
+            student_id: profile.studentProfileId,
+            total_xp: nextXp,
+            current_streak: nextStreak,
+            last_practice_date: new Date().toISOString().slice(0, 10),
+            tier: computeTier(nextXp),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "student_id" }
+        )
+      }
+
+      setIsCompleted(true)
+      setShowCompletionUI(true)
+      confetti({
+        particleCount: 90,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ["#6366f1", "#8b5cf6", "#10b981", "#ffffff"],
+      })
+
+      setTimeout(() => {
+        router.push("/dashboard/roadmap")
+      }, 2200)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-violet-500/20 border-t-violet-600 rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (!lesson) {
+    return (
+      <div className="max-w-xl mx-auto py-16 text-center space-y-4">
+        <p className="text-base font-bold text-neutral-900">No se encontró esta lección.</p>
+        <button
+          onClick={() => router.push("/dashboard/roadmap")}
+          className="px-5 py-2.5 bg-neutral-900 text-white rounded-xl text-xs font-bold"
+        >
+          Volver a Mi Programa
+        </button>
+      </div>
+    )
   }
 
   return (
-    <div className="min-h-screen bg-black text-white font-sans flex flex-col relative overflow-hidden">
-      
-      {/* Top Navigation Bar - Minimalist */}
-      <div className="absolute top-0 left-0 right-0 p-6 z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
-        <button 
+    <div className="max-w-5xl mx-auto space-y-6 pb-16 font-sans">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
           onClick={() => router.push("/dashboard/roadmap")}
-          className="flex items-center gap-2 text-neutral-400 hover:text-white transition-colors text-sm font-bold uppercase tracking-widest"
+          className="inline-flex items-center gap-2 text-neutral-600 hover:text-neutral-900 text-xs font-black uppercase tracking-widest transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Volver al Roadmap</span>
+          Volver a Mi Programa
         </button>
-        
-        {/* PDF Download Button */}
+
         {lesson.pdf_url && (
-          <a 
+          <a
             href={lesson.pdf_url}
-            download
-            className="flex items-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/10 px-4 py-2 rounded-full transition-all text-sm font-bold text-white"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 bg-white border border-neutral-200 hover:border-violet-300 px-4 py-2 rounded-xl text-xs font-bold text-neutral-800 transition-colors shadow-sm"
           >
-            <FileText className="w-4 h-4" />
-            <span>Descargar Partitura</span>
-            <Download className="w-3 h-3 ml-1 opacity-50" />
+            <FileText className="w-4 h-4 text-violet-600" />
+            Descargar Partitura / PDF
+            <Download className="w-3.5 h-3.5 text-neutral-400" />
           </a>
         )}
       </div>
 
-      {/* Immersive Video Player Container */}
-      <div className="flex-1 w-full flex items-center justify-center relative z-10 pt-20 pb-24">
-        <div className="w-full max-w-6xl aspect-video bg-neutral-900 rounded-2xl overflow-hidden shadow-2xl shadow-indigo-900/20 border border-white/5 relative">
-          <ReactPlayer 
-            url={lesson.video_url}
-            width="100%"
-            height="100%"
-            controls={true}
-            playing={isPlaying}
-            onEnded={() => setShowCompletionUI(true)}
-            config={{
-              vimeo: {
-                playerOptions: {
-                  title: 0,
-                  byline: 0,
-                  portrait: 0,
-                  color: '6366f1' // Indigo accent color
-                }
-              }
-            } as any}
-          />
-        </div>
-      </div>
-
-      {/* Bottom Action Bar (Gamification Trigger) */}
-      <div className="absolute bottom-0 left-0 right-0 p-6 z-20 flex items-center justify-center bg-gradient-to-t from-black via-black/80 to-transparent">
-        <div className="max-w-2xl w-full flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black">{lesson.title}</h1>
-            <p className="text-sm text-neutral-400 mt-1">{lesson.description}</p>
+      {/* Video Player (Vimeo / YouTube nativo) */}
+      <div className="w-full aspect-video bg-neutral-950 rounded-[28px] overflow-hidden shadow-xl border border-neutral-200/60">
+        {lesson.video_url ? (
+          <VideoPlayer url={lesson.video_url} />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-neutral-400 text-sm font-medium">
+            Esta clase aún no tiene URL de video cargada.
           </div>
-          
-          <button
-            onClick={handleMarkAsCompleted}
-            disabled={isCompleted}
-            className={`flex-shrink-0 flex items-center gap-2 px-6 py-4 rounded-2xl font-black uppercase tracking-widest transition-all ${
-              isCompleted 
-                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" 
-                : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-900/50 hover:-translate-y-1"
-            }`}
-          >
-            {isCompleted ? (
-              <>
-                <CheckCircle2 className="w-5 h-5" />
-                <span>Completado (+{lesson.xp_value} XP)</span>
-              </>
-            ) : (
-              <>
-                <span>Marcar como Completado</span>
-                <span className="bg-black/20 px-2 py-1 rounded text-xs ml-2">+{lesson.xp_value} XP</span>
-              </>
-            )}
-          </button>
-        </div>
+        )}
       </div>
 
-      {/* Celebration Overlay */}
+      {/* Info + Botón Completar */}
+      <div className="bg-white rounded-[28px] border border-neutral-200/80 p-6 sm:p-7 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-black text-neutral-900">{lesson.title}</h1>
+          {lesson.description && (
+            <p className="text-sm text-neutral-500 leading-relaxed">{lesson.description}</p>
+          )}
+        </div>
+
+        <button
+          onClick={handleMarkAsCompleted}
+          disabled={isCompleted || saving}
+          className={`flex-shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all ${
+            isCompleted
+              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+              : "bg-violet-600 hover:bg-violet-700 text-white shadow-md disabled:opacity-50"
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          {isCompleted
+            ? `Completada (+${lesson.xp_value} XP)`
+            : saving
+              ? "Guardando..."
+              : `Marcar completada (+${lesson.xp_value} XP)`}
+        </button>
+      </div>
+
       {showCompletionUI && isCompleted && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center pointer-events-none">
-          <div className="bg-black/60 backdrop-blur-sm inset-0 absolute" />
-          <div className="relative z-10 bg-neutral-900 border border-white/10 p-8 rounded-3xl text-center shadow-2xl animate-in zoom-in duration-300">
-            <div className="w-20 h-20 bg-indigo-500/20 text-indigo-400 rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="w-10 h-10" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl space-y-3">
+            <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-9 h-9" />
             </div>
-            <h2 className="text-2xl font-black mb-2">¡Nivel Completado!</h2>
-            <p className="text-neutral-400 font-medium">Has ganado <span className="text-indigo-400 font-black">{lesson.xp_value} XP</span></p>
-            <p className="text-xs text-neutral-600 mt-6 uppercase tracking-widest font-black">Redirigiendo al Roadmap...</p>
+            <h2 className="text-xl font-black text-neutral-900">Clase completada</h2>
+            <p className="text-sm text-neutral-500">
+              Sumaste <strong className="text-violet-700">+{lesson.xp_value} XP</strong> a tu progreso. Volviendo a Mi Programa...
+            </p>
           </div>
         </div>
       )}
-
     </div>
   )
 }
 
 export default function LessonPlayerPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-violet-500/20 border-t-violet-600 rounded-full animate-spin" />
+        </div>
+      }
+    >
       <LessonPlayerInner />
     </Suspense>
   )
