@@ -384,14 +384,13 @@ export default function RoadmapPage() {
       {/* HERO CINEMATOGRÁFICO ESTILO NETFLIX ("CONTINUAR VIENDO") */}
       <div className="relative overflow-hidden rounded-[32px] bg-neutral-950 text-white shadow-2xl border border-neutral-800/80">
         {nextLesson && thumbs[nextLesson.id] && (
-          <div className="absolute inset-y-0 right-0 w-full md:w-3/5 pointer-events-none">
+          <div className="absolute inset-y-0 right-0 w-full md:w-[62%] pointer-events-none">
             <img
               src={thumbs[nextLesson.id]}
               alt=""
-              className="w-full h-full object-cover object-center opacity-50 md:opacity-85"
+              className="w-full h-full object-cover object-center opacity-70 md:opacity-95"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/75 via-40% to-transparent" />
-            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/80 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/40 via-25% to-transparent" />
           </div>
         )}
 
@@ -422,7 +421,7 @@ export default function RoadmapPage() {
 
             <p className="text-sm text-neutral-300 leading-relaxed">
               {nextLesson
-                ? `${nextLesson.moduleTitle}${extractDurationFromTitle(nextLesson.title) ? ` · ${formatDurationLabel(extractDurationFromTitle(nextLesson.title))}` : ""}. Estudia la clase y luego sube un video corto practicando para tu revisión 1 a 1.`
+                ? `${nextLesson.moduleTitle}. Estudia la clase y luego sube un video corto practicando para tu revisión 1 a 1.`
                 : activeCourse?.description}
             </p>
           </div>
