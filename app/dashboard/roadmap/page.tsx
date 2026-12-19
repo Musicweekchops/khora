@@ -4,7 +4,20 @@ import React, { useEffect, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
-import { Flame, Trophy, PlayCircle, CheckCircle2, Video, FileText, ExternalLink, BookOpen } from "lucide-react"
+import {
+  Play,
+  CheckCircle2,
+  Video,
+  FileText,
+  ExternalLink,
+  BookOpen,
+  Calendar,
+  Upload,
+  Sparkles,
+  LayoutGrid,
+  List,
+  ChevronRight,
+} from "lucide-react"
 
 interface CourseProduct {
   id: string
@@ -16,6 +29,7 @@ interface Lesson {
   id: string
   module_id: string
   title: string
+  description: string | null
   video_url: string
   pdf_url: string | null
   xp_value: number
@@ -31,25 +45,19 @@ interface Module {
   lessons: Lesson[]
 }
 
-interface StudentStats {
-  total_xp: number
-  current_streak: number
-  tier: "S" | "A" | "B" | "C" | "D" | "UNRANKED"
-}
-
-const TIER_COLORS: Record<StudentStats["tier"], string> = {
-  S: "from-yellow-400 to-amber-600 shadow-yellow-500/30",
-  A: "from-rose-500 to-red-600 shadow-red-500/30",
-  B: "from-violet-500 to-purple-600 shadow-purple-500/30",
-  C: "from-blue-500 to-indigo-600 shadow-blue-500/30",
-  D: "from-neutral-500 to-neutral-700 shadow-neutral-500/30",
-  UNRANKED: "from-neutral-700 to-neutral-900",
-}
-
 function extractMeetingUrl(text?: string | null): string | null {
   if (!text) return null
   const m = text.match(/https?:\/\/[^\s]*(?:zoom\.us|meet\.google\.com)[^\s]*/i)
   return m ? m[0].replace(/[),.;]+$/, "") : null
+}
+
+function extractDurationFromTitle(title: string): string | null {
+  const m = String(title || "").match(/\((\d{1,2}:\d{2})\)\s*$/)
+  return m ? m[1] : null
+}
+
+function cleanLessonTitle(title: string): string {
+  return String(title || "").replace(/\s*\(\d{1,2}:\d{2}\)\s*$/, "").trim()
 }
 
 export default function RoadmapPage() {
@@ -57,14 +65,12 @@ export default function RoadmapPage() {
   const [courses, setCourses] = useState<CourseProduct[]>([])
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null)
   const [modules, setModules] = useState<Module[]>([])
-  const [stats, setStats] = useState<StudentStats>({
-    total_xp: 0,
-    current_streak: 0,
-    tier: "UNRANKED",
-  })
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const [viewMode, setViewMode] = useState<"netflix" | "list">("netflix")
   const [loading, setLoading] = useState(true)
 
-  const isTeacher = profile?.role === "TEACHER" || profile?.role === "ACADEMY" || Boolean(profile?.is_admin)
+  const isTeacher =
+    profile?.role === "TEACHER" || profile?.role === "ACADEMY" || Boolean(profile?.is_admin)
 
   useEffect(() => {
     if (!profile) return
@@ -102,20 +108,6 @@ export default function RoadmapPage() {
           .map((p: any) => (Array.isArray(p.Product) ? p.Product[0] : p.Product))
           .filter((prod: any) => prod && prod.type === "COURSE")
           .map((prod: any) => ({ id: prod.id, title: prod.title, description: prod.description }))
-
-        const { data: stRow } = await supabase
-          .from("StudentStats")
-          .select("total_xp, current_streak, tier")
-          .eq("student_id", profile.studentProfileId)
-          .maybeSingle()
-
-        if (stRow) {
-          setStats({
-            total_xp: Number(stRow.total_xp || 0),
-            current_streak: Number(stRow.current_streak || 0),
-            tier: (stRow.tier as StudentStats["tier"]) || "UNRANKED",
-          })
-        }
       }
 
       setCourses(available)
@@ -157,7 +149,10 @@ export default function RoadmapPage() {
           .select("lesson_id, status")
           .eq("student_id", profile.studentProfileId)
           .eq("status", "COMPLETED")
-          .in("lesson_id", lessonsData.map((l) => l.id))
+          .in(
+            "lesson_id",
+            lessonsData.map((l) => l.id)
+          )
         for (const row of progData || []) {
           completedSet.add(row.lesson_id)
         }
@@ -175,6 +170,7 @@ export default function RoadmapPage() {
             id: l.id,
             module_id: l.module_id,
             title: l.title,
+            description: l.description || null,
             video_url: l.video_url || "",
             pdf_url: l.pdf_url || null,
             xp_value: Number(l.xp_value || 50),
@@ -184,18 +180,45 @@ export default function RoadmapPage() {
       }))
 
       setModules(grouped)
-    } finally {
+      setLoading(false)
+
+      // Cargar miniaturas HD de Vimeo en segundo plano vía oEmbed
+      const allLessons = grouped.flatMap((m) => m.lessons)
+      const fetched: Record<string, string> = {}
+      await Promise.all(
+        allLessons.map(async (l) => {
+          if (!l.video_url || !/vimeo\.com/i.test(l.video_url)) return
+          try {
+            const res = await fetch(
+              `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(l.video_url)}`
+            )
+            if (!res.ok) return
+            const data = await res.json()
+            if (data?.thumbnail_url) {
+              fetched[l.id] = String(data.thumbnail_url).replace(/_\d+x\d+/, "_640")
+            }
+          } catch {
+            // fallback visual limpio si falla red
+          }
+        })
+      )
+      if (Object.keys(fetched).length > 0) {
+        setThumbs((prev) => ({ ...prev, ...fetched }))
+      }
+    } catch {
       setLoading(false)
     }
   }
 
   const activeCourse = courses.find((c) => c.id === selectedCourseId) || null
-  const totalLessons = modules.reduce((sum, m) => sum + m.lessons.length, 0)
-  const completedLessons = modules.reduce(
-    (sum, m) => sum + m.lessons.filter((l) => l.is_completed).length,
-    0
-  )
+  const flatLessons = modules.flatMap((m) => m.lessons.map((l) => ({ ...l, moduleTitle: m.title })))
+  const totalLessons = flatLessons.length
+  const completedLessons = flatLessons.filter((l) => l.is_completed).length
   const progressPct = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0
+  const nextLesson = flatLessons.find((l) => !l.is_completed) || flatLessons[0] || null
+  const completedModules = modules.filter(
+    (m) => m.lessons.length > 0 && m.lessons.every((l) => l.is_completed)
+  ).length
   const meetingUrl = extractMeetingUrl(activeCourse?.description)
 
   if (loading) {
@@ -218,8 +241,8 @@ export default function RoadmapPage() {
           </h1>
           <p className="text-sm text-neutral-500 max-w-md mx-auto">
             {isTeacher
-              ? "Crea tu Programa de 12 Semanas en Productos y carga tus clases de Vimeo en Mis Cursos para verlo aquí tal como lo verán tus alumnos."
-              : "Cuando te inscribas en un programa o curso con tu profesor, aquí aparecerán todas tus clases grabadas y tu progreso semanal."}
+              ? "Crea tu Programa en Productos y carga tus clases de Vimeo en Mis Cursos para verlo aquí tal como lo verán tus alumnos."
+              : "Cuando te inscribas en un programa con tu profesor, aquí aparecerán todas tus clases y tu avance."}
           </p>
           {isTeacher && (
             <Link
@@ -235,18 +258,18 @@ export default function RoadmapPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16 font-sans">
-      {/* Selector si hay más de un curso */}
-      {courses.length > 1 && (
+    <div className="max-w-6xl mx-auto space-y-7 pb-16 font-sans">
+      {/* Selector superior si hay más de un programa + switch vista */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {courses.map((c) => (
             <button
               key={c.id}
               type="button"
               onClick={() => setSelectedCourseId(c.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                 c.id === selectedCourseId
-                  ? "bg-neutral-900 text-white"
+                  ? "bg-neutral-950 text-white shadow-sm"
                   : "bg-white border border-neutral-200 text-neutral-600 hover:bg-neutral-50"
               }`}
             >
@@ -254,89 +277,177 @@ export default function RoadmapPage() {
             </button>
           ))}
         </div>
-      )}
 
-      {/* HEADER DE PROGRESO */}
-      <div className="bg-white p-6 sm:p-7 rounded-[28px] border border-neutral-200/80 shadow-sm space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-violet-50 text-violet-700 border border-violet-200">
-                {isTeacher ? "Vista previa alumno · Roadmap" : "Mi Programa"}
+        <div className="inline-flex items-center bg-white border border-neutral-200 rounded-xl p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => setViewMode("netflix")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+              viewMode === "netflix" ? "bg-neutral-950 text-white" : "text-neutral-500 hover:text-neutral-900"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Serie
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("list")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+              viewMode === "list" ? "bg-neutral-950 text-white" : "text-neutral-500 hover:text-neutral-900"
+            }`}
+          >
+            <List className="w-3.5 h-3.5" /> Lista
+          </button>
+        </div>
+      </div>
+
+      {/* HERO CINEMATOGRÁFICO ESTILO NETFLIX ("CONTINUAR VIENDO") */}
+      <div className="relative overflow-hidden rounded-[32px] bg-neutral-950 text-white shadow-2xl border border-neutral-800/80">
+        {nextLesson && thumbs[nextLesson.id] && (
+          <div className="absolute inset-y-0 right-0 w-full md:w-3/5 pointer-events-none">
+            <img
+              src={thumbs[nextLesson.id]}
+              alt=""
+              className="w-full h-full object-cover opacity-35 md:opacity-55 scale-105"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/90 to-neutral-950/25" />
+            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-neutral-950/40" />
+          </div>
+        )}
+
+        <div className="relative z-10 p-6 sm:p-9 lg:p-11 flex flex-col justify-between gap-6 max-w-2xl">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-violet-600 text-white">
+                <Sparkles className="w-3 h-3" />
+                {completedLessons > 0 ? "Continuar viendo" : "Empieza aquí"}
               </span>
-              {totalLessons > 0 && (
-                <span className="text-xs font-bold text-neutral-500">
-                  {completedLessons} / {totalLessons} clases completadas · {progressPct}%
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-neutral-200 border border-white/10">
+                Hito {Math.min(modules.length, completedModules + (completedLessons === totalLessons ? 0 : 1))} de {modules.length || 3}
+              </span>
+              {isTeacher && (
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/20">
+                  Vista previa alumno
                 </span>
               )}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight">
-              {activeCourse?.title || "Mi Programa"}
+
+            <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
+              {activeCourse?.title}
+            </p>
+
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight text-white">
+              {nextLesson ? cleanLessonTitle(nextLesson.title) : activeCourse?.title}
             </h1>
-          </div>
 
-          <div className="flex items-center gap-3 self-start sm:self-auto">
-            <div className="bg-neutral-50 border border-neutral-200/80 px-3.5 py-2 rounded-2xl flex items-center gap-2">
-              <Flame className="w-4 h-4 text-orange-500" />
-              <div className="leading-tight">
-                <p className="text-sm font-black text-neutral-900">{stats.current_streak}</p>
-                <p className="text-[9px] font-bold uppercase tracking-wider text-neutral-400">Racha</p>
-              </div>
-            </div>
-            <div className="bg-neutral-50 border border-neutral-200/80 px-3.5 py-2 rounded-2xl flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-violet-600" />
-              <div className="leading-tight">
-                <p className="text-sm font-black text-neutral-900">{stats.total_xp} XP</p>
-                <p className="text-[9px] font-bold uppercase tracking-wider text-neutral-400">Tier {stats.tier}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Barra de progreso */}
-        <div className="w-full h-2.5 bg-neutral-100 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-violet-600 rounded-full transition-all duration-500"
-            style={{ width: `${Math.max(progressPct > 0 ? 4 : 0, progressPct)}%` }}
-          />
-        </div>
-      </div>
-
-      {/* BANNER CLASE GRUPAL EN VIVO */}
-      <div className="bg-violet-50/70 border border-violet-200/80 rounded-[24px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-violet-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
-            <Video className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-black text-neutral-900">
-              Clase Grupal en Vivo Semanal
-            </h2>
-            <p className="text-xs text-neutral-600 mt-0.5 leading-relaxed">
-              Estudia tu clase grabada en la semana y conéctate a la clase grupal en vivo para corregir técnica, resolver dudas y tocar juntos.
+            <p className="text-sm text-neutral-300 leading-relaxed">
+              {nextLesson
+                ? `${nextLesson.moduleTitle}${extractDurationFromTitle(nextLesson.title) ? ` · ${extractDurationFromTitle(nextLesson.title)} min` : ""}. Estudia la clase y luego sube un video corto practicando para tu revisión 1 a 1.`
+                : activeCourse?.description}
             </p>
           </div>
+
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              {nextLesson && (
+                <Link
+                  href={`/dashboard/leccion?productId=${activeCourse?.id}&moduleId=${nextLesson.module_id}&lessonId=${nextLesson.id}`}
+                  className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-violet-50 font-black text-xs uppercase tracking-wider transition-all shadow-lg hover:-translate-y-0.5"
+                >
+                  <Play className="w-4 h-4 fill-neutral-950" />
+                  {completedLessons > 0 ? "Reproducir siguiente clase" : "Comenzar ahora"}
+                </Link>
+              )}
+
+              <Link
+                href="/dashboard/videos"
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold text-xs transition-all backdrop-blur-sm"
+              >
+                <Upload className="w-4 h-4 text-violet-300" />
+                Subir video de práctica
+              </Link>
+            </div>
+
+            {/* Progreso general */}
+            <div className="space-y-1.5 max-w-md">
+              <div className="flex items-center justify-between text-[11px] font-bold text-neutral-300">
+                <span>
+                  {completedLessons} de {totalLessons} clases completadas
+                </span>
+                <span className="text-white">{progressPct}%</span>
+              </div>
+              <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-400 rounded-full transition-all duration-500"
+                  style={{ width: `${Math.max(progressPct > 0 ? 4 : 0, progressPct)}%` }}
+                />
+              </div>
+            </div>
+          </div>
         </div>
-        {meetingUrl ? (
-          <a
-            href={meetingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex-shrink-0 shadow-sm"
-          >
-            Entrar a la clase en vivo <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-        ) : isTeacher ? (
-          <Link
-            href="/dashboard/productos"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-violet-200 text-violet-700 rounded-xl text-[11px] font-bold hover:bg-violet-100/50 transition-colors flex-shrink-0"
-          >
-            Agrega el enlace de la clase en vivo en el curso →
-          </Link>
-        ) : null}
       </div>
 
-      {/* MÓDULOS Y CLASES REALES */}
+      {/* FRANJA DE ACOMPAÑAMIENTO: REVISIÓN 1:1 + CLASE EN VIVO */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white border border-neutral-200/80 rounded-[24px] p-5 flex items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center flex-shrink-0">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-black text-neutral-900">Tu Sesión de Revisión 1 a 1</h2>
+              <p className="text-xs text-neutral-500 truncate">
+                20 min semanales para corregir lo que subiste en video
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/dashboard/agendar"
+            className="px-4 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-900 hover:text-white text-neutral-800 text-xs font-bold transition-colors flex-shrink-0"
+          >
+            Ver agenda
+          </Link>
+        </div>
+
+        <div className="bg-violet-50/70 border border-violet-200/80 rounded-[24px] p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-violet-600 text-white flex items-center justify-center flex-shrink-0">
+              <Video className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-black text-neutral-900">Clase en Vivo / Sala Virtual</h2>
+              <p className="text-xs text-neutral-600 truncate">
+                Acceso directo a tu sala de acompañamiento con el profesor
+              </p>
+            </div>
+          </div>
+          {meetingUrl ? (
+            <a
+              href={meetingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold transition-colors flex-shrink-0"
+            >
+              Entrar <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          ) : isTeacher ? (
+            <Link
+              href="/dashboard/productos"
+              className="px-3.5 py-2 bg-white border border-violet-200 text-violet-700 rounded-xl text-[11px] font-bold hover:bg-violet-100/50 transition-colors flex-shrink-0"
+            >
+              Agregar enlace →
+            </Link>
+          ) : (
+            <Link
+              href="/dashboard/videos"
+              className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold transition-colors flex-shrink-0"
+            >
+              Enviar video
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* MÓDULOS ESTILO CARRUSEL NETFLIX O LISTA */}
       {modules.length === 0 ? (
         <div className="bg-white rounded-3xl border border-neutral-200 p-8 text-center space-y-3">
           <p className="text-sm font-bold text-neutral-800">Este curso aún no tiene módulos cargados.</p>
@@ -345,7 +456,7 @@ export default function RoadmapPage() {
               href={`/dashboard/cursos/editor?productId=${activeCourse?.id}`}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-neutral-900 text-white rounded-xl text-xs font-bold hover:bg-violet-600 transition-colors"
             >
-              Cargar mis 10 clases de Vimeo →
+              Cargar mis clases de Vimeo →
             </Link>
           )}
         </div>
@@ -354,78 +465,161 @@ export default function RoadmapPage() {
           {modules.map((mod, mIdx) => {
             const modDone = mod.lessons.filter((l) => l.is_completed).length
             return (
-              <section key={mod.id} className="bg-white rounded-[28px] border border-neutral-200/80 p-6 shadow-sm space-y-4">
-                <div className="flex items-start justify-between gap-4 border-b border-neutral-100 pb-4">
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-neutral-900 text-white flex items-center justify-center text-xs font-black flex-shrink-0">
-                      {mIdx + 1}
+              <section key={mod.id} className="space-y-3.5">
+                <div className="flex items-end justify-between gap-4 px-1">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-violet-600">
+                        Temporada {mIdx + 1} · Hito {mIdx + 1}
+                      </span>
+                      <span className="text-[11px] font-bold text-neutral-400">
+                        · {modDone}/{mod.lessons.length} vistas
+                      </span>
                     </div>
-                    <div>
-                      <h2 className="text-lg font-black text-neutral-900 leading-tight">{mod.title}</h2>
-                      {mod.description && (
-                        <p className="text-xs text-neutral-500 mt-0.5">{mod.description}</p>
-                      )}
-                    </div>
+                    <h2 className="text-lg sm:text-xl font-black text-neutral-900 leading-tight">
+                      {mod.title}
+                    </h2>
+                    {mod.description && (
+                      <p className="text-xs text-neutral-500 mt-0.5">{mod.description}</p>
+                    )}
                   </div>
-                  <span className="text-[11px] font-bold text-neutral-400 flex-shrink-0">
-                    {modDone}/{mod.lessons.length}
-                  </span>
                 </div>
 
-                <div className="space-y-2.5">
-                  {mod.lessons.map((lesson, lIdx) => (
-                    <Link
-                      key={lesson.id}
-                      href={`/dashboard/leccion?moduleId=${mod.id}&lessonId=${lesson.id}`}
-                      className={`group flex items-center justify-between gap-4 p-4 rounded-2xl border transition-all ${
-                        lesson.is_completed
-                          ? "bg-emerald-50/50 border-emerald-200/80 hover:bg-emerald-50"
-                          : "bg-neutral-50/60 border-neutral-200/70 hover:bg-white hover:border-violet-300 hover:shadow-sm"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                            lesson.is_completed
-                              ? "bg-emerald-500 text-white"
-                              : "bg-white border border-neutral-200 text-violet-600 group-hover:bg-violet-600 group-hover:text-white group-hover:border-violet-600 transition-colors"
+                {viewMode === "netflix" ? (
+                  <div className="flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory scrollbar-thin">
+                    {mod.lessons.map((lesson, lIdx) => {
+                      const thumb = thumbs[lesson.id]
+                      const dur = extractDurationFromTitle(lesson.title)
+                      const isNext = nextLesson?.id === lesson.id
+                      return (
+                        <Link
+                          key={lesson.id}
+                          href={`/dashboard/leccion?productId=${activeCourse?.id}&moduleId=${mod.id}&lessonId=${lesson.id}`}
+                          className={`group snap-start flex-shrink-0 w-[260px] sm:w-[285px] rounded-[24px] bg-white border overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${
+                            isNext
+                              ? "border-violet-500 ring-2 ring-violet-500/20 shadow-md"
+                              : lesson.is_completed
+                                ? "border-emerald-200"
+                                : "border-neutral-200/80 shadow-sm"
                           }`}
                         >
-                          {lesson.is_completed ? (
-                            <CheckCircle2 className="w-5 h-5" />
-                          ) : (
-                            <PlayCircle className="w-5 h-5" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-neutral-900 truncate">
-                            {lesson.title || `Clase ${lIdx + 1}`}
-                          </p>
-                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                              {lesson.is_completed ? "Completada" : "Video Vimeo"} · +{lesson.xp_value} XP
-                            </span>
-                            {lesson.pdf_url && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 bg-violet-50 px-2 py-0.5 rounded-md">
-                                <FileText className="w-3 h-3" /> Partitura PDF
-                              </span>
+                          {/* Thumbnail 16:9 */}
+                          <div className="relative aspect-video bg-neutral-900 overflow-hidden">
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt={cleanLessonTitle(lesson.title)}
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              />
+                            ) : (
+                              <div className="w-full h-full bg-gradient-to-br from-neutral-800 via-neutral-900 to-violet-950 flex items-center justify-center">
+                                <Play className="w-9 h-9 text-white/40" />
+                              </div>
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+
+                            {/* Play hover */}
+                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <div className="w-12 h-12 rounded-full bg-white/95 text-neutral-950 flex items-center justify-center shadow-xl">
+                                <Play className="w-5 h-5 fill-neutral-950 ml-0.5" />
+                              </div>
+                            </div>
+
+                            {/* Badges top */}
+                            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+                              {lesson.is_completed ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500 text-white text-[10px] font-black shadow">
+                                  <CheckCircle2 className="w-3 h-3" /> Vista
+                                </span>
+                              ) : isNext ? (
+                                <span className="px-2.5 py-1 rounded-full bg-violet-600 text-white text-[10px] font-black shadow">
+                                  Siguiente
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-white/90 text-[10px] font-bold">
+                                  Episodio {lIdx + 1}
+                                </span>
+                              )}
+
+                              {dur && (
+                                <span className="px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-bold">
+                                  {dur}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Progress bar bottom if completed */}
+                            {lesson.is_completed && (
+                              <div className="absolute bottom-0 left-0 right-0 h-1 bg-emerald-400" />
                             )}
                           </div>
-                        </div>
-                      </div>
 
-                      <span
-                        className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black flex-shrink-0 transition-colors ${
-                          lesson.is_completed
-                            ? "bg-white text-emerald-700 border border-emerald-200"
-                            : "bg-violet-600 text-white group-hover:bg-violet-700"
-                        }`}
-                      >
-                        {lesson.is_completed ? "Repasar" : "Ver clase ▶"}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
+                          {/* Card body */}
+                          <div className="p-4 space-y-1.5">
+                            <h3 className="text-sm font-black text-neutral-900 line-clamp-2 leading-snug group-hover:text-violet-700 transition-colors">
+                              {cleanLessonTitle(lesson.title)}
+                            </h3>
+                            <div className="flex items-center justify-between text-[11px] text-neutral-400 font-semibold">
+                              <span>{lesson.pdf_url ? "Video + Partitura PDF" : "Clase en video"}</span>
+                              <span className="inline-flex items-center text-violet-600 font-bold group-hover:translate-x-0.5 transition-transform">
+                                Ver <ChevronRight className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                          </div>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-[24px] border border-neutral-200/80 p-4 space-y-2 shadow-sm">
+                    {mod.lessons.map((lesson, lIdx) => {
+                      const dur = extractDurationFromTitle(lesson.title)
+                      return (
+                        <Link
+                          key={lesson.id}
+                          href={`/dashboard/leccion?productId=${activeCourse?.id}&moduleId=${mod.id}&lessonId=${lesson.id}`}
+                          className={`group flex items-center justify-between gap-4 p-3.5 rounded-2xl border transition-all ${
+                            lesson.is_completed
+                              ? "bg-emerald-50/50 border-emerald-200/80"
+                              : "bg-neutral-50/60 border-neutral-200/70 hover:bg-white hover:border-violet-300"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                                lesson.is_completed
+                                  ? "bg-emerald-500 text-white"
+                                  : "bg-white border border-neutral-200 text-violet-600 group-hover:bg-violet-600 group-hover:text-white"
+                              }`}
+                            >
+                              {lesson.is_completed ? (
+                                <CheckCircle2 className="w-5 h-5" />
+                              ) : (
+                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-neutral-900 truncate">
+                                {cleanLessonTitle(lesson.title) || `Clase ${lIdx + 1}`}
+                              </p>
+                              <div className="flex items-center gap-2 text-[11px] text-neutral-400 font-semibold">
+                                <span>{dur ? `${dur} min` : "Video"}</span>
+                                {lesson.pdf_url && (
+                                  <span className="inline-flex items-center gap-1 text-violet-700">
+                                    <FileText className="w-3 h-3" /> PDF
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="px-3.5 py-1.5 rounded-xl bg-neutral-900 text-white text-[11px] font-bold flex-shrink-0">
+                            {lesson.is_completed ? "Repasar" : "Ver clase"}
+                          </span>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                )}
               </section>
             )
           })}

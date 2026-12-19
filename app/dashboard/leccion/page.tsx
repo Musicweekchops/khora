@@ -1,9 +1,19 @@
 "use client"
 
 import React, { useState, useEffect, Suspense } from "react"
+import Link from "next/link"
 import { useSearchParams, useRouter } from "next/navigation"
 import confetti from "canvas-confetti"
-import { ArrowLeft, CheckCircle2, Download, FileText } from "lucide-react"
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Upload,
+} from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import VideoPlayer from "@/components/ui/VideoPlayer"
@@ -11,11 +21,29 @@ import VideoPlayer from "@/components/ui/VideoPlayer"
 interface LessonData {
   id: string
   module_id: string
+  product_id?: string | null
   title: string
   description: string | null
   video_url: string
   pdf_url: string | null
   xp_value: number
+  sort_order: number
+}
+
+interface ModuleWithLessons {
+  id: string
+  title: string
+  sort_order: number
+  lessons: LessonData[]
+}
+
+function cleanLessonTitle(title: string): string {
+  return String(title || "").replace(/\s*\(\d{1,2}:\d{2}\)\s*$/, "").trim()
+}
+
+function extractDuration(title: string): string | null {
+  const m = String(title || "").match(/\((\d{1,2}:\d{2})\)\s*$/)
+  return m ? m[1] : null
 }
 
 function computeTier(xp: number): "S" | "A" | "B" | "C" | "D" | "UNRANKED" {
@@ -32,19 +60,20 @@ function LessonPlayerInner() {
   const searchParams = useSearchParams()
   const { profile } = useAuth()
   const lessonId = searchParams.get("lessonId")
+  const paramProductId = searchParams.get("productId")
 
   const [lesson, setLesson] = useState<LessonData | null>(null)
+  const [playlist, setPlaylist] = useState<ModuleWithLessons[]>([])
+  const [completedIds, setCompletedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
-  const [isCompleted, setIsCompleted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [showCompletionUI, setShowCompletionUI] = useState(false)
 
   useEffect(() => {
     if (!lessonId || !profile) return
-    loadLesson()
+    loadLessonAndPlaylist()
   }, [lessonId, profile])
 
-  async function loadLesson() {
+  async function loadLessonAndPlaylist() {
     setLoading(true)
     try {
       const { data: lData } = await supabase
@@ -53,33 +82,98 @@ function LessonPlayerInner() {
         .eq("id", lessonId)
         .maybeSingle()
 
-      if (lData) {
-        setLesson({
-          id: lData.id,
-          module_id: lData.module_id,
-          title: lData.title,
-          description: lData.description || null,
-          video_url: lData.video_url || "",
-          pdf_url: lData.pdf_url || null,
-          xp_value: Number(lData.xp_value || 50),
-        })
+      if (!lData) {
+        setLesson(null)
+        setLoading(false)
+        return
       }
 
-      if (profile?.studentProfileId && lessonId) {
-        const { data: prog } = await supabase
-          .from("StudentProgress")
-          .select("status")
-          .eq("student_id", profile.studentProfileId)
-          .eq("lesson_id", lessonId)
+      const currentLesson: LessonData = {
+        id: lData.id,
+        module_id: lData.module_id,
+        product_id: lData.product_id || paramProductId || null,
+        title: lData.title,
+        description: lData.description || null,
+        video_url: lData.video_url || "",
+        pdf_url: lData.pdf_url || null,
+        xp_value: Number(lData.xp_value || 50),
+        sort_order: Number(lData.sort_order || 0),
+      }
+      setLesson(currentLesson)
+
+      let targetProductId = currentLesson.product_id
+      if (!targetProductId && currentLesson.module_id) {
+        const { data: mRow } = await supabase
+          .from("Module")
+          .select("product_id")
+          .eq("id", currentLesson.module_id)
           .maybeSingle()
-        if (prog?.status === "COMPLETED") {
-          setIsCompleted(true)
+        targetProductId = mRow?.product_id || null
+      }
+
+      if (targetProductId) {
+        const { data: modData } = await supabase
+          .from("Module")
+          .select("id, title, sort_order")
+          .eq("product_id", targetProductId)
+          .order("sort_order", { ascending: true })
+
+        const modIds = (modData || []).map((m: any) => m.id)
+        if (modIds.length > 0) {
+          const { data: allLessons } = await supabase
+            .from("Lesson")
+            .select("*")
+            .in("module_id", modIds)
+            .order("sort_order", { ascending: true })
+
+          const grouped: ModuleWithLessons[] = (modData || []).map((m: any) => ({
+            id: m.id,
+            title: m.title,
+            sort_order: Number(m.sort_order || 0),
+            lessons: (allLessons || [])
+              .filter((x: any) => x.module_id === m.id)
+              .sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0))
+              .map((x: any) => ({
+                id: x.id,
+                module_id: x.module_id,
+                product_id: targetProductId,
+                title: x.title,
+                description: x.description || null,
+                video_url: x.video_url || "",
+                pdf_url: x.pdf_url || null,
+                xp_value: Number(x.xp_value || 50),
+                sort_order: Number(x.sort_order || 0),
+              })),
+          }))
+          setPlaylist(grouped)
+
+          if (profile?.studentProfileId && allLessons && allLessons.length > 0) {
+            const { data: prog } = await supabase
+              .from("StudentProgress")
+              .select("lesson_id")
+              .eq("student_id", profile.studentProfileId)
+              .eq("status", "COMPLETED")
+              .in(
+                "lesson_id",
+                allLessons.map((x: any) => x.id)
+              )
+            setCompletedIds(new Set((prog || []).map((p: any) => p.lesson_id)))
+          }
         }
       }
     } finally {
       setLoading(false)
     }
   }
+
+  const flatPlaylist = playlist.flatMap((m) => m.lessons)
+  const currentIndex = flatPlaylist.findIndex((x) => x.id === lesson?.id)
+  const prevLesson = currentIndex > 0 ? flatPlaylist[currentIndex - 1] : null
+  const nextLesson =
+    currentIndex >= 0 && currentIndex < flatPlaylist.length - 1
+      ? flatPlaylist[currentIndex + 1]
+      : null
+  const isCompleted = lesson ? completedIds.has(lesson.id) : false
 
   async function handleMarkAsCompleted() {
     if (!lesson || isCompleted || saving) return
@@ -118,18 +212,21 @@ function LessonPlayerInner() {
         )
       }
 
-      setIsCompleted(true)
-      setShowCompletionUI(true)
+      setCompletedIds((prev) => new Set(prev).add(lesson.id))
       confetti({
-        particleCount: 90,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ["#6366f1", "#8b5cf6", "#10b981", "#ffffff"],
+        particleCount: 70,
+        spread: 65,
+        origin: { y: 0.65 },
+        colors: ["#8b5cf6", "#10b981", "#ffffff"],
       })
 
-      setTimeout(() => {
-        router.push("/dashboard/roadmap")
-      }, 2200)
+      if (nextLesson) {
+        setTimeout(() => {
+          router.push(
+            `/dashboard/leccion?productId=${lesson.product_id || ""}&moduleId=${nextLesson.module_id}&lessonId=${nextLesson.id}`
+          )
+        }, 950)
+      }
     } finally {
       setSaving(false)
     }
@@ -146,7 +243,7 @@ function LessonPlayerInner() {
   if (!lesson) {
     return (
       <div className="max-w-xl mx-auto py-16 text-center space-y-4">
-        <p className="text-base font-bold text-neutral-900">No se encontró esta lección.</p>
+        <p className="text-base font-bold text-neutral-900">No se encontró esta clase.</p>
         <button
           onClick={() => router.push("/dashboard/roadmap")}
           className="px-5 py-2.5 bg-neutral-900 text-white rounded-xl text-xs font-bold"
@@ -158,82 +255,195 @@ function LessonPlayerInner() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-16 font-sans">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          onClick={() => router.push("/dashboard/roadmap")}
-          className="inline-flex items-center gap-2 text-neutral-600 hover:text-neutral-900 text-xs font-black uppercase tracking-widest transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Volver a Mi Programa
-        </button>
-
-        {lesson.pdf_url && (
-          <a
-            href={lesson.pdf_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 bg-white border border-neutral-200 hover:border-violet-300 px-4 py-2 rounded-xl text-xs font-bold text-neutral-800 transition-colors shadow-sm"
+    <div className="max-w-7xl mx-auto pb-12 font-sans">
+      <div className="rounded-[32px] bg-neutral-950 text-white p-5 sm:p-7 shadow-2xl border border-neutral-800/80 space-y-6">
+        {/* Top Cinema Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            onClick={() => router.push("/dashboard/roadmap")}
+            className="inline-flex items-center gap-2 text-neutral-300 hover:text-white text-xs font-black uppercase tracking-widest transition-colors cursor-pointer"
           >
-            <FileText className="w-4 h-4 text-violet-600" />
-            Descargar Partitura / PDF
-            <Download className="w-3.5 h-3.5 text-neutral-400" />
-          </a>
-        )}
-      </div>
+            <ArrowLeft className="w-4 h-4" />
+            Volver a Mi Programa
+          </button>
 
-      {/* Video Player (Vimeo / YouTube nativo) */}
-      <div className="w-full aspect-video bg-neutral-950 rounded-[28px] overflow-hidden shadow-xl border border-neutral-200/60">
-        {lesson.video_url ? (
-          <VideoPlayer url={lesson.video_url} />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-neutral-400 text-sm font-medium">
-            Esta clase aún no tiene URL de video cargada.
+          <div className="flex items-center gap-2">
+            {currentIndex >= 0 && (
+              <span className="px-3 py-1 rounded-full bg-white/10 text-neutral-300 text-[11px] font-bold">
+                Clase {currentIndex + 1} de {flatPlaylist.length}
+              </span>
+            )}
+            {lesson.pdf_url && (
+              <a
+                href={lesson.pdf_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-1.5 rounded-full text-xs font-bold text-white transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5 text-violet-300" />
+                Partitura PDF
+                <Download className="w-3 h-3 opacity-70" />
+              </a>
+            )}
           </div>
-        )}
-      </div>
-
-      {/* Info + Botón Completar */}
-      <div className="bg-white rounded-[28px] border border-neutral-200/80 p-6 sm:p-7 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-black text-neutral-900">{lesson.title}</h1>
-          {lesson.description && (
-            <p className="text-sm text-neutral-500 leading-relaxed">{lesson.description}</p>
-          )}
         </div>
 
-        <button
-          onClick={handleMarkAsCompleted}
-          disabled={isCompleted || saving}
-          className={`flex-shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all ${
-            isCompleted
-              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-              : "bg-violet-600 hover:bg-violet-700 text-white shadow-md disabled:opacity-50"
-          }`}
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          {isCompleted
-            ? `Completada (+${lesson.xp_value} XP)`
-            : saving
-              ? "Guardando..."
-              : `Marcar completada (+${lesson.xp_value} XP)`}
-        </button>
-      </div>
-
-      {showCompletionUI && isCompleted && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl space-y-3">
-            <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-9 h-9" />
+        {/* Main 2-Col Cinema + Playlist */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Video + Controls */}
+          <div className="lg:col-span-8 space-y-5">
+            <div className="w-full aspect-video bg-black rounded-[24px] overflow-hidden shadow-2xl border border-white/10">
+              {lesson.video_url ? (
+                <VideoPlayer url={lesson.video_url} title={cleanLessonTitle(lesson.title)} />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-neutral-400 text-sm">
+                  Esta clase aún no tiene URL de video cargada.
+                </div>
+              )}
             </div>
-            <h2 className="text-xl font-black text-neutral-900">Clase completada</h2>
-            <p className="text-sm text-neutral-500">
-              Sumaste <strong className="text-violet-700">+{lesson.xp_value} XP</strong> a tu progreso. Volviendo a Mi Programa...
-            </p>
+
+            <div className="bg-white/5 border border-white/10 rounded-[24px] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {extractDuration(lesson.title) && (
+                      <span className="text-[11px] font-bold text-violet-300 uppercase tracking-wider">
+                        {extractDuration(lesson.title)} min
+                      </span>
+                    )}
+                    {isCompleted && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Completada
+                      </span>
+                    )}
+                  </div>
+                  <h1 className="text-xl sm:text-2xl font-black text-white">
+                    {cleanLessonTitle(lesson.title)}
+                  </h1>
+                  {lesson.description && (
+                    <p className="text-sm text-neutral-300 leading-relaxed">{lesson.description}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+                <div className="flex items-center gap-2">
+                  {prevLesson && (
+                    <Link
+                      href={`/dashboard/leccion?productId=${lesson.product_id || ""}&moduleId=${prevLesson.module_id}&lessonId=${prevLesson.id}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-xs font-bold transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" /> Anterior
+                    </Link>
+                  )}
+                  <Link
+                    href="/dashboard/videos"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-xs font-bold transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-violet-300" /> Subir mi práctica
+                  </Link>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleMarkAsCompleted}
+                    disabled={isCompleted || saving}
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                      isCompleted
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                        : "bg-violet-600 hover:bg-violet-500 text-white shadow-lg"
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {isCompleted
+                      ? "Clase completada"
+                      : saving
+                        ? "Guardando..."
+                        : nextLesson
+                          ? "Completar y seguir →"
+                          : "Finalizar clase"}
+                  </button>
+
+                  {isCompleted && nextLesson && (
+                    <Link
+                      href={`/dashboard/leccion?productId=${lesson.product_id || ""}&moduleId=${nextLesson.module_id}&lessonId=${nextLesson.id}`}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-neutral-950 hover:bg-violet-50 text-xs font-black transition-colors"
+                    >
+                      Siguiente <ChevronRight className="w-4 h-4" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
+
+          {/* Right: Contenido del Programa (Up-Next Playlist) */}
+          <aside className="lg:col-span-4 bg-white/5 border border-white/10 rounded-[24px] p-4 max-h-[640px] overflow-y-auto space-y-4">
+            <div className="px-1 flex items-center justify-between">
+              <h2 className="text-xs font-black uppercase tracking-widest text-neutral-300">
+                Contenido del Programa
+              </h2>
+              <span className="text-[11px] font-bold text-neutral-400">
+                {completedIds.size}/{flatPlaylist.length}
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              {playlist.map((mod, mIdx) => (
+                <div key={mod.id} className="space-y-1.5">
+                  <p className="px-2 text-[10px] font-black uppercase tracking-wider text-violet-300">
+                    {mIdx + 1}. {mod.title}
+                  </p>
+                  <div className="space-y-1">
+                    {mod.lessons.map((item) => {
+                      const active = item.id === lesson.id
+                      const done = completedIds.has(item.id)
+                      const dur = extractDuration(item.title)
+                      return (
+                        <Link
+                          key={item.id}
+                          href={`/dashboard/leccion?productId=${lesson.product_id || ""}&moduleId=${mod.id}&lessonId=${item.id}`}
+                          className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors ${
+                            active
+                              ? "bg-violet-600 text-white"
+                              : "hover:bg-white/10 text-neutral-300"
+                          }`}
+                        >
+                          <div className="flex-shrink-0">
+                            {done ? (
+                              <CheckCircle2
+                                className={`w-4 h-4 ${active ? "text-white" : "text-emerald-400"}`}
+                              />
+                            ) : (
+                              <Play
+                                className={`w-3.5 h-3.5 ${active ? "fill-white text-white" : "text-neutral-400"}`}
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold truncate">
+                              {cleanLessonTitle(item.title)}
+                            </p>
+                            {dur && (
+                              <p
+                                className={`text-[10px] ${
+                                  active ? "text-violet-200" : "text-neutral-500"
+                                }`}
+                              >
+                                {dur} min
+                              </p>
+                            )}
+                          </div>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
         </div>
-      )}
+      </div>
     </div>
   )
 }
