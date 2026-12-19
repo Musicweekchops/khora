@@ -106,13 +106,18 @@ export default function RoadmapPage() {
   const [savingTitle, setSavingTitle] = useState(false)
   const [loading, setLoading] = useState(true)
 
+  const isArnaldo = profile?.email?.toLowerCase() === "arnaldoallende@hotmail.com"
   const isTeacher =
     profile?.role === "TEACHER" || profile?.role === "ACADEMY" || Boolean(profile?.is_admin)
 
   useEffect(() => {
     if (!profile) return
+    if (!isArnaldo) {
+      setLoading(false)
+      return
+    }
     loadCourses()
-  }, [profile])
+  }, [profile, isArnaldo])
 
   useEffect(() => {
     if (selectedCourseId && profile) {
@@ -332,6 +337,26 @@ export default function RoadmapPage() {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-violet-500/20 border-t-violet-600 rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (profile && !isArnaldo) {
+    return (
+      <div className="max-w-xl mx-auto py-20 px-4 text-center space-y-4">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center">
+          <BookOpen className="w-6 h-6" />
+        </div>
+        <h1 className="text-xl font-bold text-slate-900">Acceso restringido</h1>
+        <p className="text-sm text-slate-500">
+          El Roadmap LMS está habilitado únicamente para el administrador en esta etapa.
+        </p>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors"
+        >
+          Volver al inicio
+        </Link>
       </div>
     )
   }
