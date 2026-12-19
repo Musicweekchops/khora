@@ -17,6 +17,9 @@ import {
   LayoutGrid,
   List,
   ChevronRight,
+  Pencil,
+  Check,
+  X,
 } from "lucide-react"
 
 interface CourseProduct {
@@ -98,6 +101,9 @@ export default function RoadmapPage() {
   const [modules, setModules] = useState<Module[]>([])
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [viewMode, setViewMode] = useState<"netflix" | "list">("netflix")
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState("")
+  const [savingTitle, setSavingTitle] = useState(false)
   const [loading, setLoading] = useState(true)
 
   const isTeacher =
@@ -301,6 +307,27 @@ export default function RoadmapPage() {
   ).length
   const meetingUrl = extractMeetingUrl(activeCourse?.description)
 
+  async function handleSaveCourseTitle(e: React.FormEvent) {
+    e.preventDefault()
+    if (!activeCourse || !titleDraft.trim() || savingTitle) return
+    setSavingTitle(true)
+    const nextTitle = titleDraft.trim()
+    try {
+      const { error } = await supabase
+        .from("Product")
+        .update({ title: nextTitle })
+        .eq("id", activeCourse.id)
+      if (!error) {
+        setCourses((prev) =>
+          prev.map((c) => (c.id === activeCourse.id ? { ...c, title: nextTitle } : c))
+        )
+        setEditingTitle(false)
+      }
+    } finally {
+      setSavingTitle(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
@@ -411,9 +438,53 @@ export default function RoadmapPage() {
               )}
             </div>
 
-            <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
-              {activeCourse?.title}
-            </p>
+            {editingTitle && isTeacher ? (
+              <form onSubmit={handleSaveCourseTitle} className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  autoFocus
+                  placeholder="Nombre del programa o curso"
+                  className="bg-white/10 border border-violet-400/50 rounded-xl px-3 py-1.5 text-xs font-bold text-white placeholder-neutral-400 outline-none focus:border-violet-300 min-w-[240px]"
+                />
+                <button
+                  type="submit"
+                  disabled={savingTitle}
+                  className="p-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white cursor-pointer"
+                  title="Guardar nombre"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingTitle(false)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-neutral-300 cursor-pointer"
+                  title="Cancelar"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
+                  {activeCourse?.title}
+                </p>
+                {isTeacher && activeCourse && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitleDraft(activeCourse.title)
+                      setEditingTitle(true)
+                    }}
+                    className="p-1 rounded-md bg-white/10 hover:bg-white/20 text-violet-200 transition-colors cursor-pointer"
+                    title="Editar nombre del curso"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
 
             <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight text-white">
               {nextLesson ? cleanLessonTitle(nextLesson.title) : activeCourse?.title}
