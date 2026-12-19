@@ -55,6 +55,35 @@ function computeTier(xp: number): "S" | "A" | "B" | "C" | "D" | "UNRANKED" {
   return "UNRANKED"
 }
 
+type LocalProgressMap = Record<
+  string,
+  { status?: string; progress_seconds?: number; duration_seconds?: number; last_watched_at?: string }
+>
+
+function loadLocalProgress(userId?: string): LocalProgressMap {
+  if (typeof window === "undefined" || !userId) return {}
+  try {
+    return JSON.parse(localStorage.getItem(`khora_lms_progress_${userId}`) || "{}")
+  } catch {
+    return {}
+  }
+}
+
+function saveLocalProgress(
+  userId: string | undefined,
+  lessonId: string,
+  patch: { status?: string; progress_seconds?: number; duration_seconds?: number; last_watched_at?: string }
+) {
+  if (typeof window === "undefined" || !userId || !lessonId) return
+  try {
+    const map = loadLocalProgress(userId)
+    map[lessonId] = { ...(map[lessonId] || {}), ...patch }
+    localStorage.setItem(`khora_lms_progress_${userId}`, JSON.stringify(map))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function LessonPlayerInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -65,8 +94,10 @@ function LessonPlayerInner() {
   const [lesson, setLesson] = useState<LessonData | null>(null)
   const [playlist, setPlaylist] = useState<ModuleWithLessons[]>([])
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set())
+  const [startSeconds, setStartSeconds] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const lastRemoteSaveRef = React.useRef(0)
 
   useEffect(() => {
     if (!lessonId || !profile) return
@@ -147,18 +178,32 @@ function LessonPlayerInner() {
           }))
           setPlaylist(grouped)
 
+          const localMap = loadLocalProgress(profile?.id)
+          const doneSet = new Set<string>()
+          for (const [lid, v] of Object.entries(localMap)) {
+            if (v.status === "COMPLETED") doneSet.add(lid)
+          }
+          let resumeSec = Number(localMap[currentLesson.id]?.progress_seconds || 0)
+          if (localMap[currentLesson.id]?.status === "COMPLETED") resumeSec = 0
+
           if (profile?.studentProfileId && allLessons && allLessons.length > 0) {
             const { data: prog } = await supabase
               .from("StudentProgress")
-              .select("lesson_id")
+              .select("*")
               .eq("student_id", profile.studentProfileId)
-              .eq("status", "COMPLETED")
               .in(
                 "lesson_id",
                 allLessons.map((x: any) => x.id)
               )
-            setCompletedIds(new Set((prog || []).map((p: any) => p.lesson_id)))
+            for (const p of prog || []) {
+              if (p.status === "COMPLETED") doneSet.add(p.lesson_id)
+              if (p.lesson_id === currentLesson.id) {
+                resumeSec = p.status === "COMPLETED" ? 0 : Number(p.progress_seconds || 0)
+              }
+            }
           }
+          setCompletedIds(doneSet)
+          setStartSeconds(resumeSec)
         }
       }
     } finally {
@@ -175,20 +220,69 @@ function LessonPlayerInner() {
       : null
   const isCompleted = lesson ? completedIds.has(lesson.id) : false
 
+  async function handlePlaybackProgress(seconds: number, duration: number) {
+    if (!lesson || !profile) return
+    const nowIso = new Date().toISOString()
+    saveLocalProgress(profile.id, lesson.id, {
+      progress_seconds: seconds,
+      duration_seconds: duration,
+      last_watched_at: nowIso,
+    })
+
+    if (!profile.studentProfileId) return
+    const now = Date.now()
+    if (now - lastRemoteSaveRef.current < 5000) return
+    lastRemoteSaveRef.current = now
+
+    const status = completedIds.has(lesson.id) ? "COMPLETED" : "PENDING"
+    await supabase
+      .from("StudentProgress")
+      .upsert(
+        {
+          student_id: profile.studentProfileId,
+          lesson_id: lesson.id,
+          status,
+          progress_seconds: seconds,
+          duration_seconds: duration,
+          last_watched_at: nowIso,
+        },
+        { onConflict: "student_id,lesson_id" }
+      )
+      .then(() => {}, () => {})
+  }
+
   async function handleMarkAsCompleted() {
     if (!lesson || isCompleted || saving) return
     setSaving(true)
+    const nowIso = new Date().toISOString()
     try {
+      saveLocalProgress(profile?.id, lesson.id, {
+        status: "COMPLETED",
+        last_watched_at: nowIso,
+      })
+
       if (profile?.studentProfileId) {
-        await supabase.from("StudentProgress").upsert(
+        const { error: upErr } = await supabase.from("StudentProgress").upsert(
           {
             student_id: profile.studentProfileId,
             lesson_id: lesson.id,
             status: "COMPLETED",
-            completed_at: new Date().toISOString(),
+            completed_at: nowIso,
+            last_watched_at: nowIso,
           },
           { onConflict: "student_id,lesson_id" }
         )
+        if (upErr && /last_watched_at/i.test(upErr.message || "")) {
+          await supabase.from("StudentProgress").upsert(
+            {
+              student_id: profile.studentProfileId,
+              lesson_id: lesson.id,
+              status: "COMPLETED",
+              completed_at: nowIso,
+            },
+            { onConflict: "student_id,lesson_id" }
+          )
+        }
 
         const { data: prevStats } = await supabase
           .from("StudentStats")
@@ -294,7 +388,13 @@ function LessonPlayerInner() {
           <div className="lg:col-span-8 space-y-5">
             <div className="w-full aspect-video bg-black rounded-[24px] overflow-hidden shadow-2xl border border-white/10">
               {lesson.video_url ? (
-                <VideoPlayer url={lesson.video_url} title={cleanLessonTitle(lesson.title)} />
+                <VideoPlayer
+                  url={lesson.video_url}
+                  title={cleanLessonTitle(lesson.title)}
+                  startSeconds={startSeconds}
+                  onProgress={handlePlaybackProgress}
+                  onEnded={handleMarkAsCompleted}
+                />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-neutral-400 text-sm">
                   Esta clase aún no tiene URL de video cargada.

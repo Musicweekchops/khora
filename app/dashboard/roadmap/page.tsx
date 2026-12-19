@@ -35,6 +35,9 @@ interface Lesson {
   xp_value: number
   sort_order: number
   is_completed: boolean
+  progress_seconds: number
+  duration_seconds: number
+  last_watched_at: string | null
 }
 
 interface Module {
@@ -65,6 +68,27 @@ function formatDurationLabel(dur: string | null): string {
   const [mm, ss] = dur.split(":").map(Number)
   if (mm === 0 && ss > 0) return `${ss} seg`
   return `${dur} min`
+}
+
+function formatTimeShort(sec: number): string {
+  const s = Math.max(0, Math.floor(sec))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${String(r).padStart(2, "0")}`
+}
+
+type LocalProgressMap = Record<
+  string,
+  { status?: string; progress_seconds?: number; duration_seconds?: number; last_watched_at?: string }
+>
+
+function loadLocalProgress(userId?: string): LocalProgressMap {
+  if (typeof window === "undefined" || !userId) return {}
+  try {
+    return JSON.parse(localStorage.getItem(`khora_lms_progress_${userId}`) || "{}")
+  } catch {
+    return {}
+  }
 }
 
 export default function RoadmapPage() {
@@ -149,19 +173,39 @@ export default function RoadmapPage() {
         lessonsData = lData || []
       }
 
-      const completedSet = new Set<string>()
+      const progressMap = new Map<
+        string,
+        { status: string; progress_seconds: number; duration_seconds: number; last_watched_at: string | null }
+      >()
+
+      // 1) Progreso local (respaldo inmediato y modo vista previa del profesor)
+      const localMap = loadLocalProgress(profile?.id)
+      for (const [lid, val] of Object.entries(localMap)) {
+        progressMap.set(lid, {
+          status: val.status || "PENDING",
+          progress_seconds: Number(val.progress_seconds || 0),
+          duration_seconds: Number(val.duration_seconds || 0),
+          last_watched_at: val.last_watched_at || null,
+        })
+      }
+
+      // 2) Progreso real en Supabase (fuente principal para alumnos)
       if (profile?.studentProfileId && lessonsData.length > 0) {
         const { data: progData } = await supabase
           .from("StudentProgress")
-          .select("lesson_id, status")
+          .select("*")
           .eq("student_id", profile.studentProfileId)
-          .eq("status", "COMPLETED")
           .in(
             "lesson_id",
             lessonsData.map((l) => l.id)
           )
         for (const row of progData || []) {
-          completedSet.add(row.lesson_id)
+          progressMap.set(row.lesson_id, {
+            status: row.status || "PENDING",
+            progress_seconds: Number(row.progress_seconds || 0),
+            duration_seconds: Number(row.duration_seconds || 0),
+            last_watched_at: row.last_watched_at || row.completed_at || null,
+          })
         }
       }
 
@@ -173,17 +217,23 @@ export default function RoadmapPage() {
         lessons: lessonsData
           .filter((l) => l.module_id === m.id)
           .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-          .map((l) => ({
-            id: l.id,
-            module_id: l.module_id,
-            title: l.title,
-            description: l.description || null,
-            video_url: l.video_url || "",
-            pdf_url: l.pdf_url || null,
-            xp_value: Number(l.xp_value || 50),
-            sort_order: Number(l.sort_order || 0),
-            is_completed: completedSet.has(l.id),
-          })),
+          .map((l) => {
+            const p = progressMap.get(l.id)
+            return {
+              id: l.id,
+              module_id: l.module_id,
+              title: l.title,
+              description: l.description || null,
+              video_url: l.video_url || "",
+              pdf_url: l.pdf_url || null,
+              xp_value: Number(l.xp_value || 50),
+              sort_order: Number(l.sort_order || 0),
+              is_completed: p?.status === "COMPLETED",
+              progress_seconds: p?.progress_seconds || 0,
+              duration_seconds: p?.duration_seconds || 0,
+              last_watched_at: p?.last_watched_at || null,
+            }
+          }),
       }))
 
       setModules(grouped)
@@ -238,7 +288,14 @@ export default function RoadmapPage() {
   const totalLessons = flatLessons.length
   const completedLessons = flatLessons.filter((l) => l.is_completed).length
   const progressPct = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0
-  const nextLesson = flatLessons.find((l) => !l.is_completed) || flatLessons[0] || null
+  // Estilo Netflix: priorizar la última clase empezada sin terminar; si no, la primera sin ver
+  const inProgressRecent = [...flatLessons]
+    .filter((l) => !l.is_completed && l.progress_seconds > 5)
+    .sort((a, b) =>
+      String(b.last_watched_at || "").localeCompare(String(a.last_watched_at || ""))
+    )[0]
+  const nextLesson =
+    inProgressRecent || flatLessons.find((l) => !l.is_completed) || flatLessons[0] || null
   const completedModules = modules.filter(
     (m) => m.lessons.length > 0 && m.lessons.every((l) => l.is_completed)
   ).length
@@ -343,7 +400,7 @@ export default function RoadmapPage() {
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-violet-600 text-white">
                 <Sparkles className="w-3 h-3" />
-                {completedLessons > 0 ? "Continuar viendo" : "Empieza aquí"}
+                {inProgressRecent || completedLessons > 0 ? "Continuar viendo" : "Empieza aquí"}
               </span>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-neutral-200 border border-white/10">
                 Hito {Math.min(modules.length, completedModules + (completedLessons === totalLessons ? 0 : 1))} de {modules.length || 3}
@@ -378,7 +435,11 @@ export default function RoadmapPage() {
                   className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-violet-50 font-black text-xs uppercase tracking-wider transition-all shadow-lg hover:-translate-y-0.5"
                 >
                   <Play className="w-4 h-4 fill-neutral-950" />
-                  {completedLessons > 0 ? "Reproducir siguiente clase" : "Comenzar ahora"}
+                  {inProgressRecent
+                    ? `Reanudar (${formatTimeShort(inProgressRecent.progress_seconds)})`
+                    : completedLessons > 0
+                      ? "Reproducir siguiente clase"
+                      : "Comenzar ahora"}
                 </Link>
               )}
 
@@ -555,6 +616,10 @@ export default function RoadmapPage() {
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500 text-white text-[10px] font-black shadow">
                                   <CheckCircle2 className="w-3 h-3" /> Vista
                                 </span>
+                              ) : lesson.progress_seconds > 5 ? (
+                                <span className="px-2.5 py-1 rounded-full bg-violet-600 text-white text-[10px] font-black shadow">
+                                  En curso · {formatTimeShort(lesson.progress_seconds)}
+                                </span>
                               ) : isNext ? (
                                 <span className="px-2.5 py-1 rounded-full bg-violet-600 text-white text-[10px] font-black shadow">
                                   Siguiente
@@ -572,10 +637,22 @@ export default function RoadmapPage() {
                               )}
                             </div>
 
-                            {/* Progress bar bottom if completed */}
-                            {lesson.is_completed && (
-                              <div className="absolute bottom-0 left-0 right-0 h-1 bg-emerald-400" />
-                            )}
+                            {/* Barra de progreso Netflix (vista 100% o % avanzado) */}
+                            {lesson.is_completed ? (
+                              <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-emerald-400" />
+                            ) : lesson.progress_seconds > 5 && lesson.duration_seconds > 0 ? (
+                              <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-white/25">
+                                <div
+                                  className="h-full bg-violet-500"
+                                  style={{
+                                    width: `${Math.min(
+                                      98,
+                                      Math.max(5, Math.round((lesson.progress_seconds / lesson.duration_seconds) * 100))
+                                    )}%`,
+                                  }}
+                                />
+                              </div>
+                            ) : null}
                           </div>
 
                           {/* Card body */}
