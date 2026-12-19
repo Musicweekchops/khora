@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
+import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import { useToast } from "@/components/ui/Toast"
@@ -24,7 +25,9 @@ import {
   FileText,
   ChevronDown,
   ChevronUp,
-  Link2
+  Link2,
+  Pencil,
+  Layers
 } from "lucide-react"
 
 interface Product {
@@ -42,12 +45,18 @@ interface Product {
 
 interface Lesson {
   id: string
-  product_id: string
+  product_id?: string
+  module_id?: string
   title: string
   description: string | null
   video_url: string
   sort_order: number
   created_at: string
+}
+
+interface CourseModule {
+  id: string
+  product_id: string
 }
 
 interface ProductResource {
@@ -94,8 +103,14 @@ export default function ProductosPage() {
   const { toast } = useToast()
 
   const [products, setProducts] = useState<Product[]>([])
+  const [courseModules, setCourseModules] = useState<CourseModule[]>([])
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [resources, setResources] = useState<ProductResource[]>([])
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
+  const [editTitle, setEditTitle] = useState("")
+  const [editDescription, setEditDescription] = useState("")
+  const [editPrice, setEditPrice] = useState("")
+  const [savingEditProduct, setSavingEditProduct] = useState(false)
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [students, setStudents] = useState<Student[]>([])
   const [loading, setLoading] = useState(true)
@@ -173,6 +188,18 @@ export default function ProductosPage() {
 
       if (prodErr) throw prodErr
       setProducts(prodData || [])
+
+      // 1b. Fetch Modules for accurate course lesson counts
+      const courseIds = (prodData || []).filter((p: any) => p.type === "COURSE").map((p: any) => p.id)
+      if (courseIds.length > 0) {
+        const { data: modData } = await supabase
+          .from("Module")
+          .select("id, product_id")
+          .in("product_id", courseIds)
+        setCourseModules((modData || []) as CourseModule[])
+      } else {
+        setCourseModules([])
+      }
 
       // 2. Fetch Lessons
       const { data: lessData, error: lessErr } = await supabase
@@ -788,8 +815,11 @@ export default function ProductosPage() {
             ) : (
               <div className="space-y-4 max-h-[500px] overflow-y-auto pr-1 scrollbar-thin">
                 {products.map(product => {
-                  const isExpanded = expandedProductId === product.id
-                  const productLessons = lessons.filter(l => l.product_id === product.id)
+                  const productModules = courseModules.filter(m => m.product_id === product.id)
+                  const modIdsSet = new Set(productModules.map(m => m.id))
+                  const productLessons = lessons.filter(
+                    l => (l.module_id && modIdsSet.has(l.module_id)) || l.product_id === product.id
+                  )
                   const productResources = resources.filter(r => r.product_id === product.id)
 
                   return (
@@ -823,7 +853,9 @@ export default function ProductosPage() {
                             <span className="text-indigo-600 font-black">${product.price.toLocaleString("es-CL")} CLP</span>
                             <span className="w-1.5 h-1.5 rounded-full bg-neutral-200" />
                             {product.type === "COURSE" ? (
-                              <span className="text-neutral-400">{productLessons.length} Clases • {productResources.length} Descargas</span>
+                              <span className="text-neutral-400">
+                                {productModules.length} Módulos • {productLessons.length} Clases • {productResources.length} Descargas
+                              </span>
                             ) : (
                               <span className="text-neutral-400">{product.duration_months} meses de membresía activa</span>
                             )}
@@ -858,14 +890,26 @@ export default function ProductosPage() {
                           </a>
 
                           {product.type === "COURSE" && (
-                            <button
-                              onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
-                              className="px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-100 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5"
+                            <Link
+                              href={`/dashboard/cursos/editor?productId=${product.id}`}
+                              className="px-3.5 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm"
                             >
-                              <span>Contenido</span>
-                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                            </button>
+                              <Layers className="w-3.5 h-3.5" />
+                              <span>Editar Contenido</span>
+                            </Link>
                           )}
+                          <button
+                            onClick={() => {
+                              setEditingProduct(product)
+                              setEditTitle(product.title)
+                              setEditDescription(product.description || "")
+                              setEditPrice(String(product.price ?? 0))
+                            }}
+                            title="Editar nombre, descripción o precio"
+                            className="p-2 text-neutral-500 hover:text-indigo-600 rounded-xl hover:bg-indigo-50 border border-neutral-200 hover:border-indigo-200 transition-all"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => handleToggleActive(product)}
                             className={`px-3 py-2 border rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
@@ -886,8 +930,8 @@ export default function ProductosPage() {
                         </div>
                       </div>
 
-                      {/* EXPANDED SECTION: LESSONS & MATERIAL MANAGEMENT (Only for COURSE) */}
-                      {isExpanded && product.type === "COURSE" && (
+                      {/* Content editing moved to dedicated Studio (/dashboard/cursos/editor) */}
+                      {false && (
                         <div className="mt-3 pt-5 border-t border-neutral-100 space-y-6 animate-in slide-in-from-top duration-200">
                           {/* GRID DE ACCIONES INTERNAS */}
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1240,6 +1284,107 @@ export default function ProductosPage() {
                   className="w-full py-4 bg-neutral-900 hover:bg-indigo-600 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {submittingSale ? "Registrando..." : "Registrar Venta & Activar"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* MODAL: EDITAR PRODUCTO */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-neutral-900">Editar producto</h3>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!editingProduct || !editTitle.trim()) return
+                setSavingEditProduct(true)
+                try {
+                  const numericPrice = Math.max(0, Number(editPrice) || 0)
+                  const { error } = await supabase
+                    .from("Product")
+                    .update({
+                      title: editTitle.trim(),
+                      description: editDescription.trim() || null,
+                      price: numericPrice,
+                    })
+                    .eq("id", editingProduct.id)
+                  if (error) throw error
+                  setProducts((prev) =>
+                    prev.map((p) =>
+                      p.id === editingProduct.id
+                        ? {
+                            ...p,
+                            title: editTitle.trim(),
+                            description: editDescription.trim() || null,
+                            price: numericPrice,
+                          }
+                        : p
+                    )
+                  )
+                  setEditingProduct(null)
+                  toast("Producto actualizado", "success")
+                } catch (err: any) {
+                  toast(err.message, "error")
+                } finally {
+                  setSavingEditProduct(false)
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="text-[11px] font-bold text-neutral-500 block mb-1">Nombre</label>
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm font-semibold text-neutral-900 outline-none focus:border-violet-500 focus:bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-neutral-500 block mb-1">Precio (CLP)</label>
+                <input
+                  type="number"
+                  required
+                  value={editPrice}
+                  onChange={(e) => setEditPrice(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm font-bold text-neutral-900 outline-none focus:border-violet-500 focus:bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-neutral-500 block mb-1">Descripción</label>
+                <textarea
+                  rows={3}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm text-neutral-800 outline-none focus:border-violet-500 focus:bg-white resize-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-neutral-500 hover:bg-neutral-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditProduct}
+                  className="px-5 py-2 rounded-xl bg-neutral-900 hover:bg-violet-600 text-white text-xs font-bold transition-colors disabled:opacity-50"
+                >
+                  {savingEditProduct ? "Guardando..." : "Guardar"}
                 </button>
               </div>
             </form>
