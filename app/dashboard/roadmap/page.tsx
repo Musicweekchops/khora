@@ -60,6 +60,13 @@ function cleanLessonTitle(title: string): string {
   return String(title || "").replace(/\s*\(\d{1,2}:\d{2}\)\s*$/, "").trim()
 }
 
+function formatDurationLabel(dur: string | null): string {
+  if (!dur) return ""
+  const [mm, ss] = dur.split(":").map(Number)
+  if (mm === 0 && ss > 0) return `${ss} seg`
+  return `${dur} min`
+}
+
 export default function RoadmapPage() {
   const { profile } = useAuth()
   const [courses, setCourses] = useState<CourseProduct[]>([])
@@ -278,20 +285,21 @@ export default function RoadmapPage() {
       {/* Selector superior si hay más de un programa + switch vista */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {courses.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setSelectedCourseId(c.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                c.id === selectedCourseId
-                  ? "bg-neutral-950 text-white shadow-sm"
-                  : "bg-white border border-neutral-200 text-neutral-600 hover:bg-neutral-50"
-              }`}
-            >
-              {c.title}
-            </button>
-          ))}
+          {courses.length > 1 &&
+            courses.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedCourseId(c.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  c.id === selectedCourseId
+                    ? "bg-neutral-950 text-white shadow-sm"
+                    : "bg-white border border-neutral-200 text-neutral-600 hover:bg-neutral-50"
+                }`}
+              >
+                {c.title}
+              </button>
+            ))}
         </div>
 
         <div className="inline-flex items-center bg-white border border-neutral-200 rounded-xl p-1 gap-1">
@@ -323,10 +331,10 @@ export default function RoadmapPage() {
             <img
               src={thumbs[nextLesson.id]}
               alt=""
-              className="w-full h-full object-cover opacity-35 md:opacity-55 scale-105"
+              className="w-full h-full object-cover object-center opacity-50 md:opacity-85"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/90 to-neutral-950/25" />
-            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-neutral-950/40" />
+            <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/75 via-40% to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/80 via-transparent to-transparent" />
           </div>
         )}
 
@@ -357,7 +365,7 @@ export default function RoadmapPage() {
 
             <p className="text-sm text-neutral-300 leading-relaxed">
               {nextLesson
-                ? `${nextLesson.moduleTitle}${extractDurationFromTitle(nextLesson.title) ? ` · ${extractDurationFromTitle(nextLesson.title)} min` : ""}. Estudia la clase y luego sube un video corto practicando para tu revisión 1 a 1.`
+                ? `${nextLesson.moduleTitle}${extractDurationFromTitle(nextLesson.title) ? ` · ${formatDurationLabel(extractDurationFromTitle(nextLesson.title))}` : ""}. Estudia la clase y luego sube un video corto practicando para tu revisión 1 a 1.`
                 : activeCourse?.description}
             </p>
           </div>
@@ -431,8 +439,8 @@ export default function RoadmapPage() {
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-black text-neutral-900">Clase en Vivo / Sala Virtual</h2>
-              <p className="text-xs text-neutral-600 truncate">
-                Acceso directo a tu sala de acompañamiento con el profesor
+              <p className="text-xs text-neutral-600">
+                Acceso directo a tu sala semanal con el profesor
               </p>
             </div>
           </div>
