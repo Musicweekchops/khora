@@ -182,9 +182,9 @@ export default function RoadmapPage() {
       setModules(grouped)
       setLoading(false)
 
-      // Cargar miniaturas HD de Vimeo en segundo plano vía oEmbed
+      // Cargar miniaturas HD de Vimeo en segundo plano vía oEmbed, filtrando logos/intros (< 15 KB)
       const allLessons = grouped.flatMap((m) => m.lessons)
-      const fetched: Record<string, string> = {}
+      const rawFetched: Array<{ id: string; url: string; bytes: number }> = []
       await Promise.all(
         allLessons.map(async (l) => {
           if (!l.video_url || !/vimeo\.com/i.test(l.video_url)) return
@@ -194,14 +194,30 @@ export default function RoadmapPage() {
             )
             if (!res.ok) return
             const data = await res.json()
-            if (data?.thumbnail_url) {
-              fetched[l.id] = String(data.thumbnail_url).replace(/_\d+x\d+/, "_640")
-            }
+            if (!data?.thumbnail_url) return
+            const hdUrl = String(data.thumbnail_url).replace(/_\d+x\d+/, "_640")
+            const imgRes = await fetch(hdUrl)
+            if (!imgRes.ok) return
+            const blob = await imgRes.blob()
+            rawFetched.push({ id: l.id, url: hdUrl, bytes: blob.size })
           } catch {
             // fallback visual limpio si falla red
           }
         })
       )
+      // Solo usar miniaturas reales de estudio (>= 15 KB); si es logo/intro (< 15 KB), rotar entre las reales del curso
+      const realThumbs = rawFetched.filter((x) => x.bytes >= 15_000).map((x) => x.url)
+      const fetched: Record<string, string> = {}
+      let fallbackIdx = 0
+      for (const l of allLessons) {
+        const match = rawFetched.find((x) => x.id === l.id)
+        if (match && match.bytes >= 15_000) {
+          fetched[l.id] = match.url
+        } else if (realThumbs.length > 0) {
+          fetched[l.id] = realThumbs[fallbackIdx % realThumbs.length]
+          fallbackIdx++
+        }
+      }
       if (Object.keys(fetched).length > 0) {
         setThumbs((prev) => ({ ...prev, ...fetched }))
       }
