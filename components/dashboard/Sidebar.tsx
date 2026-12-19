@@ -203,6 +203,11 @@ export default function Sidebar({ user }: SidebarProps) {
         href: "/dashboard/roadmap",
         icon: Icons.roadmap,
       })
+      navItems.splice(agendaIndex + 2, 0, {
+        name: "Revisiones 1 a 1",
+        href: "/dashboard/revisiones",
+        icon: Icons.video,
+      })
     }
     const crmIndex = navItems.findIndex(item => item.href === "/dashboard/crm")
     if (crmIndex !== -1) {

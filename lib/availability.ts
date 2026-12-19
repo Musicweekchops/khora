@@ -200,11 +200,19 @@ export async function getAvailableSlots(
 
   const { data: bookings } = await bookingQuery
 
+  // 3b. Obtener sesiones de revisión 1 a 1 activas
+  const { data: reviewSessions } = await supabase
+    .from("ReviewSession")
+    .select("id, start_time, end_time")
+    .eq("teacher_id", teacherId)
+    .eq("date", date)
+    .neq("status", "CANCELLED")
+
   const filteredClasses = options?.excludeBookingId
     ? (classes || []).filter((c: any) => c.booking_id !== options.excludeBookingId)
     : (classes || [])
 
-  const occupied = [...filteredClasses, ...(bookings || [])]
+  const occupied = [...filteredClasses, ...(bookings || []), ...(reviewSessions || [])]
 
   // 4. Determinar la duración mínima de clase del profesor para evitar huecos inservibles
   let minDuration = options?.minDurationMinutes

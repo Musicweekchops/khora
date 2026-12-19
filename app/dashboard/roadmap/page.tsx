@@ -539,7 +539,11 @@ export default function RoadmapPage() {
               )}
 
               <Link
-                href="/dashboard/videos"
+                href={
+                  nextLesson
+                    ? `/dashboard/revisiones?accion=subir&productId=${activeCourse?.id || ""}&lessonId=${nextLesson.id}`
+                    : "/dashboard/revisiones?accion=subir"
+                }
                 className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold text-xs transition-all backdrop-blur-sm"
               >
                 <Upload className="w-4 h-4 text-violet-300" />
@@ -581,7 +585,7 @@ export default function RoadmapPage() {
             </div>
           </div>
           <Link
-            href="/dashboard/agendar"
+            href="/dashboard/revisiones"
             className="px-4 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-900 hover:text-white text-neutral-800 text-xs font-bold transition-colors flex-shrink-0"
           >
             Ver agenda
@@ -618,7 +622,7 @@ export default function RoadmapPage() {
             </Link>
           ) : (
             <Link
-              href="/dashboard/videos"
+              href="/dashboard/revisiones?accion=subir"
               className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold transition-colors flex-shrink-0"
             >
               Enviar video
