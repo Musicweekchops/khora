@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Play,
   Upload,
+  Lock,
 } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
@@ -97,6 +98,7 @@ function LessonPlayerInner() {
   const [startSeconds, setStartSeconds] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [isCourseOnly, setIsCourseOnly] = useState(false)
   const lastRemoteSaveRef = React.useRef(0)
 
   useEffect(() => {
@@ -143,6 +145,23 @@ function LessonPlayerInner() {
       }
 
       if (targetProductId) {
+        if (profile?.role === "STUDENT" && profile?.studentProfileId) {
+          const { data: purchase } = await supabase
+            .from("Purchase")
+            .select("id, access_scope")
+            .eq("student_id", profile.studentProfileId)
+            .eq("product_id", targetProductId)
+            .eq("status", "COMPLETED")
+            .maybeSingle()
+
+          if (!purchase) {
+            setLesson(null)
+            setLoading(false)
+            return
+          }
+          setIsCourseOnly(purchase.access_scope === "COURSE_ONLY")
+        }
+
         const { data: modData } = await supabase
           .from("Module")
           .select("id, title, sort_order")
@@ -436,12 +455,22 @@ function LessonPlayerInner() {
                       <ChevronLeft className="w-4 h-4" /> Anterior
                     </Link>
                   )}
-                  <Link
-                    href="/dashboard/videos"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-xs font-bold transition-colors"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-violet-300" /> Subir mi práctica
-                  </Link>
+                  {isCourseOnly ? (
+                    <Link
+                      href="/dashboard/roadmap"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-400 text-xs font-bold transition-colors"
+                      title="Disponible en Mentoría 1 a 1"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-amber-400" /> Subir mi práctica (Mentoría)
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/dashboard/revisiones?accion=subir&productId=${lesson.product_id || ""}&lessonId=${lesson.id}`}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-xs font-bold transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-violet-300" /> Subir mi práctica
+                    </Link>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">

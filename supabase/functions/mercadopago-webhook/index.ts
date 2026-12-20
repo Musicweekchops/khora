@@ -790,38 +790,122 @@ serve(async (req) => {
           .from("StudentProfile")
           .update(profileUpdate)
           .eq("id", targetStudentId)
-      } else if ((itemType === "COURSE" || itemType === "PRODUCT") && itemId && studentId) {
-        await supabaseAdmin.from("Purchase").upsert(
-          {
-            student_id: studentId,
-            product_id: itemId,
-            teacher_id: teacherId,
-            amount_paid: amountVal,
-            payment_method: "MERCADOPAGO",
-            mp_payment_id: paymentId,
-            status: "COMPLETED",
-          },
-          { onConflict: "student_id,product_id" }
-        )
+      } else if ((itemType === "COURSE" || itemType === "PRODUCT") && itemId) {
+        let courseStudentId = targetStudentId || studentId || null
 
-        const { data: product } = await supabaseAdmin
-          .from("Product")
-          .select("type, duration_months")
-          .eq("id", itemId)
-          .maybeSingle()
+        if (!courseStudentId && payerEmail) {
+          const cleanEmail = payerEmail.trim().toLowerCase()
+          const { data: foundUser } = await supabaseAdmin
+            .from("User")
+            .select("id")
+            .eq("email", cleanEmail)
+            .maybeSingle()
 
-        if (product && product.type === "PLAN") {
-          const months = Number(product.duration_months || 1)
-          const expirationDate = new Date()
-          expirationDate.setMonth(expirationDate.getMonth() + months)
+          if (foundUser) {
+            const { data: existingSt } = await supabaseAdmin
+              .from("StudentProfile")
+              .select("id")
+              .eq("user_id", foundUser.id)
+              .maybeSingle()
+            if (existingSt) courseStudentId = existingSt.id
+          }
 
-          await supabaseAdmin
-            .from("StudentProfile")
-            .update({
-              status: "ACTIVE",
-              subscription_expires_at: expirationDate.toISOString(),
-            })
-            .eq("id", studentId)
+          if (!courseStudentId) {
+            try {
+              const studentRes = await fetch(`${supabaseUrl}/functions/v1/create-student`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  apikey: supabaseKey,
+                  Authorization: `Bearer ${supabaseKey}`,
+                },
+                body: JSON.stringify({
+                  email: cleanEmail,
+                  password: "student123",
+                  name: (payerName || "Alumno").trim(),
+                  phone: payerPhone || "",
+                  teacher_id: teacherId,
+                  modalidad: "Online",
+                  skipPush: true,
+                }),
+              })
+              if (studentRes.ok) {
+                const studentData = await studentRes.json()
+                if (studentData?.userId) {
+                  const { data: createdSt } = await supabaseAdmin
+                    .from("StudentProfile")
+                    .select("id")
+                    .eq("user_id", studentData.userId)
+                    .maybeSingle()
+                  if (createdSt) courseStudentId = createdSt.id
+                }
+              }
+            } catch (createErr) {
+              console.error("[Webhook] Error creando alumno para curso:", createErr)
+            }
+          }
+        }
+
+        if (courseStudentId) {
+          targetStudentId = courseStudentId
+          await supabaseAdmin.from("Purchase").upsert(
+            {
+              student_id: courseStudentId,
+              product_id: itemId,
+              teacher_id: teacherId,
+              amount_paid: amountVal,
+              payment_method: "MERCADOPAGO",
+              mp_payment_id: paymentId,
+              status: "COMPLETED",
+              access_scope: "FULL",
+            },
+            { onConflict: "student_id,product_id" }
+          )
+
+          const { data: product } = await supabaseAdmin
+            .from("Product")
+            .select("title, type, duration_months")
+            .eq("id", itemId)
+            .maybeSingle()
+
+          if (product && product.type === "PLAN") {
+            const months = Number(product.duration_months || 1)
+            const expirationDate = new Date()
+            expirationDate.setMonth(expirationDate.getMonth() + months)
+
+            await supabaseAdmin
+              .from("StudentProfile")
+              .update({
+                status: "ACTIVE",
+                subscription_expires_at: expirationDate.toISOString(),
+              })
+              .eq("id", courseStudentId)
+          }
+
+          if (payerEmail) {
+            try {
+              await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  apikey: supabaseKey,
+                  Authorization: `Bearer ${supabaseKey}`,
+                },
+                body: JSON.stringify({
+                  to: payerEmail.trim().toLowerCase(),
+                  subject: `Acceso activado: ${product?.title || "Tu Programa en Khora"}`,
+                  html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;">
+                    <h2 style="margin:0 0 12px;">¡Bienvenido/a a ${product?.title || "tu programa"}!</h2>
+                    <p style="color:#444;line-height:1.5;">Tu compra fue confirmada y tu acceso al Roadmap LMS ya está activo.</p>
+                    <p style="color:#444;line-height:1.5;">Ingresa con tu correo <strong>${payerEmail.trim().toLowerCase()}</strong> (si es tu primera vez en Khora, tu clave inicial es <strong>student123</strong>).</p>
+                    <a href="https://khora.cl/login" style="display:inline-block;margin-top:16px;padding:12px 20px;background:#111;color:#fff;text-decoration:none;border-radius:10px;font-weight:bold;">Entrar a Mi Programa</a>
+                  </div>`,
+                }),
+              })
+            } catch (mailErr) {
+              console.error("[Webhook] Error enviando correo de acceso:", mailErr)
+            }
+          }
         }
       }
 

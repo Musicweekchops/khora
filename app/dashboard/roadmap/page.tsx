@@ -20,12 +20,14 @@ import {
   Pencil,
   Check,
   X,
+  Lock,
 } from "lucide-react"
 
 interface CourseProduct {
   id: string
   title: string
   description: string | null
+  access_scope?: "FULL" | "COURSE_ONLY"
 }
 
 interface Lesson {
@@ -104,6 +106,7 @@ export default function RoadmapPage() {
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState("")
   const [savingTitle, setSavingTitle] = useState(false)
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
   const [loading, setLoading] = useState(true)
 
   const isArnaldo = profile?.email?.toLowerCase() === "arnaldoallende@hotmail.com"
@@ -112,12 +115,12 @@ export default function RoadmapPage() {
 
   useEffect(() => {
     if (!profile) return
-    if (!isArnaldo) {
+    if (isTeacher && !isArnaldo) {
       setLoading(false)
       return
     }
     loadCourses()
-  }, [profile, isArnaldo])
+  }, [profile, isTeacher, isArnaldo])
 
   useEffect(() => {
     if (selectedCourseId && profile) {
@@ -141,15 +144,23 @@ export default function RoadmapPage() {
       } else if (profile?.studentProfileId) {
         const { data: purchases } = await supabase
           .from("Purchase")
-          .select("product_id, Product ( id, title, description, type )")
+          .select("product_id, access_scope, Product ( id, title, description, type )")
           .eq("student_id", profile.studentProfileId)
           .eq("status", "COMPLETED")
           .order("created_at", { ascending: false })
 
         available = (purchases || [])
-          .map((p: any) => (Array.isArray(p.Product) ? p.Product[0] : p.Product))
-          .filter((prod: any) => prod && prod.type === "COURSE")
-          .map((prod: any) => ({ id: prod.id, title: prod.title, description: prod.description }))
+          .map((p: any) => {
+            const prod = Array.isArray(p.Product) ? p.Product[0] : p.Product
+            if (!prod || prod.type !== "COURSE") return null
+            return {
+              id: prod.id,
+              title: prod.title,
+              description: prod.description,
+              access_scope: p.access_scope === "COURSE_ONLY" ? "COURSE_ONLY" : "FULL",
+            } as CourseProduct
+          })
+          .filter(Boolean) as CourseProduct[]
       }
 
       setCourses(available)
@@ -295,6 +306,7 @@ export default function RoadmapPage() {
   }
 
   const activeCourse = courses.find((c) => c.id === selectedCourseId) || null
+  const isCourseOnly = !isTeacher && activeCourse?.access_scope === "COURSE_ONLY"
   const flatLessons = modules.flatMap((m) => m.lessons.map((l) => ({ ...l, moduleTitle: m.title })))
   const totalLessons = flatLessons.length
   const completedLessons = flatLessons.filter((l) => l.is_completed).length
@@ -341,7 +353,7 @@ export default function RoadmapPage() {
     )
   }
 
-  if (profile && !isArnaldo) {
+  if (profile && isTeacher && !isArnaldo) {
     return (
       <div className="max-w-xl mx-auto py-20 px-4 text-center space-y-4">
         <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center">
@@ -538,17 +550,29 @@ export default function RoadmapPage() {
                 </Link>
               )}
 
-              <Link
-                href={
-                  nextLesson
-                    ? `/dashboard/revisiones?accion=subir&productId=${activeCourse?.id || ""}&lessonId=${nextLesson.id}`
-                    : "/dashboard/revisiones?accion=subir"
-                }
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold text-xs transition-all backdrop-blur-sm"
-              >
-                <Upload className="w-4 h-4 text-violet-300" />
-                Subir video de práctica
-              </Link>
+              {isCourseOnly ? (
+                <button
+                  type="button"
+                  onClick={() => setShowUpgradeModal(true)}
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-neutral-300 border border-white/10 font-bold text-xs transition-all cursor-pointer"
+                  title="Disponible con Mentoría 1 a 1"
+                >
+                  <Lock className="w-3.5 h-3.5 text-amber-400" />
+                  Subir video de práctica
+                </button>
+              ) : (
+                <Link
+                  href={
+                    nextLesson
+                      ? `/dashboard/revisiones?accion=subir&productId=${activeCourse?.id || ""}&lessonId=${nextLesson.id}`
+                      : "/dashboard/revisiones?accion=subir"
+                  }
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold text-xs transition-all backdrop-blur-sm"
+                >
+                  <Upload className="w-4 h-4 text-violet-300" />
+                  Subir video de práctica
+                </Link>
+              )}
             </div>
 
             {/* Progreso general */}
@@ -584,12 +608,23 @@ export default function RoadmapPage() {
               </p>
             </div>
           </div>
-          <Link
-            href="/dashboard/revisiones"
-            className="px-4 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-900 hover:text-white text-neutral-800 text-xs font-bold transition-colors flex-shrink-0"
-          >
-            Ver agenda
-          </Link>
+          {isCourseOnly ? (
+            <button
+              type="button"
+              onClick={() => setShowUpgradeModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-100 hover:bg-amber-50 text-neutral-500 hover:text-amber-800 border border-neutral-200/80 text-xs font-bold transition-colors flex-shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 text-amber-500" />
+              Upgrade 1 a 1
+            </button>
+          ) : (
+            <Link
+              href="/dashboard/revisiones"
+              className="px-4 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-900 hover:text-white text-neutral-800 text-xs font-bold transition-colors flex-shrink-0"
+            >
+              Ver agenda
+            </Link>
+          )}
         </div>
 
         <div className="bg-violet-50/70 border border-violet-200/80 rounded-[24px] p-5 flex items-center justify-between gap-4">
@@ -823,6 +858,69 @@ export default function RoadmapPage() {
               </section>
             )
           })}
+        </div>
+      )}
+
+      {/* MODAL UPGRADE MENTORÍA 1 A 1 (PARA ACCESOS B2B / COURSE_ONLY) */}
+      {showUpgradeModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUpgradeModal(false)}
+                className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-black text-neutral-900">
+                Desbloquea tu Mentoría 1 a 1
+              </h3>
+              <p className="text-xs text-neutral-600 leading-relaxed">
+                Tu acceso actual incluye todas las clases grabadas y partituras en PDF. Con el
+                upgrade a <strong>Mentoría 1 a 1</strong> obtienes:
+              </p>
+            </div>
+
+            <ul className="space-y-2 text-xs text-neutral-700 bg-neutral-50 p-4 rounded-2xl">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-violet-600 flex-shrink-0" />
+                Envío semanal de videos de práctica con corrección directa
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-violet-600 flex-shrink-0" />
+                Sesión semanal 1 a 1 de 20 minutos para destrabar tu técnica
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-violet-600 flex-shrink-0" />
+                Plan de cierre con grabación profesional de tu canción
+              </li>
+            </ul>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowUpgradeModal(false)}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold text-neutral-500 hover:bg-neutral-100 cursor-pointer"
+              >
+                Seguir con el curso
+              </button>
+              <a
+                href="https://wa.me/56982071485?text=Hola%20Arnaldo%2C%20tengo%20el%20curso%20grabado%20en%20Khora%20y%20quiero%20hacer%20el%20upgrade%20a%20la%20Mentor%C3%ADa%201%20a%201"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-neutral-900 hover:bg-violet-600 text-white text-xs font-bold transition-colors"
+              >
+                Solicitar upgrade <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
         </div>
       )}
     </div>

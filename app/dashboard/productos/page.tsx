@@ -141,6 +141,11 @@ export default function ProductosPage() {
 
   // Manual Sale Modal States
   const [isManualModalOpen, setIsManualModalOpen] = useState(false)
+  const [buyerMode, setBuyerMode] = useState<"existing" | "new">("existing")
+  const [newBuyerName, setNewBuyerName] = useState("")
+  const [newBuyerEmail, setNewBuyerEmail] = useState("")
+  const [newBuyerPhone, setNewBuyerPhone] = useState("")
+  const [manualAccessScope, setManualAccessScope] = useState<"FULL" | "COURSE_ONLY">("FULL")
   const [selectedStudentId, setSelectedStudentId] = useState("")
   const [selectedProductId, setSelectedProductId] = useState("")
   const [manualAmount, setManualAmount] = useState("")
@@ -472,8 +477,16 @@ export default function ProductosPage() {
 
   const handleRegisterManualSale = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedStudentId || !selectedProductId || !manualAmount.trim()) {
-      toast("Por favor selecciona un alumno, un producto y el monto pagado.", "error")
+    if (!selectedProductId || !manualAmount.trim()) {
+      toast("Por favor selecciona un producto y el monto pagado.", "error")
+      return
+    }
+    if (buyerMode === "existing" && !selectedStudentId) {
+      toast("Por favor selecciona un alumno.", "error")
+      return
+    }
+    if (buyerMode === "new" && (!newBuyerName.trim() || !newBuyerEmail.trim())) {
+      toast("Ingresa el nombre y correo del comprador.", "error")
       return
     }
 
@@ -481,6 +494,58 @@ export default function ProductosPage() {
     try {
       const prod = products.find(p => p.id === selectedProductId)
       if (!prod) throw new Error("Producto no encontrado.")
+
+      let targetStudentId = selectedStudentId
+      if (buyerMode === "new") {
+        const cleanEmail = newBuyerEmail.trim().toLowerCase()
+        const { data: existingUser } = await supabase
+          .from("User")
+          .select("id")
+          .eq("email", cleanEmail)
+          .maybeSingle()
+
+        if (existingUser) {
+          const { data: existingSt } = await supabase
+            .from("StudentProfile")
+            .select("id")
+            .eq("user_id", existingUser.id)
+            .maybeSingle()
+          if (existingSt) targetStudentId = existingSt.id
+        }
+
+        if (!targetStudentId) {
+          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+          const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+          const res = await fetch(`${supabaseUrl}/functions/v1/create-student`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: anonKey || "",
+              Authorization: `Bearer ${anonKey}`,
+            },
+            body: JSON.stringify({
+              email: cleanEmail,
+              password: "student123",
+              name: newBuyerName.trim(),
+              phone: newBuyerPhone.trim(),
+              teacher_id: profile?.teacherProfileId,
+              modalidad: "Online",
+              skipPush: true,
+            }),
+          })
+          const resJson = await res.json().catch(() => ({}))
+          if (!res.ok || !resJson?.userId) {
+            throw new Error(resJson?.error || "No se pudo crear la cuenta del alumno.")
+          }
+          const { data: createdSt } = await supabase
+            .from("StudentProfile")
+            .select("id")
+            .eq("user_id", resJson.userId)
+            .maybeSingle()
+          if (!createdSt) throw new Error("Alumno creado sin perfil de estudiante.")
+          targetStudentId = createdSt.id
+        }
+      }
 
       // Calculate expiration date for subscription plans
       let subscription_expires_at: string | null = null
@@ -495,12 +560,13 @@ export default function ProductosPage() {
       const { data, error } = await supabase
         .from("Purchase")
         .insert({
-          student_id: selectedStudentId,
+          student_id: targetStudentId,
           product_id: selectedProductId,
           teacher_id: profile?.teacherProfileId,
           amount_paid: parseInt(manualAmount, 10),
           payment_method: paymentMethod,
-          status: "COMPLETED"
+          status: "COMPLETED",
+          access_scope: prod.type === "COURSE" ? manualAccessScope : "FULL",
         })
         .select(`
           id,
@@ -541,7 +607,7 @@ export default function ProductosPage() {
             status: "ACTIVE",
             subscription_expires_at: subscription_expires_at
           })
-          .eq("id", selectedStudentId)
+          .eq("id", targetStudentId)
       }
 
       setPurchases(prev => [data as any, ...prev])
@@ -550,12 +616,12 @@ export default function ProductosPage() {
       const { data: allPayments } = await supabase
         .from("Payment")
         .select("amount")
-        .eq("student_id", selectedStudentId)
+        .eq("student_id", targetStudentId)
 
       const { data: allPurchases } = await supabase
         .from("Purchase")
         .select("amount_paid")
-        .eq("student_id", selectedStudentId)
+        .eq("student_id", targetStudentId)
 
       const totalLtv = 
         (allPayments || []).reduce((sum, p) => sum + Number(p.amount || 0), 0) +
@@ -564,11 +630,16 @@ export default function ProductosPage() {
       await supabase
         .from("StudentProfile")
         .update({ lifetime_value: totalLtv })
-        .eq("id", selectedStudentId)
+        .eq("id", targetStudentId)
 
       toast("¡Venta manual registrada exitosamente! Suscripción y accesos activos al instante.", "success")
       
       // Reset Modal Form & Close
+      setBuyerMode("existing")
+      setNewBuyerName("")
+      setNewBuyerEmail("")
+      setNewBuyerPhone("")
+      setManualAccessScope("FULL")
       setSelectedStudentId("")
       setSelectedProductId("")
       setManualAmount("")
@@ -1182,26 +1253,105 @@ export default function ProductosPage() {
             </div>
 
             <form onSubmit={handleRegisterManualSale} className="space-y-4 overflow-y-auto pr-1">
-              <div>
-                <label className="text-[9px] font-black text-neutral-400 uppercase tracking-widest block mb-1.5 pl-1">Selecciona al Alumno *</label>
-                <select
-                  required
-                  value={selectedStudentId}
-                  onChange={e => setSelectedStudentId(e.target.value)}
-                  className="w-full px-4 py-3 bg-neutral-50 border border-neutral-100 rounded-2xl outline-none focus:border-indigo-400 focus:bg-white text-xs font-semibold text-neutral-800 transition-all"
+              <div className="grid grid-cols-2 gap-2 p-1 bg-neutral-100 rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => setBuyerMode("existing")}
+                  className={`py-2 rounded-xl text-[11px] font-bold transition-all ${
+                    buyerMode === "existing" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500"
+                  }`}
                 >
-                  <option value="">-- Elige un Alumno del CRM --</option>
-                  {students.map(s => {
-                    const name = s.User?.name || "Sin Nombre"
-                    const email = s.User?.email || "Sin email"
-                    return (
-                      <option key={s.id} value={s.id}>
-                        {name} ({email})
-                      </option>
-                    )
-                  })}
-                </select>
+                  Alumno existente
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBuyerMode("new")}
+                  className={`py-2 rounded-xl text-[11px] font-bold transition-all ${
+                    buyerMode === "new" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500"
+                  }`}
+                >
+                  Nuevo comprador
+                </button>
               </div>
+
+              {buyerMode === "existing" ? (
+                <div>
+                  <label className="text-[9px] font-black text-neutral-400 uppercase tracking-widest block mb-1.5 pl-1">Selecciona al Alumno *</label>
+                  <select
+                    required
+                    value={selectedStudentId}
+                    onChange={e => setSelectedStudentId(e.target.value)}
+                    className="w-full px-4 py-3 bg-neutral-50 border border-neutral-100 rounded-2xl outline-none focus:border-indigo-400 focus:bg-white text-xs font-semibold text-neutral-800 transition-all"
+                  >
+                    <option value="">-- Elige un Alumno del CRM --</option>
+                    {students.map(s => {
+                      const name = s.User?.name || "Sin Nombre"
+                      const email = s.User?.email || "Sin email"
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {name} ({email})
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={newBuyerName}
+                    onChange={e => setNewBuyerName(e.target.value)}
+                    placeholder="Nombre completo *"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-2xl outline-none focus:border-indigo-400 focus:bg-white text-xs font-semibold text-neutral-800"
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={newBuyerEmail}
+                    onChange={e => setNewBuyerEmail(e.target.value)}
+                    placeholder="Correo electrónico *"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-2xl outline-none focus:border-indigo-400 focus:bg-white text-xs font-semibold text-neutral-800"
+                  />
+                  <input
+                    type="tel"
+                    value={newBuyerPhone}
+                    onChange={e => setNewBuyerPhone(e.target.value)}
+                    placeholder="WhatsApp / Teléfono (opcional)"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-100 rounded-2xl outline-none focus:border-indigo-400 focus:bg-white text-xs font-semibold text-neutral-800"
+                  />
+                </div>
+              )}
+
+              {products.find(p => p.id === selectedProductId)?.type === "COURSE" && (
+                <div>
+                  <label className="text-[9px] font-black text-neutral-400 uppercase tracking-widest block mb-1.5 pl-1">Nivel de Acceso</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setManualAccessScope("FULL")}
+                      className={`py-2 px-3 rounded-xl border text-[11px] font-bold transition-all ${
+                        manualAccessScope === "FULL"
+                          ? "bg-violet-50 border-violet-400 text-violet-700"
+                          : "bg-white border-neutral-200 text-neutral-500"
+                      }`}
+                    >
+                      Mentoría 1 a 1 (Full)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualAccessScope("COURSE_ONLY")}
+                      className={`py-2 px-3 rounded-xl border text-[11px] font-bold transition-all ${
+                        manualAccessScope === "COURSE_ONLY"
+                          ? "bg-amber-50 border-amber-400 text-amber-700"
+                          : "bg-white border-neutral-200 text-neutral-500"
+                      }`}
+                    >
+                      Solo Curso (B2B)
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="text-[9px] font-black text-neutral-400 uppercase tracking-widest block mb-1.5 pl-1">Selecciona el Producto / Plan *</label>
