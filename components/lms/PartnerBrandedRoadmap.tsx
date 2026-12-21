@@ -262,24 +262,24 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans pb-16">
       {/* KHORA HEADER BRANDEADO */}
-      <header className="bg-white border-b border-neutral-200/80 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center font-black text-base shadow-sm flex-shrink-0">
+      <header className="bg-white/95 backdrop-blur-md border-b border-neutral-200/80 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center font-black text-sm sm:text-base shadow-sm flex-shrink-0">
               K
             </div>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-sm font-black tracking-tight text-neutral-900">Khora</span>
-              <span className="text-neutral-300">×</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="hidden xs:inline sm:inline text-sm font-black tracking-tight text-neutral-900">Khora</span>
+              <span className="hidden xs:inline sm:inline text-neutral-300">×</span>
               {partner.logoSrc ? (
                 <img
                   src={partner.logoSrc}
                   alt={partner.name}
-                  className="h-8 w-auto object-contain flex-shrink-0"
+                  className="h-7 sm:h-8 w-auto object-contain flex-shrink-0"
                 />
               ) : (
-                <div className="bg-black text-white px-2.5 py-1 rounded-md leading-none flex-shrink-0">
-                  <span className="text-[10px] font-black tracking-widest uppercase">
+                <div className="bg-black text-white px-2 sm:px-2.5 py-1 rounded-md leading-none flex-shrink-0">
+                  <span className="text-[9px] sm:text-[10px] font-black tracking-widest uppercase">
                     {partner.shortLabel}
                   </span>
                 </div>
@@ -290,39 +290,42 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-shrink-0">
             {activeLesson ? (
               <button
                 type="button"
                 onClick={() => setActiveLessonId(null)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 text-white text-xs font-bold hover:bg-violet-600 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-neutral-900 text-white text-[11px] sm:text-xs font-bold hover:bg-violet-600 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                Volver al Roadmap
+                <span className="hidden sm:inline">Volver al Roadmap</span>
+                <span className="sm:hidden">Roadmap</span>
               </button>
             ) : (
-              <div className="inline-flex items-center bg-neutral-100 rounded-xl p-1 gap-1">
+              <div className="inline-flex items-center bg-neutral-100 rounded-xl p-1 gap-0.5 sm:gap-1">
                 <button
                   type="button"
                   onClick={() => setViewMode("netflix")}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                     viewMode === "netflix"
                       ? "bg-white text-neutral-950 shadow-sm"
                       : "text-neutral-500 hover:text-neutral-900"
                   }`}
                 >
-                  <LayoutGrid className="w-3.5 h-3.5" /> Serie
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Serie</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                     viewMode === "list"
                       ? "bg-white text-neutral-950 shadow-sm"
                       : "text-neutral-500 hover:text-neutral-900"
                   }`}
                 >
-                  <List className="w-3.5 h-3.5" /> Lista
+                  <List className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Lista</span>
                 </button>
               </div>
             )}
@@ -330,42 +333,42 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-5 sm:space-y-6">
         {activeLesson ? (
           /* ================= REPRODUCTOR CINEMA DE KHORA ================= */
-          <div className="rounded-[32px] bg-neutral-950 text-white p-5 sm:p-7 shadow-2xl border border-neutral-800/80 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="-mx-4 sm:mx-0 rounded-none sm:rounded-[32px] bg-neutral-950 text-white p-4 sm:p-7 shadow-2xl border-y sm:border border-neutral-800/80 space-y-4 sm:space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <button
                 type="button"
                 onClick={() => setActiveLessonId(null)}
-                className="inline-flex items-center gap-2 text-neutral-300 hover:text-white text-xs font-black uppercase tracking-widest transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-neutral-300 hover:text-white text-[11px] sm:text-xs font-black uppercase tracking-widest transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                Volver a Mi Programa
+                Volver
               </button>
 
               <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full bg-white/10 text-neutral-300 text-[11px] font-bold">
-                  Clase {activeIndex + 1} de {flatLessons.length}
+                <span className="px-2.5 sm:px-3 py-1 rounded-full bg-white/10 text-neutral-300 text-[10px] sm:text-[11px] font-bold">
+                  {activeIndex + 1} / {flatLessons.length}
                 </span>
                 {activeLesson.pdf_url && (
                   <a
                     href={activeLesson.pdf_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-1.5 rounded-full text-xs font-bold text-white transition-colors"
+                    className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 border border-white/15 px-3 sm:px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-bold text-white transition-colors"
                   >
                     <FileText className="w-3.5 h-3.5 text-violet-300" />
-                    Partitura PDF
+                    PDF
                     <Download className="w-3 h-3 opacity-70" />
                   </a>
                 )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
               <div className="lg:col-span-8 space-y-4">
-                <div className="w-full aspect-video bg-black rounded-[24px] overflow-hidden shadow-2xl border border-white/10">
+                <div className="w-full aspect-video bg-black rounded-2xl sm:rounded-[24px] overflow-hidden shadow-2xl border border-white/10">
                   {activeLesson.video_url ? (
                     <VideoPlayer
                       key={activeLesson.id}
@@ -523,19 +526,31 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
         ) : (
           /* ================= ROADMAP LMS DE KHORA BRANDEADO ================= */
           <>
-            <div className="relative overflow-hidden rounded-[32px] bg-neutral-950 text-white shadow-2xl border border-neutral-800/80">
+            <div className="relative overflow-hidden rounded-3xl sm:rounded-[32px] bg-neutral-950 text-white shadow-2xl border border-neutral-800/80">
               {nextLesson && thumbs[nextLesson.id] && (
-                <div className="hidden md:block absolute inset-y-0 right-0 w-[56%] pointer-events-none">
-                  <img
-                    src={thumbs[nextLesson.id]}
-                    alt={cleanLessonTitle(nextLesson.title)}
-                    className="w-full h-full object-cover object-center opacity-80"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/75 to-transparent" />
-                </div>
+                <>
+                  {/* Mobile 16:9 top thumbnail */}
+                  <div className="md:hidden relative aspect-video w-full overflow-hidden">
+                    <img
+                      src={thumbs[nextLesson.id]}
+                      alt={cleanLessonTitle(nextLesson.title)}
+                      className="w-full h-full object-cover opacity-85"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/30 to-transparent" />
+                  </div>
+                  {/* Desktop right-side thumbnail */}
+                  <div className="hidden md:block absolute inset-y-0 right-0 w-[56%] pointer-events-none">
+                    <img
+                      src={thumbs[nextLesson.id]}
+                      alt={cleanLessonTitle(nextLesson.title)}
+                      className="w-full h-full object-cover object-center opacity-80"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/75 to-transparent" />
+                  </div>
+                </>
               )}
 
-              <div className="relative z-10 p-7 sm:p-10 md:p-12 max-w-xl space-y-6">
+              <div className="relative z-10 p-5 sm:p-10 md:p-12 max-w-xl space-y-5 sm:space-y-6">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-600 text-white text-[10px] font-black uppercase tracking-widest">
                     {completedCount > 0 ? "Continuar viendo" : "Empieza aquí"}
@@ -546,24 +561,24 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
+                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-violet-300">
                     {courseTitle}
                   </p>
-                  <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+                  <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
                     {nextLesson ? cleanLessonTitle(nextLesson.title) : courseTitle}
                   </h1>
-                  <p className="text-sm text-neutral-300 leading-relaxed max-w-xl">
+                  <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-xl">
                     {nextLesson?.moduleTitle}. Avanza a tu ritmo con clases grabadas de 15 minutos
                     y partituras descargables en PDF.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
                   {nextLesson && (
                     <button
                       type="button"
                       onClick={() => setActiveLessonId(nextLesson.id)}
-                      className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-xs uppercase tracking-wider transition-all shadow-lg cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-xs uppercase tracking-wider transition-all shadow-lg cursor-pointer"
                     >
                       <Play className="w-4 h-4 fill-current" />
                       {(progress.playback[nextLesson.id]?.seconds || 0) > 10 &&
@@ -576,7 +591,7 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                   <button
                     type="button"
                     onClick={() => setShowUpgradeModal(true)}
-                    className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-neutral-300 border border-white/10 font-bold text-xs transition-all cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/5 hover:bg-white/10 text-neutral-300 border border-white/10 font-bold text-xs transition-all cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                     Subir video de práctica
@@ -602,8 +617,8 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
             </div>
 
             {/* FRANJA DE ACOMPAÑAMIENTO */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white border border-neutral-200/80 rounded-[24px] p-5 flex items-center justify-between gap-4 shadow-sm">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+              <div className="bg-white border border-neutral-200/80 rounded-2xl sm:rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-sm">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center flex-shrink-0">
                     <Calendar className="w-5 h-5" />
@@ -612,7 +627,7 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                     <h2 className="text-sm font-black text-neutral-900">
                       Tu Sesión de Revisión 1 a 1
                     </h2>
-                    <p className="text-xs text-neutral-500 truncate">
+                    <p className="text-xs text-neutral-500 sm:truncate">
                       20 min semanales para corregir lo que subiste en video
                     </p>
                   </div>
@@ -620,7 +635,7 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                 <button
                   type="button"
                   onClick={() => setShowUpgradeModal(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-100 hover:bg-amber-50 text-neutral-600 hover:text-amber-800 border border-neutral-200/80 text-xs font-bold transition-colors flex-shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-xl bg-neutral-100 hover:bg-amber-50 text-neutral-600 hover:text-amber-800 border border-neutral-200/80 text-xs font-bold transition-colors flex-shrink-0 w-full sm:w-auto cursor-pointer"
                 >
                   <Lock className="w-3.5 h-3.5 text-amber-500" />
                   Upgrade 1 a 1
@@ -628,7 +643,7 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
               </div>
 
               <div
-                className={`${partner.accentLightBgClass} border ${partner.accentBorderClass} rounded-[24px] p-5 flex items-center justify-between gap-4`}
+                className={`${partner.accentLightBgClass} border ${partner.accentBorderClass} rounded-2xl sm:rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
@@ -640,14 +655,14 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                     <h2 className="text-sm font-black text-neutral-900">
                       Beneficio {partner.name}
                     </h2>
-                    <p className="text-xs text-neutral-700 truncate">{partner.promoText}</p>
+                    <p className="text-xs text-neutral-700 sm:truncate">{partner.promoText}</p>
                   </div>
                 </div>
                 <a
                   href={partner.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 ${partner.accentBgClass} hover:opacity-90 text-white rounded-xl text-xs font-bold transition-opacity flex-shrink-0`}
+                  className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 ${partner.accentBgClass} hover:opacity-90 text-white rounded-xl text-xs font-bold transition-opacity flex-shrink-0 w-full sm:w-auto`}
                 >
                   Ir a tienda <ExternalLink className="w-3.5 h-3.5" />
                 </a>
@@ -669,7 +684,7 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                   </div>
 
                   {viewMode === "netflix" ? (
-                    <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+                    <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x">
                       {mod.lessons.map((lesson, lIdx) => {
                         const isDone = completedSet.has(lesson.id)
                         const thumb = thumbs[lesson.id]
