@@ -525,17 +525,17 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
           <>
             <div className="relative overflow-hidden rounded-[32px] bg-neutral-950 text-white shadow-2xl border border-neutral-800/80">
               {nextLesson && thumbs[nextLesson.id] && (
-                <div className="absolute inset-y-0 right-0 w-full md:w-[62%] pointer-events-none">
+                <div className="hidden md:block absolute inset-y-0 right-0 w-[56%] pointer-events-none">
                   <img
                     src={thumbs[nextLesson.id]}
                     alt={cleanLessonTitle(nextLesson.title)}
-                    className="w-full h-full object-cover opacity-65"
+                    className="w-full h-full object-cover object-center opacity-80"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/60 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/75 to-transparent" />
                 </div>
               )}
 
-              <div className="relative z-10 p-7 sm:p-10 md:p-12 max-w-2xl space-y-6">
+              <div className="relative z-10 p-7 sm:p-10 md:p-12 max-w-xl space-y-6">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-600 text-white text-[10px] font-black uppercase tracking-widest">
                     {completedCount > 0 ? "Continuar viendo" : "Empieza aquí"}
@@ -661,8 +661,8 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                   <div className="flex items-end justify-between gap-4">
                     <div>
                       <span className="text-[10px] font-black uppercase tracking-widest text-violet-600">
-                        Etapa {mIdx + 1} · {mod.lessons.filter((l) => completedSet.has(l.id)).length}/
-                        {mod.lessons.length}
+                        Módulo {mIdx + 1} · {mod.lessons.filter((l) => completedSet.has(l.id)).length}/
+                        {mod.lessons.length} completadas
                       </span>
                       <h2 className="text-lg font-black text-neutral-900">{mod.title}</h2>
                     </div>
@@ -698,13 +698,28 @@ export default function PartnerBrandedRoadmap({ partner }: { partner: PartnerBra
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                 />
                               ) : (
-                                <div className="w-full h-full bg-gradient-to-br from-neutral-900 to-violet-950 flex items-center justify-center">
-                                  <Play className="w-8 h-8 text-white/60" />
+                                <div className="w-full h-full bg-gradient-to-br from-neutral-950 via-neutral-900 to-violet-950/90 p-4 flex flex-col justify-between relative">
+                                  <div className="absolute right-3 bottom-1 text-5xl font-black text-white/[0.07] select-none leading-none">
+                                    {String(lIdx + 1).padStart(2, "0")}
+                                  </div>
+                                  <span className="text-[9px] font-black uppercase tracking-widest text-violet-300/80 truncate pr-8">
+                                    Módulo {mIdx + 1}
+                                  </span>
+                                  <div className="flex items-center justify-between gap-2 relative z-10">
+                                    <p className="text-xs font-bold text-white/90 line-clamp-2 leading-snug">
+                                      {cleanLessonTitle(lesson.title)}
+                                    </p>
+                                    <span className="w-8 h-8 rounded-full bg-white/15 group-hover:bg-violet-600 text-white flex items-center justify-center flex-shrink-0 transition-colors">
+                                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                                    </span>
+                                  </div>
                                 </div>
                               )}
-                              <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-black">
-                                Clase {lIdx + 1}
-                              </div>
+                              {thumb && (
+                                <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-black">
+                                  {String(mIdx + 1)}.{lIdx + 1}
+                                </div>
+                              )}
                               {isDone && (
                                 <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
