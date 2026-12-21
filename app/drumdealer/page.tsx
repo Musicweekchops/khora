@@ -376,7 +376,7 @@ export default function DrumDealerKhoraPage() {
                     </p>
                   </div>
                   <a
-                    href="https://www.drumdealerpercusion.cl"
+                    href="https://drumdealer.cl"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-neutral-950 text-xs font-bold flex-shrink-0 w-fit hover:bg-neutral-200 transition-colors"
@@ -616,7 +616,7 @@ export default function DrumDealerKhoraPage() {
                   </div>
                 </div>
                 <a
-                  href="https://www.drumdealerpercusion.cl"
+                  href="https://drumdealer.cl"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1b4d2e] hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-colors flex-shrink-0"
