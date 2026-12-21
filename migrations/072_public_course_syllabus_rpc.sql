@@ -1,4 +1,7 @@
--- Migración 072: RPC público para temario B2C (/curso) y muestra funcional para tiendas (/drumdealer)
+-- Migración 072: Asegurar columna pdf_url en Lesson + RPCs públicos para /curso y /drumdealer
+
+ALTER TABLE public."Lesson"
+  ADD COLUMN IF NOT EXISTS pdf_url TEXT;
 
 CREATE OR REPLACE FUNCTION public.get_public_course_syllabus(p_product_id UUID DEFAULT NULL)
 RETURNS JSONB
@@ -43,7 +46,7 @@ BEGIN
                 'id', l.id,
                 'title', l.title,
                 'sort_order', l.sort_order,
-                'has_pdf', (l.pdf_url IS NOT NULL AND l.pdf_url <> ''),
+                'has_pdf', (COALESCE(to_jsonb(l)->>'pdf_url', '') <> ''),
                 'preview_video_url', CASE WHEN m.sort_order <= 1 AND l.sort_order <= 1 THEN l.video_url ELSE NULL END
               )
               ORDER BY l.sort_order ASC
@@ -115,7 +118,7 @@ BEGIN
                 'title', l.title,
                 'description', l.description,
                 'video_url', l.video_url,
-                'pdf_url', l.pdf_url,
+                'pdf_url', to_jsonb(l)->>'pdf_url',
                 'sort_order', l.sort_order
               )
               ORDER BY l.sort_order ASC
