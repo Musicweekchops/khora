@@ -1,0 +1,78 @@
+-- Migración 072: RPC público para mostrar temario B2C de cursos activos sin exponer URLs privadas
+
+CREATE OR REPLACE FUNCTION public.get_public_course_syllabus(p_product_id UUID DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_product RECORD;
+  v_modules JSONB;
+BEGIN
+  IF p_product_id IS NOT NULL THEN
+    SELECT id, teacher_id, title, description, price, is_active
+    INTO v_product
+    FROM public."Product"
+    WHERE id = p_product_id AND type = 'COURSE' AND is_active = true
+    LIMIT 1;
+  ELSE
+    SELECT id, teacher_id, title, description, price, is_active
+    INTO v_product
+    FROM public."Product"
+    WHERE type = 'COURSE' AND is_active = true
+    ORDER BY created_at DESC
+    LIMIT 1;
+  END IF;
+
+  IF v_product IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', m.id,
+        'title', m.title,
+        'description', m.description,
+        'sort_order', m.sort_order,
+        'lessons', COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', l.id,
+                'title', l.title,
+                'sort_order', l.sort_order,
+                'has_pdf', (l.pdf_url IS NOT NULL AND l.pdf_url <> ''),
+                'preview_video_url', CASE WHEN m.sort_order <= 1 AND l.sort_order <= 1 THEN l.video_url ELSE NULL END
+              )
+              ORDER BY l.sort_order ASC
+            )
+            FROM public."Lesson" l
+            WHERE l.module_id = m.id
+          ),
+          '[]'::jsonb
+        )
+      )
+      ORDER BY m.sort_order ASC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_modules
+  FROM public."Module" m
+  WHERE m.product_id = v_product.id;
+
+  RETURN jsonb_build_object(
+    'product', jsonb_build_object(
+      'id', v_product.id,
+      'teacher_id', v_product.teacher_id,
+      'title', v_product.title,
+      'description', v_product.description,
+      'price', v_product.price
+    ),
+    'modules', v_modules
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_public_course_syllabus(UUID) TO anon, authenticated;
