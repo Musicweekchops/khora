@@ -1,4 +1,4 @@
--- Migración 072: RPC público para mostrar temario B2C de cursos activos sin exponer URLs privadas
+-- Migración 072: RPC público para temario B2C (/curso) y muestra funcional para tiendas (/drumdealer)
 
 CREATE OR REPLACE FUNCTION public.get_public_course_syllabus(p_product_id UUID DEFAULT NULL)
 RETURNS JSONB
@@ -76,3 +76,74 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.get_public_course_syllabus(UUID) TO anon, authenticated;
+
+-- RPC funcional para la muestra interactiva de tiendas aliadas (ej. /drumdealer)
+CREATE OR REPLACE FUNCTION public.get_partner_demo_course()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_product RECORD;
+  v_modules JSONB;
+BEGIN
+  SELECT id, teacher_id, title, description, price
+  INTO v_product
+  FROM public."Product"
+  WHERE type = 'COURSE' AND is_active = true
+  ORDER BY created_at DESC
+  LIMIT 1;
+
+  IF v_product IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', m.id,
+        'title', m.title,
+        'description', m.description,
+        'sort_order', m.sort_order,
+        'lessons', COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', l.id,
+                'module_id', l.module_id,
+                'title', l.title,
+                'description', l.description,
+                'video_url', l.video_url,
+                'pdf_url', l.pdf_url,
+                'sort_order', l.sort_order
+              )
+              ORDER BY l.sort_order ASC
+            )
+            FROM public."Lesson" l
+            WHERE l.module_id = m.id
+          ),
+          '[]'::jsonb
+        )
+      )
+      ORDER BY m.sort_order ASC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_modules
+  FROM public."Module" m
+  WHERE m.product_id = v_product.id;
+
+  RETURN jsonb_build_object(
+    'product', jsonb_build_object(
+      'id', v_product.id,
+      'title', v_product.title,
+      'description', v_product.description,
+      'price', v_product.price
+    ),
+    'modules', v_modules
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_partner_demo_course() TO anon, authenticated;
