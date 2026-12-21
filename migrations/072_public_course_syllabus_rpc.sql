@@ -19,9 +19,9 @@ BEGIN
   ELSE
     SELECT id, teacher_id, title, description, price, is_active
     INTO v_product
-    FROM public."Product"
-    WHERE type = 'COURSE' AND is_active = true
-    ORDER BY created_at DESC
+    FROM public."Product" p
+    WHERE p.type = 'COURSE' AND p.is_active = true
+    ORDER BY EXISTS (SELECT 1 FROM public."Module" m WHERE m.product_id = p.id) DESC, p.created_at DESC
     LIMIT 1;
   END IF;
 
@@ -90,9 +90,9 @@ DECLARE
 BEGIN
   SELECT id, teacher_id, title, description, price
   INTO v_product
-  FROM public."Product"
-  WHERE type = 'COURSE' AND is_active = true
-  ORDER BY created_at DESC
+  FROM public."Product" p
+  WHERE p.type = 'COURSE' AND p.is_active = true
+  ORDER BY EXISTS (SELECT 1 FROM public."Module" m WHERE m.product_id = p.id) DESC, p.created_at DESC
   LIMIT 1;
 
   IF v_product IS NULL THEN

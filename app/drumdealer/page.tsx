@@ -56,6 +56,61 @@ function formatTimeShort(sec: number): string {
 
 const PROGRESS_KEY = "khora_drumdealer_demo_progress_v1"
 
+const FALLBACK_MODULES: DemoModule[] = [
+  {
+    id: "m1",
+    title: "Bienvenida al curso",
+    description: "Postura, agarre de baquetas y primeros movimientos.",
+    sort_order: 1,
+    lessons: [
+      { id: "l1", module_id: "m1", title: "Introducción al curso", description: null, video_url: "", pdf_url: null, sort_order: 1 },
+      { id: "l2", module_id: "m1", title: "Primeros Pasos · Nomenclatura Básica", description: null, video_url: "", pdf_url: null, sort_order: 2 },
+    ],
+  },
+  {
+    id: "m2",
+    title: "Etapa 1 · Primeros Pasos",
+    description: "Contar compases y coordinar tu pulso desde el día uno.",
+    sort_order: 2,
+    lessons: [
+      { id: "l3", module_id: "m2", title: "Contar Compases · Organiza tu Ritmo", description: null, video_url: "", pdf_url: null, sort_order: 1 },
+      { id: "l4", module_id: "m2", title: "Eliminación del Bombo en el Tiempo 1", description: null, video_url: "", pdf_url: null, sort_order: 2 },
+    ],
+  },
+  {
+    id: "m3",
+    title: "Etapa 2 · Disociaciones e Independencia",
+    description: "Control del Hi-Hat y separación entre manos y pies.",
+    sort_order: 3,
+    lessons: [
+      { id: "l5", module_id: "m3", title: "Disociaciones · Uso del Hi-Hat en Negras", description: null, video_url: "", pdf_url: null, sort_order: 1 },
+      { id: "l6", module_id: "m3", title: "Continuación del Hi-Hat en Negras", description: null, video_url: "", pdf_url: null, sort_order: 2 },
+    ],
+  },
+  {
+    id: "m4",
+    title: "Etapa 3 · Rudimentos y Fills",
+    description: "Golpes simples, dobles, paradiddles y primeros cortes.",
+    sort_order: 4,
+    lessons: [
+      { id: "l7", module_id: "m4", title: "Rudimentos Básicos · Single, Double y Paradiddles", description: null, video_url: "", pdf_url: null, sort_order: 1 },
+      { id: "l8", module_id: "m4", title: "Fills de 1 Tiempo con Single Stroke Roll", description: null, video_url: "", pdf_url: null, sort_order: 2 },
+      { id: "l9", module_id: "m4", title: "Fills de Dos Tiempos · Creatividad", description: null, video_url: "", pdf_url: null, sort_order: 3 },
+    ],
+  },
+  {
+    id: "m5",
+    title: "Etapa 4 · Desplazamiento del Bombo y Cierre",
+    description: "Grooves musicales aplicando todo lo aprendido.",
+    sort_order: 5,
+    lessons: [
+      { id: "l10", module_id: "m5", title: "Desplazamientos de Bombo · Control y Precisión", description: null, video_url: "", pdf_url: null, sort_order: 1 },
+      { id: "l11", module_id: "m5", title: "Desplazamientos sobre Grooves · Aplicación", description: null, video_url: "", pdf_url: null, sort_order: 2 },
+      { id: "l12", module_id: "m5", title: "Cierre de Curso · Siguientes Pasos", description: null, video_url: "", pdf_url: null, sort_order: 3 },
+    ],
+  },
+]
+
 interface ProgressState {
   completedIds: string[]
   playback: Record<string, { seconds: number; duration?: number }>
@@ -76,7 +131,7 @@ function loadDemoProgress(): ProgressState {
 
 export default function DrumDealerKhoraPage() {
   const [courseTitle, setCourseTitle] = useState("Curso efectivo para tocar batería")
-  const [modules, setModules] = useState<DemoModule[]>([])
+  const [modules, setModules] = useState<DemoModule[]>(FALLBACK_MODULES)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [viewMode, setViewMode] = useState<"netflix" | "list">("netflix")
@@ -98,8 +153,10 @@ export default function DrumDealerKhoraPage() {
       if (!error && data?.product) {
         setCourseTitle(data.product.title || "Curso efectivo para tocar batería")
         const mods = (data.modules || []) as DemoModule[]
-        setModules(mods)
-        loadThumbnails(mods.flatMap((m) => m.lessons))
+        if (mods.length > 0) {
+          setModules(mods)
+          loadThumbnails(mods.flatMap((m) => m.lessons))
+        }
       }
     } finally {
       setLoading(false)
