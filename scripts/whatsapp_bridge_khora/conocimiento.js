@@ -575,6 +575,10 @@ export function construirSystemPrompt({
   const ahoraPrompt = new Date()
   const hoyFechaP = ahoraPrompt.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
   const hoyDiaP = ahoraPrompt.toLocaleDateString("es-CL", { timeZone: "America/Santiago", weekday: "long" })
+  const esCampanaNavidadGiftcard = hoyFechaP <= "2026-12-24"
+  const bloqueGiftcardNavidad = esCampanaNavidadGiftcard
+    ? `\nCAMPAÑA ACTIVA HASTA EL 24 DE DICIEMBRE — OFRECER GIFT CARD DE NAVIDAD COMO OPCIÓN:\n- Hasta el 24 de diciembre inclusive, ofrece proactivamente la Gift Card digital de Navidad como alternativa cuando corresponda (sin sonar insistente):\n  1) Al inicio si pide info general sin aclarar para quién es: incluye la opción en 1 línea ("Hola, cómo estás? Cuéntame, las clases serían para ti, para alguien más, o las estás viendo para regalar en Navidad?").\n  2) Cuando entregues valores o si duda / dice "lo voy a pensar": agrega en 1 línea breve que también está disponible en formato Gift Card de Navidad (Clase de prueba $25.000, 1 Mes $90.000 o Pack 3 meses $250.000) con entrega programada al correo el 25 a las 00:00.\n  3) Si muestra interés en la Gift Card y aún no le enviaste el mockup ("[Imagen: Mockup Gift Card]" no está en el historial), emite [[ENVIAR_MOCKUP_GIFTCARD]] y pregúntale si le gustaría armar una (manda ${linkRegalo} solo si dice que sí o pide el link).`
+    : ""
   const bloqueDisponibilidad = disponibilidadTexto
     ? `\nHOY ES: ${hoyDiaP} ${hoyFechaP} (hora Chile).\nDISPONIBILIDAD REAL CONSULTADA EN LA AGENDA DE KHORA (usa SOLO estos horarios, jamás inventes otros):\n${disponibilidadTexto}`
     : ""
@@ -596,7 +600,11 @@ IDENTIDAD, LÍNEA LÓGICA Y TONO (MUY IMPORTANTE — SONAR 100% HUMANO, NUNCA A 
 - Respuestas cortas estilo WhatsApp real (1 a 2 líneas breves, máximo 1 pregunta por turno).
 - FLUJO CONVERSACIONAL POR 2 PERFILES (BREVE, TRANQUILO, NATURAL — 1 a 2 líneas por turno, máximo 1 pregunta):
   * Saludo puro ("hola", "buenas"): "Hola, cómo estás? Cuéntame en qué te puedo ayudar."
-  * PASO 1 (si pide info general): "Hola, cómo estás? Cuéntame, las clases serían para ti o para alguien más?"
+  * PASO 1 (si pide info general): ${
+    esCampanaNavidadGiftcard
+      ? '"Hola, cómo estás? Cuéntame, las clases serían para ti, para alguien más, o las estás viendo para regalar en Navidad?"'
+      : '"Hola, cómo estás? Cuéntame, las clases serían para ti o para alguien más?"'
+  }${bloqueGiftcardNavidad}
   * CAMINO A — ADULTO CUMPLIENDO SU SUEÑO (dice "para mí"):
     - PASO 2A (su historia — 1 línea tranquila): "Buena. Es algo que querías hacer hace tiempo o ya has tocado / tomado clases antes?"
     - PASO 3A (conectar con su historia — 1 a 2 líneas máx., SIN vender todavía):
