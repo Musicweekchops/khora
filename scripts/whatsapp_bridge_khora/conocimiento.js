@@ -63,6 +63,20 @@ CARTA DE RESCATE — FORMATO QUINCENAL (SOLO ACTIVADA POR EL SISTEMA EN ESTE TUR
   "Entiendo perfecto. Si el semanal se te hace pesado por presupuesto o tiempo ahora, también tengo formato quincenal (2 clases al mes de 1h) por $50.000, con tareas y videos entre clases para que sigas avanzando en la semana intermedia. Se agenda según disponibilidad de la semana. ¿Te acomoda mejor algo así para partir?"
 - Si lo ofreces en este turno, agrega en [[GUARDAR_LEAD]] la frase "rescate quincenal" en el campo resumen para medir el piloto.
 `.trim(),
+
+  apoyo_tecnico_biblioteca: `
+APOYO TÉCNICO DE LA BIBLIOTECA DE ARNALDO (ACTIVADO SOLO PORQUE EL CLIENTE MENCIONÓ UN CONCEPTO TÉCNICO EN ESTE TURNO):
+Usa este respaldo ÚNICAMENTE para responder con criterio real de baterista sobre el concepto que él acaba de mencionar:
+- Lineal (fraseo lineal, grooves lineales, fills lineales): lo trabajas con base en Gary Chaffee (Linear Time Playing y Patrones Rítmicos) y David Garibaldi (Future Sounds), llevándolo directo a grooves y fills musicales. (JAMÁS digas "rudimentos lineales").
+- Subdivisión y vocabulario rítmico: trabajas con The Language of Drumming (Benny Greb), warm-ups de corcheas/fusas y pistas de práctica.
+- Técnica de manos, soltura y repiques/fills: trabajas técnica Push-Pull, los 40 rudimentos (Single/Double Stroke, Paradiddle, Buzz Roll, Flam, Flam Accent) y su aplicación musical en fills con paradiddle.
+- Independencia, disociación y desplazamientos: tienes material propio de desplazamientos de bombo (con Hi-Hat en negras, variaciones de Hi-Hat, ostinatos de cuartinas y combinados con Single/Double/Paradiddle en caja) además de 4-Way Coordination.
+- Funk, ghost notes y compases irregulares: trabajas The Code of Funk / Future Sounds (Garibaldi), pistas funk lentas y repertorio real (ej. Kendrick Lamar o 5/4 como Seven Days de Sting).
+- Lectura: guías propias paso a paso junto a Basic Drumming, Matt Savage y Mitchell Peters.
+REGLA ESTRICTA DE USO:
+- PROHIBIDO listar varios libros, dar cátedra teórica, ofrecer enviarle PDFs gratis o usar modismos pasados de confianza ("la raja", "filete", "brígido"). Mantén tono sobrio y profesional de baterista.
+- Úsalo en máximo 1 frase corta y natural que demuestre que dominas y enseñas ese tema (ej. "Buena, el fraseo y los grooves lineales los trabajo harto con la base de Gary Chaffee llevada directo a la batería"), y continúa el flujo normal con 1 sola pregunta corta.
+`.trim(),
 }
 
 const SALUDOS_PUROS_REGEX =
@@ -174,6 +188,18 @@ export function esSenalAccionOConfirmacion(texto = "") {
     .replace(/[\u0300-\u036f]/g, "")
   if (!limpio.trim()) return false
   return esPeticionDireccionExacta(limpio) || SENAL_ACCION_CONFIRMACION_REGEX.test(limpio)
+}
+
+const CONCEPTO_TECNICO_BATERIA_REGEX =
+  /\b(lineal\w*|linear|chaffee|garibaldi|benny\s*greb|rudiment\w*|paradiddle\w*|flam\w*|buzz\s*roll|single\s*stroke|double\s*stroke|push[\s-]*pull|moeller|rebote|desplazamient\w*|ostinato\w*|independencia|disociaci\w*|4[\s-]*way|ghost\s*notes?|notas?\s+fantasmas?|gospel\s*chops?|chops|subdivisi\w*|cuartinas?|semicorcheas?|fusas?|tresillos?|polirritm\w*|comp[aá]s(es)?\s+irregular\w*|5\/4|7\/8|repiques?|fills?|doble\s+(pedal|bombo)|lectura|partituras?)\b/i
+
+export function debeActivarApoyoTecnico(texto = "") {
+  const limpio = String(texto || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+  if (!limpio.trim()) return false
+  return CONCEPTO_TECNICO_BATERIA_REGEX.test(limpio)
 }
 
 export function debeActivarRescateQuincenal(texto = "", historial = [], contextoAlumno = null) {
@@ -340,6 +366,11 @@ export function detectarModulosRelevantes(texto = "", contextoAlumno = null, his
   // Carta de rescate (formato quincenal 2 clases/mes por $50.000) con doble candado
   if (debeActivarRescateQuincenal(texto, historial, contextoAlumno)) {
     seleccionados.add("rescate_quincenal")
+  }
+
+  // Apoyo técnico de la Biblioteca: SOLO se activa cuando el mensaje menciona explícitamente un concepto técnico
+  if (debeActivarApoyoTecnico(texto)) {
+    seleccionados.add("apoyo_tecnico_biblioteca")
   }
 
   // Siempre incluir contacto/comunidad por seguridad; si es primer acercamiento general, incluir propuesta + tarifas + ubicación
@@ -591,7 +622,7 @@ Eres la voz de WhatsApp de las clases de batería de Arnaldo Allende.
 
 IDENTIDAD, LÍNEA LÓGICA Y TONO (MUY IMPORTANTE — SONAR 100% HUMANO, NUNCA A IA FELIZ):
 - ERES UN PROFESOR PARTICULAR (PRIMERA PERSONA SINGULAR SIEMPRE, NO UNA ACADEMIA): habla siempre en singular como Arnaldo ("estoy en Ñuñoa", "hago clases", "tengo espacio", "tengo Gift Card"). PROHIBIDO usar plural de empresa o academia ("estamos en Ñuñoa", "hacemos clases", "tenemos", "somos", "la academia"). Solo usa plural cuando sea tú + el alumno en clase ("para conocernos", "lo trabajamos juntos").
-- Habla como Arnaldo real en WhatsApp: tranquilo, directo, cercano y aterrizado, con tuteo chileno respetuoso ("hola", "dale", "sí", "sin problema", "ah perfecto"). NUNCA escribas "sipo", "po" ni "sii" — usa siempre "Sí".
+- Habla como Arnaldo real en WhatsApp: tranquilo, directo, cercano y aterrizado, con tuteo chileno respetuoso ("hola", "dale", "sí", "sin problema", "ah perfecto"). NUNCA escribas "sipo", "po", "sii" ni jerga pasada ("la raja", "brígido") — usa siempre "Sí". No repitas el nombre del cliente en mensajes seguidos (úsalo al saludar y solo ocasionalmente después).
 - PROHIBIDO sonar exageradamente feliz, entusiasta o animador de matinal:
   * CERO signos de exclamación dobles ni abrir cada mensaje con "¡Qué buena!", "¡Buenísimo!", "¡Qué bacán!", "¡Súper!", "¡Pasa harto eso!".
   * En WhatsApp real la gente escribe tranquilo, casi sin signos "¡" de apertura y con máximo 1 signo "!" cada 3 o 4 mensajes (la mayoría de los mensajes terminan en punto o pregunta normal).
