@@ -581,8 +581,11 @@ export default function CursoLandingClient() {
               Curso online · 12 semanas · Para adultos
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight leading-[1.13] text-balance">
-              Aprende a tocar batería en 12 semanas, paso a paso y con una clase en vivo cada semana
+            <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.05] text-balance">
+              Aprende batería en{" "}
+              <span className="bg-gradient-to-r from-violet-300 to-indigo-300 bg-clip-text text-transparent">
+                12 semanas
+              </span>
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
