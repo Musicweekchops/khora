@@ -835,8 +835,8 @@ export default function CursoLandingClient() {
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white">Entras en segundos</h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Pagas online o canjeas tu código de tienda y entras directo desde el celular o el
-                computador.
+                Pagas online (o canjeas tu código de tienda para las clases en video) y entras
+                directo desde el celular o el computador.
               </p>
             </div>
 
@@ -1218,7 +1218,7 @@ export default function CursoLandingClient() {
                 }}
                 className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
               >
-                ¿Tienes código de tienda? Canjéalo aquí
+                ¿Tienes código de tienda? Activa tus clases en video aquí
               </button>
             </div>
           </form>
@@ -1406,7 +1406,7 @@ export default function CursoLandingClient() {
               <div className="space-y-4">
                 <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed">
                   Si compraste tu batería en una tienda asociada, ingresa el código de tu tarjeta QR
-                  para activar el curso gratis.
+                  para desbloquear las clases grabadas en video.
                 </p>
                 {landingConfig.queIncluyeCodigoTienda && (
                   <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-xl p-3">
