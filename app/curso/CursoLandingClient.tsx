@@ -1238,6 +1238,57 @@ export default function CursoLandingClient() {
         </div>
       </section>
 
+      {/* 9. CIERRE Y PIE DE PÁGINA */}
+      <section aria-labelledby="cierre-heading" className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-20">
+        <div className="rounded-3xl border border-white/15 bg-gradient-to-br from-violet-950/40 via-neutral-900 to-neutral-950 p-8 sm:p-12 text-center space-y-5">
+          <h2 id="cierre-heading" className="text-2xl sm:text-4xl font-black tracking-tight text-white">
+            Empieza hoy con tu primera clase
+          </h2>
+          <p className="text-sm sm:text-base text-neutral-200 max-w-xl mx-auto leading-relaxed">
+            12 clases en video, una clase en vivo cada semana y acceso inmediato. Pago único de{" "}
+            {formatCurrency(displayPrice)}.
+          </p>
+          <div className="pt-1">
+            <a
+              href="#comprar"
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-lg"
+            >
+              Quiero empezar
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-white/10 bg-neutral-950 py-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm text-neutral-300">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center font-black text-xs text-white">
+              K
+            </div>
+            <span className="font-bold text-white">Khora Academia de Batería</span>
+          </div>
+
+          <nav aria-label="Enlaces legales" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            <Link href="/terminos" className="hover:text-white underline-offset-4 hover:underline transition-colors">
+              Términos
+            </Link>
+            <Link href="/privacidad" className="hover:text-white underline-offset-4 hover:underline transition-colors">
+              Privacidad
+            </Link>
+            {/* Pendiente legal: /devolucion no existe aún en el repo; se omite hasta que se redacte la página oficial */}
+            {landingConfig.correoContacto && (
+              <a
+                href={`mailto:${landingConfig.correoContacto}`}
+                className="hover:text-white underline-offset-4 hover:underline transition-colors"
+              >
+                {landingConfig.correoContacto}
+              </a>
+            )}
+          </nav>
+        </div>
+      </footer>
+
       {showStoreModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-neutral-900 border border-white/15 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl">
