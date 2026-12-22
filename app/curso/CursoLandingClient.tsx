@@ -578,7 +578,7 @@ export default function CursoLandingClient() {
           <div className="lg:col-span-6 space-y-5">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-              Curso online · 12 semanas · Para adultos
+              Curso de batería efectivo · 12 semanas · Online
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.05] text-balance">
@@ -589,9 +589,9 @@ export default function CursoLandingClient() {
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-              Un programa online para adultos: 12 clases cortas en video, partituras en PDF y una
-              clase grupal en vivo cada semana para corregir tu técnica, resolver dudas y tocar
-              juntos.
+              Aprende a tocar y disfrutar de la batería de forma efectiva: 12 clases cortas en
+              video, partituras en PDF y una clase grupal en vivo cada semana para corregir tu
+              técnica, resolver dudas y tocar juntos.
             </p>
 
             <ul className="space-y-2.5 text-sm text-neutral-100 font-medium pt-0.5">
