@@ -864,7 +864,7 @@ export default function CursoLandingClient() {
             5 etapas, 12 clases en video más PDF
           </h2>
           <p className="text-xs sm:text-sm text-neutral-300">
-            Puedes ver gratis la bienvenida y la Clase 1. El resto se desbloquea al inscribirte.
+            Explora la bienvenida y la Clase 1 antes de inscribirte. El resto se desbloquea al entrar al programa.
           </p>
         </div>
 
@@ -888,8 +888,8 @@ export default function CursoLandingClient() {
                         {mod.lessons.length} {mod.lessons.length === 1 ? "clase" : "clases"}
                       </span>
                       {idx === 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">
-                          Vista previa gratis
+                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-neutral-200 text-[11px] font-semibold">
+                          Adelanto disponible
                         </span>
                       )}
                     </div>
@@ -949,8 +949,8 @@ export default function CursoLandingClient() {
                                 PDF
                               </span>
                             )}
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
-                              Ver gratis
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-neutral-950 text-xs font-bold">
+                              Ver adelanto
                             </span>
                           </div>
                         </button>
@@ -1398,8 +1398,8 @@ export default function CursoLandingClient() {
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold">
-                    Clase gratuita de prueba
+                  <span className="px-2 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/35 text-violet-200 text-[11px] font-bold">
+                    Adelanto del programa
                   </span>
                   {activePreviewLesson.durationLabel && (
                     <span className="text-xs text-neutral-300 tabular-nums">
