@@ -454,6 +454,83 @@ export default function CursoLandingClient() {
     [modules]
   )
 
+  const faqItems = useMemo(() => {
+    const items: Array<{ q: string; a: string }> = [
+      {
+        q: "¿Sirve si nunca he tocado?",
+        a: "Sí: el programa parte desde cero con nomenclatura básica y primeros pasos, pensado para adultos.",
+      },
+      {
+        q: "¿Puedo verlo desde el celular?",
+        a: "Sí, puedes verlo desde el celular o el computador; la plataforma guarda el minuto exacto donde quedaste en cada clase.",
+      },
+      {
+        q: "¿Qué pasa después de pagar?",
+        a: "La activación es automática al confirmarse el pago y recibes el acceso directo en tu correo para entrar de inmediato.",
+      },
+      {
+        q: "Tengo un código de tienda, ¿cómo lo uso?",
+        a: `Usa el botón "Tengo código de tienda" arriba a la derecha para ingresar tu código.${
+          landingConfig.queIncluyeCodigoTienda ? ` ${landingConfig.queIncluyeCodigoTienda}` : ""
+        }`,
+      },
+      {
+        q: "¿Puedo pedir correcciones personalizadas?",
+        a: "Sí, desde la plataforma puedes sumar revisiones 1 a 1 de 20 minutos para recibir corrección sobre tus videos.",
+      },
+      {
+        q: "¿Pueden tomarlo menores de edad?",
+        a: `El curso está pensado para adultos, pero un menor puede tomarlo con la aprobación y el acompañamiento de un adulto responsable (madre, padre o apoderado), que realiza la compra y acepta los términos.${
+          landingConfig.edadMinimaMenores ? ` ${landingConfig.edadMinimaMenores}` : ""
+        }`,
+      },
+    ]
+
+    if (landingConfig.claseVivoDiaHora || landingConfig.claseVivoSeGraba !== null) {
+      const parts: string[] = []
+      if (landingConfig.claseVivoDiaHora) {
+        parts.push(`Horario: ${landingConfig.claseVivoDiaHora}.`)
+      }
+      if (landingConfig.claseVivoMaxPersonas) {
+        parts.push(`Cupo máximo de ${landingConfig.claseVivoMaxPersonas} personas.`)
+      }
+      if (landingConfig.claseVivoSeGraba !== null) {
+        parts.push(
+          landingConfig.claseVivoSeGraba
+            ? "Las sesiones quedan grabadas para que puedas revisarlas después."
+            : "Las sesiones se realizan únicamente en vivo."
+        )
+      }
+      items.push({
+        q: "¿Cuándo es la clase grupal en vivo?",
+        a: parts.join(" "),
+      })
+    }
+
+    if (landingConfig.tiempoDeAcceso) {
+      items.push({
+        q: "¿Por cuánto tiempo tengo acceso al curso?",
+        a: landingConfig.tiempoDeAcceso,
+      })
+    }
+
+    if (landingConfig.cuotasMercadoPago) {
+      items.push({
+        q: "¿Puedo pagar en cuotas?",
+        a: landingConfig.cuotasMercadoPago,
+      })
+    }
+
+    if (landingConfig.garantiaTexto) {
+      items.push({
+        q: "¿Tiene garantía?",
+        a: landingConfig.garantiaTexto,
+      })
+    }
+
+    return items
+  }, [])
+
   return (
     <div className="min-h-screen bg-neutral-950 text-white font-sans selection:bg-violet-500/30">
       {/* TOP BAR */}
@@ -1129,6 +1206,35 @@ export default function CursoLandingClient() {
               <p className="text-xs text-neutral-300">Cada semana corriges técnica y resuelves dudas.</p>
             </li>
           </ol>
+        </div>
+      </section>
+
+      {/* 8. PREGUNTAS FRECUENTES (ACORDEÓN NATIVO EN HTML INICIAL) */}
+      <section aria-labelledby="faq-heading" className="max-w-3xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+        <div className="text-center space-y-2">
+          <p className="text-xs font-black uppercase tracking-widest text-violet-300">
+            Preguntas frecuentes
+          </p>
+          <h2 id="faq-heading" className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            Resolvemos tus dudas antes de partir
+          </h2>
+        </div>
+
+        <div className="space-y-3">
+          {faqItems.map((item, idx) => (
+            <details
+              key={idx}
+              className="group rounded-2xl border border-white/15 bg-white/[0.03] overflow-hidden"
+            >
+              <summary className="list-none [&::-webkit-details-marker]:hidden w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-white/[0.03] transition-colors cursor-pointer select-none">
+                <span className="text-sm sm:text-base font-bold text-white">{item.q}</span>
+                <ChevronDown className="w-4 h-4 text-neutral-300 flex-shrink-0 transition-transform duration-200 group-open:rotate-180" />
+              </summary>
+              <div className="px-5 sm:px-6 pb-5 pt-1 text-sm text-neutral-200 leading-relaxed border-t border-white/10">
+                {item.a}
+              </div>
+            </details>
+          ))}
         </div>
       </section>
 
