@@ -19,6 +19,8 @@ import {
   UserCheck,
   XCircle,
   Info,
+  Smartphone,
+  Video,
 } from "lucide-react"
 
 export interface PublicLesson {
@@ -667,6 +669,63 @@ export default function CursoLandingClient() {
             de un adulto responsable (madre, padre o apoderado), que realiza la compra y acepta los
             términos.{landingConfig.edadMinimaMenores ? ` ${landingConfig.edadMinimaMenores}` : ""}
           </p>
+        </div>
+      </section>
+
+      {/* 4. CÓMO FUNCIONA */}
+      <section id="como-funciona" aria-labelledby="como-funciona-heading" className="border-y border-white/10 bg-white/[0.02] py-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
+          <div className="text-center max-w-2xl mx-auto space-y-2">
+            <p className="text-xs font-black uppercase tracking-widest text-violet-300">
+              Cómo funciona
+            </p>
+            <h2 id="como-funciona-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
+              Sin enredos: entras y sabes exactamente qué practicar
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3">
+              <div className="w-10 h-10 rounded-2xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center">
+                <Smartphone className="w-5 h-5 text-violet-300" />
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-white">1. Entras en segundos</h3>
+              <p className="text-sm text-neutral-200 leading-relaxed">
+                Pagas online o canjeas tu código de tienda y entras directo desde el celular o el
+                computador.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3">
+              <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center">
+                <Play className="w-5 h-5 text-emerald-300" />
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-white">
+                2. Retomas donde quedaste
+              </h3>
+              <p className="text-sm text-neutral-200 leading-relaxed">
+                Cada clase guarda el minuto exacto en que pausaste y tu avance por etapa.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center">
+                <Video className="w-5 h-5 text-amber-300" />
+              </div>
+              <h3 className="text-base sm:text-lg font-bold text-white">
+                3. Una clase en vivo cada semana
+              </h3>
+              <p className="text-sm text-neutral-200 leading-relaxed">
+                Corriges tu técnica, resuelves dudas y tocas con el grupo.
+                {landingConfig.claseVivoDiaHora ? ` Horario: ${landingConfig.claseVivoDiaHora}.` : ""}
+                {landingConfig.claseVivoSeGraba !== null
+                  ? landingConfig.claseVivoSeGraba
+                    ? " Las sesiones quedan grabadas."
+                    : " Sesiones en vivo."
+                  : ""}
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
