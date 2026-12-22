@@ -54,6 +54,5 @@ export const landingConfig: CursoLandingConfig = {
   whatsappHorario: null,
   correoContacto: null,
   edadMinimaMenores: null,
-  queIncluyeCodigoTienda:
-    "El código de tienda libera el acceso a las 12 clases grabadas en video (no incluye las clases grupales en vivo semanales ni revisiones 1 a 1).",
+  queIncluyeCodigoTienda: null,
 }

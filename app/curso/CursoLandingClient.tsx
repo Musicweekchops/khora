@@ -9,22 +9,20 @@ import {
   Play,
   CheckCircle2,
   Sparkles,
-  QrCode,
   ArrowRight,
   ShieldCheck,
   X,
-  Store,
   CreditCard,
   Zap,
   UserCheck,
   XCircle,
-  Info,
   Smartphone,
   Video,
   FileText,
   ChevronDown,
   Clock,
   Eye,
+  Lock,
 } from "lucide-react"
 
 export interface PublicLesson {
@@ -254,7 +252,6 @@ function parseLessonTitleAndDuration(rawTitle: string): {
 }
 
 export default function CursoLandingClient() {
-  const [storeNameParam, setStoreNameParam] = useState<string | null>(null)
   const [course, setCourse] = useState<PublicCourse | null>(null)
   const [modules, setModules] = useState<PublicModule[]>(INITIAL_MODULES)
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(
@@ -270,16 +267,17 @@ export default function CursoLandingClient() {
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [checkoutError, setCheckoutError] = useState("")
 
-  // Store Demo / Inside Preview Modal
-  const [showStoreModal, setShowStoreModal] = useState(false)
-  const [storeCode, setStoreCode] = useState("")
-  const [demoStep, setDemoStep] = useState<"code" | "preview_lms">("code")
+  // Vista previa por dentro y reproductor de clases gratuitas (Bienvenida + Clase 1)
+  const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const [activePreviewLesson, setActivePreviewLesson] = useState<{
+    title: string
+    durationLabel: string | null
+    videoUrl: string
+  } | null>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const idParam = params.get("id")
-    const tiendaParam = params.get("tienda")
-    if (tiendaParam) setStoreNameParam(tiendaParam)
     loadPublicCourse(idParam)
   }, [])
 
@@ -457,12 +455,6 @@ export default function CursoLandingClient() {
         a: "La activación es automática al confirmarse el pago y recibes el acceso directo en tu correo para entrar de inmediato.",
       },
       {
-        q: "Tengo un código de tienda, ¿cómo lo uso?",
-        a: `Usa el botón "Tengo código de tienda" arriba a la derecha para ingresar tu código.${
-          landingConfig.queIncluyeCodigoTienda ? ` ${landingConfig.queIncluyeCodigoTienda}` : ""
-        }`,
-      },
-      {
         q: "¿Puedo pedir correcciones personalizadas?",
         a: "Sí, desde la plataforma puedes sumar revisiones 1 a 1 de 20 minutos para recibir corrección sobre tus videos.",
       },
@@ -537,38 +529,21 @@ export default function CursoLandingClient() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setDemoStep("code")
-                setShowStoreModal(true)
-              }}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-neutral-100 transition-colors cursor-pointer whitespace-nowrap"
+            <a
+              href="#programa"
+              className="hidden sm:inline-flex items-center px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/15 text-xs font-semibold text-neutral-100 transition-colors whitespace-nowrap"
             >
-              <QrCode className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-              <span className="hidden sm:inline">Tengo código de tienda</span>
-              <span className="sm:hidden">Código</span>
-            </button>
+              Ver programa
+            </a>
             <a
               href="#comprar"
-              className="px-3.5 sm:px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-colors shadow-md shadow-violet-600/25 whitespace-nowrap"
+              className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-colors shadow-md shadow-violet-600/25 whitespace-nowrap"
             >
-              <span className="sm:hidden">Empezar</span>
-              <span className="hidden sm:inline">Quiero empezar</span>
+              Quiero empezar
             </a>
           </div>
         </div>
       </header>
-
-      {/* STORE CO-BRANDING BANNER IF ?tienda=... */}
-      {storeNameParam && (
-        <div className="bg-amber-500/10 border-b border-amber-500/20 py-2.5 px-4 text-center">
-          <p className="text-xs font-semibold text-amber-200 inline-flex items-center gap-2">
-            <Store className="w-3.5 h-3.5 text-amber-400" />
-            Beneficio exclusivo para clientes de <strong>{storeNameParam}</strong>
-          </p>
-        </div>
-      )}
 
       {/* 1. PORTADA CON LUZ AMBIENTAL Y PROPORCIÓN EQUILIBRADA */}
       <div className="relative">
@@ -631,10 +606,7 @@ export default function CursoLandingClient() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => {
-                    setDemoStep("preview_lms")
-                    setShowStoreModal(true)
-                  }}
+                  onClick={() => setShowPreviewModal(true)}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/20 text-white text-sm font-bold transition-colors cursor-pointer"
                 >
                   <Eye className="w-4 h-4 text-violet-300" />
@@ -835,8 +807,7 @@ export default function CursoLandingClient() {
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white">Entras en segundos</h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Pagas online (o canjeas tu código de tienda para las clases en video) y entras
-                directo desde el celular o el computador.
+                Pagas online y entras directo desde el celular o el computador, sin pasos raros.
               </p>
             </div>
 
@@ -892,6 +863,9 @@ export default function CursoLandingClient() {
           <h2 id="programa-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
             5 etapas, 12 clases en video más PDF
           </h2>
+          <p className="text-xs sm:text-sm text-neutral-300">
+            Puedes ver gratis la bienvenida y la Clase 1. El resto se desbloquea al inscribirte.
+          </p>
         </div>
 
         <div className="space-y-3.5">
@@ -913,6 +887,11 @@ export default function CursoLandingClient() {
                       <span className="text-neutral-300">
                         {mod.lessons.length} {mod.lessons.length === 1 ? "clase" : "clases"}
                       </span>
+                      {idx === 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">
+                          Vista previa gratis
+                        </span>
+                      )}
                     </div>
                     <span className="block text-base sm:text-lg font-bold text-white pt-0.5">
                       {stageTitle}
@@ -928,37 +907,84 @@ export default function CursoLandingClient() {
                 </summary>
 
                 <div className="px-4 sm:px-6 pb-4 sm:pb-5 pt-3 border-t border-white/10 space-y-2">
-                  {mod.lessons.map((lesson) => {
+                  {mod.lessons.map((lesson, lessonIdx) => {
                     const { cleanTitle, durationLabel, isCoreClass } = parseLessonTitleAndDuration(
                       lesson.title
                     )
                     const showPdfBadge = Boolean(lesson.has_pdf || isCoreClass)
+                    const isFreePreview = Boolean(
+                      idx === 0 && lessonIdx <= 1 && lesson.preview_video_url
+                    )
+
+                    if (isFreePreview && lesson.preview_video_url) {
+                      return (
+                        <button
+                          key={lesson.id}
+                          type="button"
+                          onClick={() =>
+                            setActivePreviewLesson({
+                              title: cleanTitle,
+                              durationLabel,
+                              videoUrl: lesson.preview_video_url!,
+                            })
+                          }
+                          className="w-full text-left flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-3 px-3.5 rounded-xl bg-violet-500/[0.08] hover:bg-violet-500/[0.15] border border-violet-400/35 hover:border-violet-300/60 transition-colors text-xs sm:text-sm cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-7 h-7 rounded-full bg-violet-500 text-white flex items-center justify-center flex-shrink-0 shadow-md shadow-violet-600/30">
+                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                            </span>
+                            <span className="text-white font-semibold">{cleanTitle}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 flex-shrink-0 ml-10 sm:ml-0">
+                            {durationLabel && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/10 text-neutral-200 text-xs font-medium tabular-nums">
+                                <Clock className="w-3 h-3 text-violet-300" />
+                                {durationLabel}
+                              </span>
+                            )}
+                            {showPdfBadge && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
+                                <FileText className="w-3 h-3" />
+                                PDF
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
+                              Ver gratis
+                            </span>
+                          </div>
+                        </button>
+                      )
+                    }
+
                     return (
-                      <div
+                      <a
                         key={lesson.id}
-                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-black/45 border border-white/10 text-xs sm:text-sm"
+                        href="#comprar"
+                        title="Inscríbete para desbloquear esta clase"
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-black/40 hover:bg-white/[0.04] border border-white/10 transition-colors text-xs sm:text-sm"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-6 h-6 rounded-full bg-violet-500/15 text-violet-300 flex items-center justify-center flex-shrink-0">
-                            <Play className="w-3 h-3 fill-current ml-0.5" />
+                          <span className="w-6 h-6 rounded-full bg-white/[0.06] text-neutral-400 flex items-center justify-center flex-shrink-0">
+                            <Lock className="w-3 h-3" />
                           </span>
-                          <span className="text-neutral-100 font-medium">{cleanTitle}</span>
+                          <span className="text-neutral-200 font-medium">{cleanTitle}</span>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0 ml-9 sm:ml-0">
                           {durationLabel && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/10 text-neutral-200 text-xs font-medium tabular-nums">
-                              <Clock className="w-3 h-3 text-violet-300" />
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/[0.07] text-neutral-300 text-xs font-medium tabular-nums">
+                              <Clock className="w-3 h-3 text-neutral-400" />
                               {durationLabel}
                             </span>
                           )}
                           {showPdfBadge && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-neutral-300 text-xs font-semibold">
                               <FileText className="w-3 h-3" />
                               PDF
                             </span>
                           )}
                         </div>
-                      </div>
+                      </a>
                     )
                   })}
                 </div>
@@ -1208,19 +1234,6 @@ export default function CursoLandingClient() {
               <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
               <span>Activación automática al confirmar el pago. Recibirás el acceso en tu correo.</span>
             </div>
-
-            <div className="text-center pt-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setDemoStep("code")
-                  setShowStoreModal(true)
-                }}
-                className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
-              >
-                ¿Tienes código de tienda? Activa tus clases en video aquí
-              </button>
-            </div>
           </form>
         </div>
 
@@ -1372,130 +1385,156 @@ export default function CursoLandingClient() {
         </div>
       </footer>
 
-      {/* MODAL: CANJE DE TIENDA + VISTA PREVIA REAL POR DENTRO */}
-      {showStoreModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      {/* MODAL: REPRODUCTOR DE CLASE GRATUITA (BIENVENIDA / CLASE 1) */}
+      {activePreviewLesson && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setActivePreviewLesson(null)}
+        >
           <div
-            className={`bg-[#12121a] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full p-5 sm:p-6 pb-7 sm:pb-6 space-y-5 shadow-2xl max-h-[90dvh] overflow-y-auto ${
-              demoStep === "preview_lms" ? "sm:max-w-2xl" : "sm:max-w-md"
-            }`}
+            className="bg-[#12121a] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-3xl p-4 sm:p-6 pb-6 space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {demoStep === "code" ? (
-                  <QrCode className="w-5 h-5 text-amber-400" />
-                ) : (
-                  <Eye className="w-5 h-5 text-violet-400" />
-                )}
-                <h3 className="text-base font-bold text-white">
-                  {demoStep === "code"
-                    ? "Activar código de tienda"
-                    : "Así se ve la plataforma por dentro"}
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold">
+                    Clase gratuita de prueba
+                  </span>
+                  {activePreviewLesson.durationLabel && (
+                    <span className="text-xs text-neutral-300 tabular-nums">
+                      {activePreviewLesson.durationLabel}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
+                  {activePreviewLesson.title}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowStoreModal(false)}
+                aria-label="Cerrar reproductor"
+                onClick={() => setActivePreviewLesson(null)}
+                className="p-1.5 text-neutral-300 hover:text-white rounded-lg cursor-pointer flex-shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl overflow-hidden bg-black aspect-video border border-white/10">
+              {getVimeoEmbedUrl(activePreviewLesson.videoUrl) ? (
+                <iframe
+                  src={getVimeoEmbedUrl(activePreviewLesson.videoUrl)!}
+                  title={activePreviewLesson.title}
+                  className="w-full h-full"
+                  allow="autoplay; fullscreen; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-sm text-neutral-300 p-6 text-center">
+                  No se pudo cargar el video en este momento.
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <p className="text-xs text-neutral-300">
+                ¿Te gustó cómo enseño? Desbloquea las 12 clases, los PDF y la clase grupal en vivo semanal.
+              </p>
+              <a
+                href="#comprar"
+                onClick={() => setActivePreviewLesson(null)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-3 sm:py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black transition-colors whitespace-nowrap"
+              >
+                Desbloquear curso completo <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: VISTA PREVIA VISUAL DE KHORA LMS POR DENTRO */}
+      {showPreviewModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowPreviewModal(false)}
+        >
+          <div
+            className="bg-[#12121a] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-2xl p-5 sm:p-6 pb-7 sm:pb-6 space-y-5 shadow-2xl max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Eye className="w-5 h-5 text-violet-400" />
+                <h3 className="text-base font-bold text-white">
+                  Así se ve la plataforma por dentro
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar vista previa"
+                onClick={() => setShowPreviewModal(false)}
                 className="p-1.5 text-neutral-300 hover:text-white rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {demoStep === "code" ? (
-              <div className="space-y-4">
-                <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed">
-                  Si compraste tu batería en una tienda asociada, ingresa el código de tu tarjeta QR
-                  para desbloquear las clases grabadas en video.
-                </p>
-                {landingConfig.queIncluyeCodigoTienda && (
-                  <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-xl p-3">
-                    {landingConfig.queIncluyeCodigoTienda}
-                  </p>
-                )}
-                <input
-                  type="text"
-                  value={storeCode}
-                  onChange={(e) => setStoreCode(e.target.value.toUpperCase())}
-                  placeholder="Ej: TIENDA-DEMO"
-                  className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-base sm:text-sm font-bold tracking-widest text-white placeholder:text-neutral-400 outline-none focus:border-amber-400"
-                />
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDemoStep("preview_lms")}
-                    className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-black uppercase tracking-wider cursor-pointer"
-                  >
-                    Simular activación del cliente
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowStoreModal(false)}
-                    className="w-full py-2 text-xs text-neutral-300 hover:text-white cursor-pointer"
-                  >
-                    Cerrar
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* VISTA PREVIA VISUAL DE KHORA LMS (SIN REDIRIGIR A LOGIN) */
-              <div className="space-y-4">
-                <div className="rounded-2xl border border-white/10 bg-black/50 p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-violet-600 text-[10px] font-black uppercase tracking-wider">
-                        Continuar viendo
-                      </span>
-                      <p className="text-sm sm:text-base font-black text-white pt-1">
-                        Clase 1 · Primeros Pasos y Desarrollo de la Cuenta
-                      </p>
-                    </div>
-                    <span className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
-                      Partitura PDF lista
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-white/10 bg-black/50 p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-violet-600 text-[10px] font-black uppercase tracking-wider">
+                      Continuar viendo
                     </span>
+                    <p className="text-sm sm:text-base font-black text-white pt-1">
+                      Clase 1 · Primeros Pasos y Desarrollo de la Cuenta
+                    </p>
                   </div>
+                  <span className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
+                    Partitura PDF lista
+                  </span>
+                </div>
 
-                  {/* Barra simulada de progreso guardado */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs text-neutral-300">
-                      <span>Retomas exactamente en el minuto 12:40</span>
-                      <span className="text-white font-bold">Etapa 1 de 5</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                      <div className="h-full w-[48%] rounded-full bg-gradient-to-r from-violet-500 to-indigo-400" />
-                    </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-neutral-300">
+                    <span>Retomas exactamente en el minuto 12:40</span>
+                    <span className="text-white font-bold">Etapa 1 de 5</span>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                    <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
-                      <Video className="w-4 h-4 text-amber-300 flex-shrink-0" />
-                      <span className="text-neutral-200">Acceso directo a la sala en vivo semanal</span>
-                    </div>
-                    <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
-                      <FileText className="w-4 h-4 text-emerald-300 flex-shrink-0" />
-                      <span className="text-neutral-200">Guías PDF descargables en cada clase</span>
-                    </div>
+                  <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div className="h-full w-[48%] rounded-full bg-gradient-to-r from-violet-500 to-indigo-400" />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowStoreModal(false)}
-                    className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
-                  >
-                    Cerrar vista previa
-                  </button>
-                  <a
-                    href="#comprar"
-                    onClick={() => setShowStoreModal(false)}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black transition-colors"
-                  >
-                    Quiero empezar <ArrowRight className="w-3.5 h-3.5" />
-                  </a>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                  <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
+                    <Video className="w-4 h-4 text-amber-300 flex-shrink-0" />
+                    <span className="text-neutral-200">Acceso directo a la sala en vivo semanal</span>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
+                    <FileText className="w-4 h-4 text-emerald-300 flex-shrink-0" />
+                    <span className="text-neutral-200">Guías PDF descargables en cada clase</span>
+                  </div>
                 </div>
               </div>
-            )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPreviewModal(false)}
+                  className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
+                >
+                  Cerrar vista previa
+                </button>
+                <a
+                  href="#comprar"
+                  onClick={() => setShowPreviewModal(false)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black transition-colors"
+                >
+                  Quiero empezar <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       )}
