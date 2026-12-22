@@ -258,7 +258,7 @@ export default function CursoLandingClient() {
     INITIAL_MODULES[0].lessons[0].preview_video_url || null
   )
 
-  const [posterThumbUrl, setPosterThumbUrl] = useState<string | null>(null)
+  const [posterThumbUrl, setPosterThumbUrl] = useState<string | null>("/images/curso/hero-stage.jpg")
   const [videoStatus, setVideoStatus] = useState<"idle" | "loading" | "ready" | "fallback">("idle")
   const videoTimeoutRef = useRef<number | null>(null)
 
@@ -280,22 +280,6 @@ export default function CursoLandingClient() {
     const idParam = params.get("id")
     loadPublicCourse(idParam)
   }, [])
-
-  useEffect(() => {
-    if (!previewVideoUrl) return
-    let cancelled = false
-    fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(previewVideoUrl)}&width=960`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.thumbnail_url) {
-          setPosterThumbUrl(data.thumbnail_url)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [previewVideoUrl])
 
   useEffect(() => {
     if (videoStatus !== "loading" && videoStatus !== "ready") return
@@ -545,12 +529,17 @@ export default function CursoLandingClient() {
         </div>
       </header>
 
-      {/* 1. PORTADA CON LUZ AMBIENTAL Y PROPORCIÓN EQUILIBRADA */}
-      <div className="relative">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[900px] h-[520px] rounded-full bg-violet-600/15 blur-[130px]"
-        />
+      {/* 1. PORTADA CINEMATOGRÁFICA ESTILO MASTERCLASS */}
+      <div className="relative overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <img
+            src="/images/curso/hero-stage.jpg"
+            alt=""
+            className="w-full h-full object-cover object-center opacity-[0.12] scale-105 blur-[2px]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#09090d]/70 via-[#09090d]/85 to-[#09090d]" />
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[900px] h-[520px] rounded-full bg-amber-500/[0.08] blur-[140px]" />
+        </div>
 
         <section className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-7 sm:pt-16 pb-10 sm:pb-16 grid grid-cols-1 lg:grid-cols-12 gap-7 sm:gap-10 lg:gap-12 items-center">
           <div className="lg:col-span-6 space-y-4 sm:space-y-5">
@@ -619,10 +608,10 @@ export default function CursoLandingClient() {
             </div>
           </div>
 
-          {/* VIDEO DE PORTADA LIMPIO (SIN TEXTO SUPERPUESTO SOBRE LA MINIATURA) */}
+          {/* VIDEO DE PORTADA CINEMATOGRÁFICO (FOTO REAL DE ESCENARIO SIN TEXTO SUPERPUESTO) */}
           <div className="lg:col-span-6">
-            <div className="rounded-3xl p-2 bg-gradient-to-b from-white/[0.12] to-white/[0.03] border border-white/15 shadow-2xl shadow-violet-950/30">
-              <div className="rounded-2xl overflow-hidden bg-neutral-900 aspect-video relative flex items-center justify-center">
+            <div className="rounded-3xl p-2 bg-gradient-to-b from-amber-200/[0.14] via-white/[0.06] to-white/[0.02] border border-white/15 shadow-2xl shadow-black/60">
+              <div className="rounded-2xl overflow-hidden bg-neutral-950 aspect-video relative flex items-center justify-center">
                 {(videoStatus === "loading" || videoStatus === "ready") && embedUrl && (
                   <iframe
                     src={embedUrl}
@@ -639,14 +628,14 @@ export default function CursoLandingClient() {
                 {videoStatus !== "ready" && (
                   <button
                     type="button"
-                    aria-label="Reproducir introducción del curso"
+                    aria-label="Reproducir presentación del curso"
                     onClick={handlePlayHeroVideo}
                     disabled={videoStatus === "loading"}
                     className="group relative z-10 w-full h-full flex items-center justify-center cursor-pointer focus:outline-none"
                   >
                     <img
                       src={posterThumbUrl || "/curso-portada-poster.svg"}
-                      alt="Vista previa del curso de batería Khora"
+                      alt="Arnaldo Allende tocando batería en escenario"
                       onError={(e) => {
                         if (
                           e.currentTarget.src &&
@@ -655,12 +644,16 @@ export default function CursoLandingClient() {
                           setPosterThumbUrl(null)
                         }
                       }}
-                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
+                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-700"
                     />
-                    <div className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition-colors" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/25 group-hover:via-black/25 transition-colors" />
 
-                    <span className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/95 text-neutral-950 flex items-center justify-center shadow-2xl ring-8 ring-black/25 group-hover:scale-105 transition-transform">
+                    <span className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/95 text-neutral-950 flex items-center justify-center shadow-2xl ring-8 ring-black/35 group-hover:scale-105 transition-transform">
                       <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-1" />
+                    </span>
+
+                    <span className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-white tracking-wide">
+                      Ver presentación · 0:55
                     </span>
                   </button>
                 )}
@@ -668,13 +661,13 @@ export default function CursoLandingClient() {
 
               <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-neutral-200">
                 <span className="font-semibold flex items-center gap-2 truncate">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0" />
                   {videoStatus === "loading"
-                    ? "Cargando video de bienvenida..."
-                    : "Presentación: Introducción al curso"}
+                    ? "Cargando presentación..."
+                    : "Presentación oficial del programa"}
                 </span>
                 <span className="text-neutral-300 font-medium tabular-nums flex-shrink-0">
-                  0:55 min
+                  HD · Audio de estudio
                 </span>
               </div>
             </div>
@@ -795,6 +788,32 @@ export default function CursoLandingClient() {
             >
               Sin enredos: entras y sabes exactamente qué practicar
             </h2>
+          </div>
+
+          {/* PRODUCCIÓN REAL DE ESTUDIO (VISUAL EDITORIAL) */}
+          <div className="rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 bg-black/45 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+            <div className="lg:col-span-7 relative min-h-[240px] sm:min-h-[320px]">
+              <img
+                src="/images/curso/estudio-arnaldo.jpg"
+                alt="Arnaldo Allende en su estudio de batería con micrófonos y paneles acústicos"
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover object-center"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:via-transparent lg:to-black/75" />
+            </div>
+            <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center space-y-3.5">
+              <p className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
+                Producción de estudio
+              </p>
+              <h3 className="text-xl sm:text-2xl font-black text-white leading-tight">
+                Grabado en estudio real, pensado para practicar desde el día uno
+              </h3>
+              <p className="text-sm text-neutral-200 leading-relaxed">
+                Cada clase está filmada con sonido real de batería microfoneada y acompañada de su
+                partitura en PDF. Sin relleno: miras la clase, te sientas en tu batería o pad y tocas
+                el mismo día.
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
@@ -1001,42 +1020,71 @@ export default function CursoLandingClient() {
         </div>
       </section>
 
-      {/* 6. QUIÉN ENSEÑA Y PRUEBA SOCIAL (SOLO SI HAY DATOS EN landingConfig) */}
-      {(landingConfig.instructorBio || landingConfig.instructorFoto) && (
-        <section
-          aria-labelledby="quien-ensena-heading"
-          className="max-w-4xl mx-auto px-4 sm:px-6 py-14"
-        >
-          <div className="rounded-3xl bg-white/[0.04] border border-white/15 p-6 sm:p-9 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-            {landingConfig.instructorFoto && (
-              <div className="md:col-span-4 flex justify-center">
-                <img
-                  src={landingConfig.instructorFoto}
-                  alt="Arnaldo Allende, baterista y profesor"
-                  className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl object-cover border border-white/15"
-                />
-              </div>
-            )}
-            <div
-              className={
-                landingConfig.instructorFoto ? "md:col-span-8 space-y-3" : "md:col-span-12 space-y-3"
-              }
-            >
-              <p className="text-xs font-black uppercase tracking-widest text-violet-300">
-                Quién enseña
-              </p>
-              <h2 id="quien-ensena-heading" className="text-xl sm:text-2xl font-black text-white">
-                Soy Arnaldo Allende, baterista y profesor en Santiago de Chile
-              </h2>
-              {landingConfig.instructorBio && (
-                <p className="text-sm text-neutral-200 leading-relaxed">
-                  {landingConfig.instructorBio}
+      {/* 6. TU PROFESOR (BLOQUE EDITORIAL HIGH-TICKET SIEMPRE VISIBLE) */}
+      <section
+        aria-labelledby="quien-ensena-heading"
+        className="border-y border-white/10 bg-[#0d0d13] py-12 sm:py-20"
+      >
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-12 gap-7 sm:gap-10 items-center">
+          <div className="md:col-span-5">
+            <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 shadow-2xl shadow-black/60 aspect-[4/5]">
+              <img
+                src={landingConfig.instructorFoto || "/images/curso/profesor-accion.jpg"}
+                alt="Arnaldo Allende tocando batería en vivo"
+                loading="lazy"
+                className="w-full h-full object-cover object-top"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+              <div className="absolute bottom-4 left-4 right-4">
+                <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-300">
+                  Baterista & Profesor
                 </p>
-              )}
+                <p className="text-base font-black text-white">Arnaldo Allende · Santiago</p>
+              </div>
             </div>
           </div>
-        </section>
-      )}
+
+          <div className="md:col-span-7 space-y-5">
+            <div className="space-y-2">
+              <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-300">
+                Tu profesor
+              </p>
+              <h2
+                id="quien-ensena-heading"
+                className="text-2xl sm:text-4xl font-black tracking-tight text-white leading-tight"
+              >
+                Aprende directo con un baterista activo en escenario y estudio
+              </h2>
+            </div>
+
+            <p className="text-sm sm:text-base text-neutral-200 leading-relaxed">
+              {landingConfig.instructorBio ||
+                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. En este programa reuní el método exacto que uso con mis alumnos particulares: una ruta clara de 5 etapas, clases directas sin rodeos y acompañamiento semanal en vivo para que disfrutes tocar batería con seguridad."}
+            </p>
+
+            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10">
+              <div className="space-y-0.5">
+                <p className="text-xl sm:text-2xl font-black text-white">5</p>
+                <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
+                  Etapas progresivas
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-xl sm:text-2xl font-black text-white">12</p>
+                <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
+                  Clases HD + PDF
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-xl sm:text-2xl font-black text-amber-300">12</p>
+                <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
+                  Sesiones en vivo
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {landingConfig.testimonios && landingConfig.testimonios.length > 0 && (
         <section
@@ -1092,22 +1140,27 @@ export default function CursoLandingClient() {
             >
               Accede hoy al curso completo
             </h2>
-            <div className="flex items-baseline gap-2 pb-1 border-b border-white/10">
-              <span className="text-4xl sm:text-5xl font-black text-white tracking-tight">
-                {formatCurrency(displayPrice)}
-              </span>
-              <span className="text-xs font-bold text-neutral-300 uppercase">CLP</span>
+            <div className="space-y-1.5 pb-3 border-b border-white/10">
+              <div className="flex items-baseline gap-2">
+                <span className="text-4xl sm:text-5xl font-black text-white tracking-tight">
+                  {formatCurrency(displayPrice)}
+                </span>
+                <span className="text-xs font-bold text-neutral-300 uppercase">CLP</span>
+              </div>
+              <p className="text-xs font-semibold text-amber-200/90">
+                Equivale a {formatCurrency(Math.round(displayPrice / 12))} por semana · Pago único sin mensualidades
+              </p>
             </div>
 
             <ul className="space-y-3 text-xs sm:text-sm text-neutral-100">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>12 clases en video HD, en 5 etapas</span>
+                <span>12 clases grabadas en video HD, en 5 etapas</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>
-                  Clase grupal en vivo cada semana con Arnaldo
+                  12 clases grupales en vivo (1 cada semana con Arnaldo)
                   {landingConfig.claseVivoDiaHora || landingConfig.claseVivoMaxPersonas
                     ? ` (${[
                         landingConfig.claseVivoDiaHora,
@@ -1323,27 +1376,44 @@ export default function CursoLandingClient() {
         </div>
       </section>
 
-      {/* 9. CIERRE Y PIE DE PÁGINA */}
-      <section aria-labelledby="cierre-heading" className="max-w-4xl mx-auto px-4 sm:px-6 pt-2 pb-14 sm:pb-20">
-        <div className="rounded-2xl sm:rounded-3xl border border-violet-400/30 bg-gradient-to-br from-violet-950/55 via-[#131126] to-[#0c0c14] p-6 sm:p-12 text-center space-y-4 sm:space-y-5 shadow-2xl">
-          <h2
-            id="cierre-heading"
-            className="text-2xl sm:text-4xl font-black tracking-tight text-white"
-          >
-            Empieza hoy con tu primera clase
-          </h2>
-          <p className="text-sm sm:text-base text-neutral-200 max-w-xl mx-auto leading-relaxed">
-            12 clases en video, una clase en vivo cada semana y acceso inmediato. Pago único de{" "}
-            {formatCurrency(displayPrice)}.
-          </p>
-          <div className="pt-1">
-            <a
-              href="#comprar"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-4 sm:py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-xl"
+      {/* 9. CIERRE CINEMATOGRÁFICO CON FOTO DE ESCENARIO */}
+      <section aria-labelledby="cierre-heading" className="max-w-5xl mx-auto px-4 sm:px-6 pt-2 pb-14 sm:pb-20">
+        <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-white/20 p-7 sm:p-14 text-center shadow-2xl">
+          <img
+            src="/images/curso/cierre-concierto.jpg"
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#09090d]/95 via-[#09090d]/78 to-[#09090d]/70"
+          />
+
+          <div className="relative z-10 space-y-4 sm:space-y-5">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-300">
+              Programa completo · 12 semanas
+            </p>
+            <h2
+              id="cierre-heading"
+              className="text-2xl sm:text-4xl font-black tracking-tight text-white"
             >
-              Quiero empezar
-              <ArrowRight className="w-4 h-4" />
-            </a>
+              Empieza hoy con tu primera clase
+            </h2>
+            <p className="text-sm sm:text-base text-neutral-100 max-w-xl mx-auto leading-relaxed">
+              12 clases en video HD, 12 sesiones grupales en vivo y acceso inmediato. Pago único de{" "}
+              {formatCurrency(displayPrice)}.
+            </p>
+            <div className="pt-1">
+              <a
+                href="#comprar"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 sm:py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-2xl"
+              >
+                Quiero empezar
+                <ArrowRight className="w-4 h-4" />
+              </a>
+            </div>
           </div>
         </div>
       </section>

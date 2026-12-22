@@ -49,7 +49,7 @@ export const landingConfig: CursoLandingConfig = {
   cuotasMercadoPago: null,
   garantiaTexto: null,
   instructorBio: null,
-  instructorFoto: null,
+  instructorFoto: "/images/curso/profesor-accion.jpg",
   testimonios: null,
   whatsappHorario: null,
   correoContacto: null,
