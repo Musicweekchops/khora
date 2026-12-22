@@ -934,47 +934,202 @@ export default function CursoLandingClient() {
         </section>
       )}
 
-      {/* CHECKOUT BASE (se completa en bloque 7) */}
-      <section id="comprar" className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
-        <form onSubmit={handleCheckout} className="space-y-3">
-          {checkoutError && (
-            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
-              {checkoutError}
+      {/* 7. RECUADRO DE COMPRA + QUÉ PASA DESPUÉS DE PAGAR */}
+      <section id="comprar" aria-labelledby="comprar-heading" className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+        <div className="rounded-3xl border border-violet-400/35 bg-gradient-to-br from-white/[0.06] to-violet-950/25 p-6 sm:p-10 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+          <div className="md:col-span-6 space-y-4">
+            <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-black uppercase tracking-wider">
+              Pago único · Sin mensualidades
+            </span>
+            <h2 id="comprar-heading" className="text-2xl sm:text-3xl font-black leading-tight text-white">
+              Accede hoy al curso completo
+            </h2>
+            <div className="flex items-baseline gap-2">
+              <span className="text-4xl font-black text-white">
+                {formatCurrency(displayPrice)}
+              </span>
+              <span className="text-xs font-semibold text-neutral-300">CLP</span>
             </div>
-          )}
-          <input
-            type="text"
-            required
-            value={form.name}
-            onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-            placeholder="Tu nombre completo *"
-            className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
-          />
-          <input
-            type="email"
-            required
-            value={form.email}
-            onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-            placeholder="Tu correo electrónico *"
-            className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
-          />
-          <input
-            type="tel"
-            required
-            value={form.phone}
-            onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-            placeholder="WhatsApp (+56 9 ...) *"
-            className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
-          />
-          <button
-            type="submit"
-            disabled={checkoutLoading || !course}
-            className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <CreditCard className="w-4 h-4" />
-            {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
-          </button>
-        </form>
+
+            <ul className="space-y-2.5 text-xs sm:text-sm text-neutral-200 pt-1">
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>12 clases en video HD, en 5 etapas</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>
+                  Clase grupal en vivo cada semana con Arnaldo
+                  {landingConfig.claseVivoDiaHora || landingConfig.claseVivoMaxPersonas
+                    ? ` (${[
+                        landingConfig.claseVivoDiaHora,
+                        landingConfig.claseVivoMaxPersonas
+                          ? `cupo máx. ${landingConfig.claseVivoMaxPersonas} personas`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")})`
+                    : ""}
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>Partituras y guías en PDF descargables</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>Acceso desde el celular y el computador, con tu avance guardado</span>
+              </li>
+              {landingConfig.tiempoDeAcceso && (
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <span>{landingConfig.tiempoDeAcceso}</span>
+                </li>
+              )}
+              {landingConfig.cuotasMercadoPago && (
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <span>{landingConfig.cuotasMercadoPago}</span>
+                </li>
+              )}
+              {landingConfig.garantiaTexto && (
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <span>{landingConfig.garantiaTexto}</span>
+                </li>
+              )}
+              {landingConfig.whatsappHorario && (
+                <li className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <span>{landingConfig.whatsappHorario}</span>
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <form onSubmit={handleCheckout} className="md:col-span-6 space-y-3.5">
+            {checkoutError && (
+              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
+                {checkoutError}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="buyer-name" className="sr-only">
+                Tu nombre completo
+              </label>
+              <input
+                id="buyer-name"
+                type="text"
+                required
+                autoComplete="name"
+                value={form.name}
+                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Tu nombre completo *"
+                className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/25 text-sm text-white placeholder:text-neutral-300 outline-none focus:border-violet-400"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="buyer-email" className="sr-only">
+                Tu correo electrónico
+              </label>
+              <input
+                id="buyer-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={form.email}
+                onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                placeholder="Tu correo electrónico *"
+                className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/25 text-sm text-white placeholder:text-neutral-300 outline-none focus:border-violet-400"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="buyer-phone" className="sr-only">
+                WhatsApp
+              </label>
+              <input
+                id="buyer-phone"
+                type="tel"
+                required
+                autoComplete="tel"
+                value={form.phone}
+                onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+                placeholder="WhatsApp (+56 9 ...) *"
+                className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/25 text-sm text-white placeholder:text-neutral-300 outline-none focus:border-violet-400"
+              />
+              <p className="text-xs text-neutral-300 leading-snug px-1">
+                Lo usamos solo para enviarte el acceso y los avisos de la clase en vivo.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={checkoutLoading || !course}
+              className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+            >
+              <CreditCard className="w-4 h-4" />
+              {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
+            </button>
+
+            <p className="text-xs text-neutral-200 text-center flex items-center justify-center gap-1.5 pt-0.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>Activación automática al confirmar el pago. Recibirás el acceso en tu correo.</span>
+            </p>
+
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setDemoStep("code")
+                  setShowStoreModal(true)
+                }}
+                className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+              >
+                ¿Tienes código de tienda? Canjéalo aquí
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* QUÉ PASA DESPUÉS DE PAGAR */}
+        <div className="rounded-3xl bg-white/[0.03] border border-white/15 p-6 sm:p-7 space-y-5">
+          <h3 className="text-sm sm:text-base font-black text-white text-center">
+            Qué pasa después de pagar
+          </h3>
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs sm:text-sm">
+            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
+              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+                1
+              </span>
+              <p className="font-bold text-white">Pagas con Mercado Pago</p>
+              <p className="text-xs text-neutral-300">Proceso seguro en un solo pago sin suscripción.</p>
+            </li>
+            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
+              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+                2
+              </span>
+              <p className="font-bold text-white">Recibes el acceso en tu correo</p>
+              <p className="text-xs text-neutral-300">Se activa tu cuenta de forma automática.</p>
+            </li>
+            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
+              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+                3
+              </span>
+              <p className="font-bold text-white">Entras y ves la primera clase</p>
+              <p className="text-xs text-neutral-300">Con tus partituras en PDF listas para practicar.</p>
+            </li>
+            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
+              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+                4
+              </span>
+              <p className="font-bold text-white">Te unes a la clase en vivo</p>
+              <p className="text-xs text-neutral-300">Cada semana corriges técnica y resuelves dudas.</p>
+            </li>
+          </ol>
+        </div>
       </section>
 
       {showStoreModal && (
