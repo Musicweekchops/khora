@@ -17,6 +17,8 @@ import {
   CreditCard,
   Zap,
   UserCheck,
+  XCircle,
+  Info,
 } from "lucide-react"
 
 export interface PublicLesson {
@@ -597,6 +599,74 @@ export default function CursoLandingClient() {
               </span>
             </>
           )}
+        </div>
+      </section>
+
+      {/* 3. PARA QUIÉN ES */}
+      <section aria-labelledby="para-quien-heading" className="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+        <div className="text-center max-w-2xl mx-auto space-y-2">
+          <h2 id="para-quien-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
+            ¿Para quién es este programa?
+          </h2>
+          <p className="text-sm text-neutral-300">
+            Revisa si calza con lo que estás buscando antes de inscribirte.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="rounded-3xl bg-white/[0.04] border border-emerald-400/25 p-6 sm:p-7 space-y-4">
+            <h3 className="text-lg font-black text-white flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              Es para ti si...
+            </h3>
+            <ul className="space-y-3 text-sm text-neutral-200 leading-relaxed">
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
+                <span>Eres adulto y quieres aprender batería desde cero con una ruta ordenada.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
+                <span>Llevas tiempo tocando por tu cuenta y sientes que no avanzas.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
+                <span>
+                  Prefieres clases cortas que ves cuando puedes, más una clase en vivo semanal para
+                  no quedarte solo.
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <div className="rounded-3xl bg-white/[0.03] border border-white/15 p-6 sm:p-7 space-y-4">
+            <h3 className="text-lg font-black text-white flex items-center gap-2">
+              <XCircle className="w-5 h-5 text-neutral-300 flex-shrink-0" />
+              No es para ti si...
+            </h3>
+            <ul className="space-y-3 text-sm text-neutral-200 leading-relaxed">
+              <li className="flex items-start gap-2.5">
+                <XCircle className="w-4 h-4 text-neutral-300 flex-shrink-0 mt-1" />
+                <span>Buscas clases individuales (este programa es grupal y online).</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <XCircle className="w-4 h-4 text-neutral-300 flex-shrink-0 mt-1" />
+                <span>
+                  Buscas un curso hecho para niños: este está pensado para adultos, aunque un menor
+                  puede tomarlo con la aprobación de un adulto.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white/[0.04] border border-white/15 p-4 sm:p-5 flex items-start gap-3 text-xs sm:text-sm text-neutral-200 leading-relaxed">
+          <Info className="w-4 h-4 text-violet-300 flex-shrink-0 mt-0.5" />
+          <p>
+            <strong className="text-white">Aviso para menores de edad:</strong> el curso está
+            pensado para adultos, pero un menor puede tomarlo con la aprobación y el acompañamiento
+            de un adulto responsable (madre, padre o apoderado), que realiza la compra y acepta los
+            términos.{landingConfig.edadMinimaMenores ? ` ${landingConfig.edadMinimaMenores}` : ""}
+          </p>
         </div>
       </section>
 
