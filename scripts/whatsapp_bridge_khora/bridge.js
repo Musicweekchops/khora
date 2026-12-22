@@ -207,6 +207,7 @@ const chatsPendientesReintentar = new Set()
 const mediaRecientePorChat = new Map() // convId -> { mimeType, base64, isAudio, expiresAt }
 const botSentIds = new Map() // msgId -> expiresAt
 const botPendingTexts = new Map() // normalizedText -> expiresAt (global 60s para cubrir @lid vs @c.us)
+const botPendingMediaChats = new Map() // convId -> expiresAt (cubre race condition en envíos de imágenes del bot)
 const lidToPhoneCache = new Map() // convId (@lid) -> real phone digits (e.g. 56956597872)
 const silencioTemporalPorChat = new Map() // convId -> { until: number, motivo: string }
 const ultimoMensajeHumanoPorChat = new Map() // convId -> timestamp ms
@@ -1187,6 +1188,8 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       await sleep(1500)
       const media = MessageMedia.fromFilePath(GIFTCARD_MOCKUP_PATH)
       const caption = "Así le llega la Gift Card a su correo en la fecha y hora que elijas 🎁"
+      botPendingTexts.set(caption, Date.now() + 60_000)
+      botPendingMediaChats.set(convId, Date.now() + 30_000)
       const sentImg = await chat.sendMessage(media, { caption })
       if (sentImg?.id?._serialized) {
         botSentIds.set(sentImg.id._serialized, Date.now() + 5 * 60_000)
@@ -1673,6 +1676,8 @@ waClient.on("message_create", async (msg) => {
       if (serializedId && botSentIds.has(serializedId)) return
       const pendingExp = bodyText ? botPendingTexts.get(bodyText) : 0
       if (pendingExp && pendingExp > Date.now()) return
+      const pendingMediaExp = msg.hasMedia ? botPendingMediaChats.get(convId) : 0
+      if (pendingMediaExp && pendingMediaExp > Date.now()) return
 
       // Ignorar saludo automático integrado de WhatsApp Business ("Hola!") para no silenciar leads nuevos
       if (/^hola!?$/i.test(bodyText)) {
