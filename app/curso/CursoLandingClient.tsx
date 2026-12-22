@@ -446,7 +446,7 @@ export default function CursoLandingClient() {
     const items: Array<{ q: string; a: string }> = [
       {
         q: "¿Sirve si nunca he tocado?",
-        a: "Sí: el programa parte desde cero con nomenclatura básica y primeros pasos, pensado para adultos.",
+        a: "Sí: el programa parte desde cero con nomenclatura básica y primeros pasos, para que aprendas a tocar y disfrutar la batería desde la primera semana.",
       },
       {
         q: "¿Puedo verlo desde el celular?",
@@ -468,7 +468,7 @@ export default function CursoLandingClient() {
       },
       {
         q: "¿Pueden tomarlo menores de edad?",
-        a: `El curso está pensado para adultos, pero un menor puede tomarlo con la aprobación y el acompañamiento de un adulto responsable (madre, padre o apoderado), que realiza la compra y acepta los términos.${
+        a: `Sí, un menor de edad puede tomar el curso con la aprobación y el acompañamiento de su madre, padre o apoderado, quien realiza la compra y acepta los términos.${
           landingConfig.edadMinimaMenores ? ` ${landingConfig.edadMinimaMenores}` : ""
         }`,
       },
@@ -765,7 +765,10 @@ export default function CursoLandingClient() {
             <ul className="space-y-3.5 text-sm text-neutral-100 leading-relaxed">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
-                <span>Eres adulto y quieres aprender batería desde cero con una ruta ordenada.</span>
+                <span>
+                  Quieres aprender a tocar y disfrutar de la batería desde cero, con una ruta
+                  ordenada y efectiva.
+                </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
@@ -794,22 +797,12 @@ export default function CursoLandingClient() {
               <li className="flex items-start gap-2.5">
                 <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
                 <span>
-                  Buscas un curso hecho para niños: este está pensado para adultos, aunque un menor
-                  puede tomarlo con la aprobación de un adulto.
+                  Buscas resultados sin practicar: las clases son cortas y directas, pero avanzar
+                  requiere sentarte a tocar cada semana.
                 </span>
               </li>
             </ul>
           </div>
-        </div>
-
-        <div className="rounded-2xl bg-white/[0.04] border border-white/15 p-4 sm:p-5 flex items-start gap-3 text-xs sm:text-sm text-neutral-200 leading-relaxed">
-          <Info className="w-4 h-4 text-violet-300 flex-shrink-0 mt-0.5" />
-          <p>
-            <strong className="text-white">Aviso para menores de edad:</strong> el curso está
-            pensado para adultos, pero un menor puede tomarlo con la aprobación y el acompañamiento
-            de un adulto responsable (madre, padre o apoderado), que realiza la compra y acepta los
-            términos.{landingConfig.edadMinimaMenores ? ` ${landingConfig.edadMinimaMenores}` : ""}
-          </p>
         </div>
       </section>
 
