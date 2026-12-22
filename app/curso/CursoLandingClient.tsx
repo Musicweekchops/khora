@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { formatCurrency } from "@/lib/utils"
@@ -8,16 +8,15 @@ import { landingConfig } from "./landingConfig"
 import {
   Play,
   CheckCircle2,
-  FileText,
   Sparkles,
   QrCode,
   ArrowRight,
   ShieldCheck,
-  Smartphone,
-  Clock,
   X,
   Store,
   CreditCard,
+  Zap,
+  UserCheck,
 } from "lucide-react"
 
 export interface PublicLesson {
@@ -160,6 +159,49 @@ export const INITIAL_MODULES: PublicModule[] = [
   },
 ]
 
+/**
+ * Construye la URL de embed de Vimeo conservando el hash de privacidad (?h=HASH)
+ * para videos no listados (ej. https://vimeo.com/1256547314/50f3e84b47).
+ */
+export function getVimeoEmbedUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null
+  const playerMatch = rawUrl.match(/player\.vimeo\.com\/video\/(\d+)(?:\?[^#]*h=([a-zA-Z0-9]+))?/i)
+  if (playerMatch) {
+    const id = playerMatch[1]
+    const hash = playerMatch[2]
+    return `https://player.vimeo.com/video/${id}?${hash ? `h=${hash}&` : ""}autoplay=1&title=0&byline=0&portrait=0`
+  }
+  const vimeoMatch = rawUrl.match(/vimeo\.com\/(?:video\/)?(\d+)(?:\/([a-zA-Z0-9]+))?/i)
+  if (vimeoMatch) {
+    const id = vimeoMatch[1]
+    const hash = vimeoMatch[2]
+    return `https://player.vimeo.com/video/${id}?${hash ? `h=${hash}&` : ""}autoplay=1&title=0&byline=0&portrait=0`
+  }
+  return null
+}
+
+/**
+ * Calcula el rango min–max de minutos desde las clases troncales ("Clase 1".."Clase 10")
+ * cuando landingConfig.duracionMinMax es null.
+ */
+function computeDuracionMinMaxFromModules(
+  mods: PublicModule[]
+): { min: number; max: number } | null {
+  const mins: number[] = []
+  for (const mod of mods) {
+    for (const lesson of mod.lessons) {
+      if (!/clase\s+\d+/i.test(lesson.title)) continue
+      const m = lesson.title.match(/\((\d{1,2}):(\d{2})\)\s*$/)
+      if (m) {
+        const totalMin = Math.round(Number(m[1]) + Number(m[2]) / 60)
+        if (totalMin > 0) mins.push(totalMin)
+      }
+    }
+  }
+  if (mins.length < 2) return null
+  return { min: Math.min(...mins), max: Math.max(...mins) }
+}
+
 export default function CursoLandingClient() {
   const [storeNameParam, setStoreNameParam] = useState<string | null>(null)
   const [course, setCourse] = useState<PublicCourse | null>(null)
@@ -167,6 +209,11 @@ export default function CursoLandingClient() {
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(
     INITIAL_MODULES[0].lessons[0].preview_video_url || null
   )
+
+  // Video cover & resilient fallback states (nunca muestra pantalla de error de Vimeo)
+  const [posterThumbUrl, setPosterThumbUrl] = useState<string | null>(null)
+  const [videoStatus, setVideoStatus] = useState<"idle" | "loading" | "ready" | "fallback">("idle")
+  const videoTimeoutRef = useRef<number | null>(null)
 
   // Checkout B2C inline (intacto)
   const [form, setForm] = useState({ name: "", email: "", phone: "" })
@@ -185,6 +232,89 @@ export default function CursoLandingClient() {
     if (tiendaParam) setStoreNameParam(tiendaParam)
     loadPublicCourse(idParam)
   }, [])
+
+  // Cargar miniatura real desde Vimeo oEmbed de forma silenciosa (si falla o se bloquea, queda el poster fijo local)
+  useEffect(() => {
+    if (!previewVideoUrl) return
+    let cancelled = false
+    fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(previewVideoUrl)}&width=960`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.thumbnail_url) {
+          setPosterThumbUrl(data.thumbnail_url)
+        }
+      })
+      .catch(() => {
+        // Silencioso: se usa /curso-portada-poster.svg como respaldo fijo
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [previewVideoUrl])
+
+  // Escuchar evento "ready" o "error" del player de Vimeo cuando el usuario pulsa reproducir
+  useEffect(() => {
+    if (videoStatus !== "loading" && videoStatus !== "ready") return
+
+    const onMessage = (event: MessageEvent) => {
+      if (!event.origin || !/vimeo\.com$/i.test(new URL(event.origin).hostname)) return
+      let payload: any = event.data
+      if (typeof payload === "string") {
+        try {
+          payload = JSON.parse(payload)
+        } catch {
+          return
+        }
+      }
+      if (!payload) return
+      if (payload.event === "error") {
+        if (videoTimeoutRef.current) window.clearTimeout(videoTimeoutRef.current)
+        setVideoStatus("fallback")
+      } else if (payload.event === "ready") {
+        if (videoTimeoutRef.current) window.clearTimeout(videoTimeoutRef.current)
+        setVideoStatus("ready")
+      }
+    }
+
+    window.addEventListener("message", onMessage)
+    return () => {
+      window.removeEventListener("message", onMessage)
+    }
+  }, [videoStatus])
+
+  async function handlePlayHeroVideo() {
+    const embed = getVimeoEmbedUrl(previewVideoUrl)
+    if (!embed || !previewVideoUrl) {
+      setVideoStatus("fallback")
+      return
+    }
+
+    setVideoStatus("loading")
+    if (videoTimeoutRef.current) window.clearTimeout(videoTimeoutRef.current)
+
+    // Verificar conectividad a Vimeo antes/durante la carga para nunca dejar un iframe roto o con error
+    try {
+      const controller = new AbortController()
+      const abortTimer = window.setTimeout(() => controller.abort(), 3200)
+      const check = await fetch(
+        `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(previewVideoUrl)}`,
+        { signal: controller.signal }
+      )
+      window.clearTimeout(abortTimer)
+      if (!check.ok) {
+        setVideoStatus("fallback")
+        return
+      }
+    } catch {
+      setVideoStatus("fallback")
+      return
+    }
+
+    // Si el iframe de player.vimeo.com está bloqueado y no emite "ready" en 4s, volver limpio a la imagen fija
+    videoTimeoutRef.current = window.setTimeout(() => {
+      setVideoStatus((curr) => (curr === "ready" ? "ready" : "fallback"))
+    }, 4000)
+  }
 
   async function loadPublicCourse(productIdParam: string | null) {
     try {
@@ -219,7 +349,7 @@ export default function CursoLandingClient() {
         setCourse(prod as PublicCourse)
       }
     } catch {
-      // mantiene datos iniciales prerenderizados
+      // Mantiene datos iniciales prerenderizados
     }
   }
 
@@ -262,9 +392,15 @@ export default function CursoLandingClient() {
 
   const totalLessons = modules.reduce((acc, m) => acc + m.lessons.length, 0)
   const displayPrice = course?.price ? Number(course.price) : 240000
+  const embedUrl = getVimeoEmbedUrl(previewVideoUrl)
+  const duracionRange = useMemo(
+    () => landingConfig.duracionMinMax ?? computeDuracionMinMaxFromModules(modules),
+    [modules]
+  )
 
   return (
     <div className="min-h-screen bg-neutral-950 text-white font-sans selection:bg-violet-500/30">
+      {/* TOP BAR */}
       <header className="border-b border-white/10 bg-neutral-950/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -300,6 +436,7 @@ export default function CursoLandingClient() {
         </div>
       </header>
 
+      {/* STORE CO-BRANDING BANNER IF ?tienda=... */}
       {storeNameParam && (
         <div className="bg-amber-500/10 border-b border-amber-500/20 py-2.5 px-4 text-center">
           <p className="text-xs font-semibold text-amber-200 inline-flex items-center gap-2">
@@ -309,58 +446,202 @@ export default function CursoLandingClient() {
         </div>
       )}
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-12" data-preview={Boolean(previewVideoUrl)} data-cfg={Boolean(landingConfig)}>
-        <section className="space-y-4">
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight">
+      {/* 1. PORTADA */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-14 pb-12 sm:pb-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="lg:col-span-6 space-y-6">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-xs font-bold">
+            <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+            Curso online · 12 semanas · Para adultos
+          </div>
+
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-[1.12]">
             Aprende a tocar batería en 12 semanas, paso a paso y con una clase en vivo cada semana
           </h1>
-          <p className="text-base text-neutral-200 max-w-2xl">
-            Pago único de {formatCurrency(displayPrice)} · {totalLessons} clases en video.
-          </p>
-        </section>
 
-        <section id="comprar" className="max-w-3xl mx-auto">
-          <form onSubmit={handleCheckout} className="space-y-3">
-            {checkoutError && (
-              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
-                {checkoutError}
+          <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
+            Un programa online para adultos: 12 clases cortas en video, partituras en PDF y una
+            clase grupal en vivo cada semana para corregir tu técnica, resolver dudas y tocar
+            juntos.
+          </p>
+
+          <ul className="space-y-2.5 text-sm text-neutral-200 font-medium">
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+              <span>Una ruta de 5 etapas: sabes qué practicar cada semana</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+              <span>
+                {duracionRange
+                  ? `Clases de ${duracionRange.min} a ${duracionRange.max} minutos para practicar el mismo día que las ves`
+                  : "Clases cortas para practicar el mismo día que las ves"}
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+              <span>Clase grupal en vivo cada semana para corregir tu técnica</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+              <span>Partituras y guías en PDF para llevar</span>
+            </li>
+          </ul>
+
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href="#comprar"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-lg"
+              >
+                Quiero empezar
+                <ArrowRight className="w-4 h-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setDemoStep("preview_lms")
+                  setShowStoreModal(true)
+                }}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Ver cómo se ve por dentro
+              </button>
+            </div>
+            <p className="text-xs text-neutral-300 font-medium">
+              Pago único de {formatCurrency(displayPrice)} · Sin mensualidades · Acceso inmediato
+            </p>
+          </div>
+        </div>
+
+        {/* VIDEO DE PORTADA CON ESTADO DE RESPALDO GARANTIZADO */}
+        <div className="lg:col-span-6">
+          <div className="rounded-3xl overflow-hidden border border-white/15 bg-neutral-900 shadow-2xl aspect-video relative flex items-center justify-center">
+            {(videoStatus === "loading" || videoStatus === "ready") && embedUrl && (
+              <iframe
+                src={embedUrl}
+                title="Introducción al curso de batería"
+                className={`absolute inset-0 w-full h-full transition-opacity duration-300 ${
+                  videoStatus === "ready" ? "opacity-100 z-20" : "opacity-0 pointer-events-none"
+                }`}
+                allow="autoplay; fullscreen; picture-in-picture"
+                allowFullScreen
+                onError={() => setVideoStatus("fallback")}
+              />
+            )}
+
+            {videoStatus !== "ready" && (
+              <div className="relative z-10 w-full h-full flex items-center justify-center">
+                <img
+                  src={posterThumbUrl || "/curso-portada-poster.svg"}
+                  alt="Vista previa del curso de batería Khora"
+                  onError={(e) => {
+                    if (e.currentTarget.src && !e.currentTarget.src.endsWith("/curso-portada-poster.svg")) {
+                      setPosterThumbUrl(null)
+                    }
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/90 via-neutral-950/45 to-neutral-950/30" />
+
+                <div className="relative z-10 p-6 flex flex-col items-center justify-center text-center space-y-3">
+                  <button
+                    type="button"
+                    aria-label="Reproducir introducción del curso"
+                    onClick={handlePlayHeroVideo}
+                    disabled={videoStatus === "loading"}
+                    className="w-16 h-16 rounded-full bg-white text-neutral-950 flex items-center justify-center shadow-2xl hover:scale-105 transition-transform cursor-pointer disabled:opacity-80"
+                  >
+                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                  </button>
+                  <div>
+                    <p className="text-sm font-bold text-white">
+                      {videoStatus === "loading"
+                        ? "Cargando presentación..."
+                        : "Ver presentación: Introducción al curso"}
+                    </p>
+                    <p className="text-xs text-neutral-200 mt-1">
+                      Conoce la ruta de 12 semanas por dentro
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
-            <input
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-              placeholder="Tu nombre completo *"
-              className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
-            />
-            <input
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-              placeholder="Tu correo electrónico *"
-              className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
-            />
-            <input
-              type="tel"
-              required
-              value={form.phone}
-              onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-              placeholder="WhatsApp (+56 9 ...) *"
-              className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
-            />
-            <button
-              type="submit"
-              disabled={checkoutLoading || !course}
-              className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <CreditCard className="w-4 h-4" />
-              {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
-            </button>
-          </form>
-        </section>
-      </main>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. FRANJA DE CONFIANZA */}
+      <section aria-label="Garantías y respaldo" className="border-y border-white/10 bg-white/[0.03] py-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-neutral-200 font-medium text-center">
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            Pago seguro con Mercado Pago
+          </span>
+          <span className="hidden sm:inline text-white/25">·</span>
+          <span className="inline-flex items-center gap-2">
+            <Zap className="w-4 h-4 text-violet-400 flex-shrink-0" />
+            Acceso inmediato al confirmar el pago
+          </span>
+          <span className="hidden sm:inline text-white/25">·</span>
+          <span className="inline-flex items-center gap-2">
+            <UserCheck className="w-4 h-4 text-amber-400 flex-shrink-0" />
+            Hecho por Arnaldo Allende, baterista y profesor en Santiago
+          </span>
+          {landingConfig.garantiaTexto && (
+            <>
+              <span className="hidden sm:inline text-white/25">·</span>
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                {landingConfig.garantiaTexto}
+              </span>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* CHECKOUT BASE (se completa en bloque 7) */}
+      <section id="comprar" className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
+        <form onSubmit={handleCheckout} className="space-y-3">
+          {checkoutError && (
+            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
+              {checkoutError}
+            </div>
+          )}
+          <input
+            type="text"
+            required
+            value={form.name}
+            onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+            placeholder="Tu nombre completo *"
+            className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
+          />
+          <input
+            type="email"
+            required
+            value={form.email}
+            onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+            placeholder="Tu correo electrónico *"
+            className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
+          />
+          <input
+            type="tel"
+            required
+            value={form.phone}
+            onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+            placeholder="WhatsApp (+56 9 ...) *"
+            className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-sm text-white"
+          />
+          <button
+            type="submit"
+            disabled={checkoutLoading || !course}
+            className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <CreditCard className="w-4 h-4" />
+            {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
+          </button>
+        </form>
+      </section>
 
       {showStoreModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -387,6 +668,11 @@ export default function CursoLandingClient() {
                   Si compraste tu batería en una tienda asociada, ingresa el código de tu tarjeta QR
                   para activar el curso gratis.
                 </p>
+                {landingConfig.queIncluyeCodigoTienda && (
+                  <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-xl p-3">
+                    {landingConfig.queIncluyeCodigoTienda}
+                  </p>
+                )}
                 <input
                   type="text"
                   value={storeCode}
@@ -415,18 +701,18 @@ export default function CursoLandingClient() {
               <div className="space-y-4">
                 <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
                   <p className="text-xs font-bold text-emerald-300">
-                    1. Acceso inmediato en segundos
+                    1. Entras en segundos desde celular o computador
                   </p>
                   <p className="text-xs text-neutral-200">
-                    Entras desde el celular o el computador con tu avance guardado automáticamente.
+                    Cada clase guarda el minuto exacto en que pausaste y tu avance etapa por etapa.
                   </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-violet-500/10 border border-violet-500/25 space-y-2">
                   <p className="text-xs font-bold text-violet-300">
-                    2. Ruta ordenada en 5 etapas
+                    2. {totalLessons} clases en video + PDFs + clase en vivo semanal
                   </p>
                   <p className="text-xs text-neutral-200">
-                    {totalLessons} clases en video con partituras descargables en PDF y clase en vivo semanal.
+                    Practicas en la semana con tu guía en PDF y te conectas a la clase grupal en vivo para corregir técnica y resolver dudas.
                   </p>
                 </div>
                 <div className="flex gap-2 pt-1">
@@ -434,7 +720,7 @@ export default function CursoLandingClient() {
                     href="/dashboard/roadmap"
                     className="flex-1 py-3 rounded-xl bg-white text-neutral-950 text-xs font-black text-center hover:bg-neutral-200 transition-colors"
                   >
-                    Abrir Roadmap LMS real →
+                    Abrir vista interna →
                   </Link>
                 </div>
               </div>
