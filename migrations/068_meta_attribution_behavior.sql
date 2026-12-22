@@ -12,3 +12,4 @@ ALTER TABLE public."WhatsAppLead"
 CREATE INDEX IF NOT EXISTS idx_wa_lead_meta_ad
   ON public."WhatsAppLead"(teacher_id, meta_ad_id)
   WHERE meta_ad_id IS NOT NULL;
+Que arc

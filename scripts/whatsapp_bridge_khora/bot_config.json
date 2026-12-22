@@ -15,7 +15,8 @@
   "followupEnabled": true,
   "videosArnaldo": [
     "https://www.youtube.com/watch?v=lWMRY78HrMw",
-    "https://www.youtube.com/watch?v=BgSyA0Yob3A"
+    "https://www.youtube.com/watch?v=BgSyA0Yob3A",
+    "https://www.youtube.com/watch?v=qu6KiwFNVL8"
   ],
   "humanTakeoverAutomatico": false,
   "delayMinSeg": 4,
@@ -24,7 +25,11 @@
     "68212855169047@lid",
     "202537839927519@lid",
     "111609204760608@lid",
-    "176901196910694@lid"
+    "176901196910694@lid",
+    "122823934779404@lid",
+    "261474052268169@lid",
+    "22484204163279@lid",
+    "169805994823740@lid"
   ],
   "reglasPersonalizadas": [
     "No preguntar si las clases son para el o su hijo, porque pueden ser para un sobrino. Que pregunte si son para el o alguien más."
