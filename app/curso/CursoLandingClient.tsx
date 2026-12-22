@@ -24,6 +24,7 @@ import {
   FileText,
   ChevronDown,
   Clock,
+  Eye,
 } from "lucide-react"
 
 export interface PublicLesson {
@@ -166,10 +167,6 @@ export const INITIAL_MODULES: PublicModule[] = [
   },
 ]
 
-/**
- * Construye la URL de embed de Vimeo conservando el hash de privacidad (?h=HASH)
- * para videos no listados (ej. https://vimeo.com/1256547314/50f3e84b47).
- */
 export function getVimeoEmbedUrl(rawUrl?: string | null): string | null {
   if (!rawUrl) return null
   const playerMatch = rawUrl.match(/player\.vimeo\.com\/video\/(\d+)(?:\?[^#]*h=([a-zA-Z0-9]+))?/i)
@@ -187,10 +184,6 @@ export function getVimeoEmbedUrl(rawUrl?: string | null): string | null {
   return null
 }
 
-/**
- * Calcula el rango min–max de minutos desde las clases troncales ("Clase 1".."Clase 10")
- * cuando landingConfig.duracionMinMax es null.
- */
 function computeDuracionMinMaxFromModules(
   mods: PublicModule[]
 ): { min: number; max: number } | null {
@@ -245,17 +238,19 @@ function cleanModuleStageTitle(rawTitle: string, idx: number): string {
 function parseLessonTitleAndDuration(rawTitle: string): {
   cleanTitle: string
   durationLabel: string | null
+  isCoreClass: boolean
 } {
   const match = String(rawTitle || "").match(/\((\d{1,2}:\d{2})\)\s*$/)
   const cleanTitle = String(rawTitle || "")
     .replace(/\s*\(\d{1,2}:\d{2}\)\s*$/, "")
     .trim()
-  if (!match) return { cleanTitle, durationLabel: null }
+  const isCoreClass = /^clase\s+\d+/i.test(cleanTitle)
+  if (!match) return { cleanTitle, durationLabel: null, isCoreClass }
   const [mm, ss] = match[1].split(":").map(Number)
   if (mm === 0 && ss > 0) {
-    return { cleanTitle, durationLabel: `${ss} s` }
+    return { cleanTitle, durationLabel: `${ss} s`, isCoreClass }
   }
-  return { cleanTitle, durationLabel: `${match[1]} min` }
+  return { cleanTitle, durationLabel: `${match[1]} min`, isCoreClass }
 }
 
 export default function CursoLandingClient() {
@@ -266,7 +261,6 @@ export default function CursoLandingClient() {
     INITIAL_MODULES[0].lessons[0].preview_video_url || null
   )
 
-  // Video cover & resilient fallback states (nunca muestra pantalla de error de Vimeo)
   const [posterThumbUrl, setPosterThumbUrl] = useState<string | null>(null)
   const [videoStatus, setVideoStatus] = useState<"idle" | "loading" | "ready" | "fallback">("idle")
   const videoTimeoutRef = useRef<number | null>(null)
@@ -276,7 +270,7 @@ export default function CursoLandingClient() {
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [checkoutError, setCheckoutError] = useState("")
 
-  // Store Demo / Redemption Modal (intacto)
+  // Store Demo / Inside Preview Modal
   const [showStoreModal, setShowStoreModal] = useState(false)
   const [storeCode, setStoreCode] = useState("")
   const [demoStep, setDemoStep] = useState<"code" | "preview_lms">("code")
@@ -289,7 +283,6 @@ export default function CursoLandingClient() {
     loadPublicCourse(idParam)
   }, [])
 
-  // Cargar miniatura real desde Vimeo oEmbed de forma silenciosa (si falla o se bloquea, queda el poster fijo local)
   useEffect(() => {
     if (!previewVideoUrl) return
     let cancelled = false
@@ -300,15 +293,12 @@ export default function CursoLandingClient() {
           setPosterThumbUrl(data.thumbnail_url)
         }
       })
-      .catch(() => {
-        // Silencioso: se usa /curso-portada-poster.svg como respaldo fijo
-      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
   }, [previewVideoUrl])
 
-  // Escuchar evento "ready" o "error" del player de Vimeo cuando el usuario pulsa reproducir
   useEffect(() => {
     if (videoStatus !== "loading" && videoStatus !== "ready") return
 
@@ -348,7 +338,6 @@ export default function CursoLandingClient() {
     setVideoStatus("loading")
     if (videoTimeoutRef.current) window.clearTimeout(videoTimeoutRef.current)
 
-    // Verificar conectividad a Vimeo antes/durante la carga para nunca dejar un iframe roto o con error
     try {
       const controller = new AbortController()
       const abortTimer = window.setTimeout(() => controller.abort(), 3200)
@@ -366,7 +355,6 @@ export default function CursoLandingClient() {
       return
     }
 
-    // Si el iframe de player.vimeo.com está bloqueado y no emite "ready" en 4s, volver limpio a la imagen fija
     videoTimeoutRef.current = window.setTimeout(() => {
       setVideoStatus((curr) => (curr === "ready" ? "ready" : "fallback"))
     }, 4000)
@@ -532,12 +520,12 @@ export default function CursoLandingClient() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-white font-sans selection:bg-violet-500/30">
+    <div className="min-h-screen bg-[#09090d] text-white font-sans selection:bg-violet-500/30 overflow-x-clip">
       {/* TOP BAR */}
-      <header className="border-b border-white/10 bg-neutral-950/85 backdrop-blur-md sticky top-0 z-30">
+      <header className="border-b border-white/10 bg-[#09090d]/85 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center font-black text-sm">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center font-black text-sm shadow-md shadow-violet-600/20">
               K
             </div>
             <div>
@@ -553,7 +541,7 @@ export default function CursoLandingClient() {
                 setDemoStep("code")
                 setShowStoreModal(true)
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-neutral-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-neutral-100 transition-colors cursor-pointer"
             >
               <QrCode className="w-3.5 h-3.5 text-amber-400" />
               <span className="hidden sm:inline">Tengo código de tienda</span>
@@ -561,7 +549,7 @@ export default function CursoLandingClient() {
             </button>
             <a
               href="#comprar"
-              className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-colors"
+              className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-colors shadow-md shadow-violet-600/25"
             >
               Quiero empezar
             </a>
@@ -579,133 +567,148 @@ export default function CursoLandingClient() {
         </div>
       )}
 
-      {/* 1. PORTADA */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-14 pb-12 sm:pb-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-        <div className="lg:col-span-6 space-y-6">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-xs font-bold">
-            <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-            Curso online · 12 semanas · Para adultos
-          </div>
+      {/* 1. PORTADA CON LUZ AMBIENTAL Y PROPORCIÓN EQUILIBRADA */}
+      <div className="relative">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[900px] h-[520px] rounded-full bg-violet-600/15 blur-[130px]"
+        />
 
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-[1.12]">
-            Aprende a tocar batería en 12 semanas, paso a paso y con una clase en vivo cada semana
-          </h1>
-
-          <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-            Un programa online para adultos: 12 clases cortas en video, partituras en PDF y una
-            clase grupal en vivo cada semana para corregir tu técnica, resolver dudas y tocar
-            juntos.
-          </p>
-
-          <ul className="space-y-2.5 text-sm text-neutral-200 font-medium">
-            <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <span>Una ruta de 5 etapas: sabes qué practicar cada semana</span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <span>
-                {duracionRange
-                  ? `Clases de ${duracionRange.min} a ${duracionRange.max} minutos para practicar el mismo día que las ves`
-                  : "Clases cortas para practicar el mismo día que las ves"}
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <span>Clase grupal en vivo cada semana para corregir tu técnica</span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <span>Partituras y guías en PDF para llevar</span>
-            </li>
-          </ul>
-
-          <div className="space-y-3 pt-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="#comprar"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-lg"
-              >
-                Quiero empezar
-                <ArrowRight className="w-4 h-4" />
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setDemoStep("preview_lms")
-                  setShowStoreModal(true)
-                }}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Ver cómo se ve por dentro
-              </button>
+        <section className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-12 sm:pb-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          <div className="lg:col-span-6 space-y-5">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-xs font-bold">
+              <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+              Curso online · 12 semanas · Para adultos
             </div>
-            <p className="text-xs text-neutral-300 font-medium">
-              Pago único de {formatCurrency(displayPrice)} · Sin mensualidades · Acceso inmediato
+
+            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight leading-[1.13] text-balance">
+              Aprende a tocar batería en 12 semanas, paso a paso y con una clase en vivo cada semana
+            </h1>
+
+            <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
+              Un programa online para adultos: 12 clases cortas en video, partituras en PDF y una
+              clase grupal en vivo cada semana para corregir tu técnica, resolver dudas y tocar
+              juntos.
             </p>
-          </div>
-        </div>
 
-        {/* VIDEO DE PORTADA CON ESTADO DE RESPALDO GARANTIZADO */}
-        <div className="lg:col-span-6">
-          <div className="rounded-3xl overflow-hidden border border-white/15 bg-neutral-900 shadow-2xl aspect-video relative flex items-center justify-center">
-            {(videoStatus === "loading" || videoStatus === "ready") && embedUrl && (
-              <iframe
-                src={embedUrl}
-                title="Introducción al curso de batería"
-                className={`absolute inset-0 w-full h-full transition-opacity duration-300 ${
-                  videoStatus === "ready" ? "opacity-100 z-20" : "opacity-0 pointer-events-none"
-                }`}
-                allow="autoplay; fullscreen; picture-in-picture"
-                allowFullScreen
-                onError={() => setVideoStatus("fallback")}
-              />
-            )}
+            <ul className="space-y-2.5 text-sm text-neutral-100 font-medium pt-0.5">
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>Una ruta de 5 etapas: sabes qué practicar cada semana</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>
+                  {duracionRange
+                    ? `Clases de ${duracionRange.min} a ${duracionRange.max} minutos para practicar el mismo día que las ves`
+                    : "Clases cortas para practicar el mismo día que las ves"}
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>Clase grupal en vivo cada semana para corregir tu técnica</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>Partituras y guías en PDF para llevar</span>
+              </li>
+            </ul>
 
-            {videoStatus !== "ready" && (
-              <div className="relative z-10 w-full h-full flex items-center justify-center">
-                <img
-                  src={posterThumbUrl || "/curso-portada-poster.svg"}
-                  alt="Vista previa del curso de batería Khora"
-                  onError={(e) => {
-                    if (e.currentTarget.src && !e.currentTarget.src.endsWith("/curso-portada-poster.svg")) {
-                      setPosterThumbUrl(null)
-                    }
+            <div className="space-y-3 pt-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="#comprar"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-xl shadow-white/10"
+                >
+                  Quiero empezar
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoStep("preview_lms")
+                    setShowStoreModal(true)
                   }}
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/90 via-neutral-950/45 to-neutral-950/30" />
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/20 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                >
+                  <Eye className="w-4 h-4 text-violet-300" />
+                  Ver cómo se ve por dentro
+                </button>
+              </div>
+              <p className="text-xs text-neutral-300 font-medium">
+                Pago único de {formatCurrency(displayPrice)} · Sin mensualidades · Acceso inmediato
+              </p>
+            </div>
+          </div>
 
-                <div className="relative z-10 p-6 flex flex-col items-center justify-center text-center space-y-3">
+          {/* VIDEO DE PORTADA LIMPIO (SIN TEXTO SUPERPUESTO SOBRE LA MINIATURA) */}
+          <div className="lg:col-span-6">
+            <div className="rounded-3xl p-2 bg-gradient-to-b from-white/[0.12] to-white/[0.03] border border-white/15 shadow-2xl shadow-violet-950/30">
+              <div className="rounded-2xl overflow-hidden bg-neutral-900 aspect-video relative flex items-center justify-center">
+                {(videoStatus === "loading" || videoStatus === "ready") && embedUrl && (
+                  <iframe
+                    src={embedUrl}
+                    title="Introducción al curso de batería"
+                    className={`absolute inset-0 w-full h-full transition-opacity duration-300 ${
+                      videoStatus === "ready" ? "opacity-100 z-20" : "opacity-0 pointer-events-none"
+                    }`}
+                    allow="autoplay; fullscreen; picture-in-picture"
+                    allowFullScreen
+                    onError={() => setVideoStatus("fallback")}
+                  />
+                )}
+
+                {videoStatus !== "ready" && (
                   <button
                     type="button"
                     aria-label="Reproducir introducción del curso"
                     onClick={handlePlayHeroVideo}
                     disabled={videoStatus === "loading"}
-                    className="w-16 h-16 rounded-full bg-white text-neutral-950 flex items-center justify-center shadow-2xl hover:scale-105 transition-transform cursor-pointer disabled:opacity-80"
+                    className="group relative z-10 w-full h-full flex items-center justify-center cursor-pointer focus:outline-none"
                   >
-                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                    <img
+                      src={posterThumbUrl || "/curso-portada-poster.svg"}
+                      alt="Vista previa del curso de batería Khora"
+                      onError={(e) => {
+                        if (
+                          e.currentTarget.src &&
+                          !e.currentTarget.src.endsWith("/curso-portada-poster.svg")
+                        ) {
+                          setPosterThumbUrl(null)
+                        }
+                      }}
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition-colors" />
+
+                    <span className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/95 text-neutral-950 flex items-center justify-center shadow-2xl ring-8 ring-black/25 group-hover:scale-105 transition-transform">
+                      <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-1" />
+                    </span>
                   </button>
-                  <div>
-                    <p className="text-sm font-bold text-white">
-                      {videoStatus === "loading"
-                        ? "Cargando presentación..."
-                        : "Ver presentación: Introducción al curso"}
-                    </p>
-                    <p className="text-xs text-neutral-200 mt-1">
-                      Conoce la ruta de 12 semanas por dentro
-                    </p>
-                  </div>
-                </div>
+                )}
               </div>
-            )}
+
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-neutral-200">
+                <span className="font-semibold flex items-center gap-2 truncate">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
+                  {videoStatus === "loading"
+                    ? "Cargando video de bienvenida..."
+                    : "Presentación: Introducción al curso"}
+                </span>
+                <span className="text-neutral-300 font-medium tabular-nums flex-shrink-0">
+                  0:55 min
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       {/* 2. FRANJA DE CONFIANZA */}
-      <section aria-label="Garantías y respaldo" className="border-y border-white/10 bg-white/[0.03] py-4">
+      <section
+        aria-label="Garantías y respaldo"
+        className="border-y border-white/10 bg-white/[0.03] py-4"
+      >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 text-xs sm:text-sm text-neutral-200 font-medium text-center">
           <span className="inline-flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
@@ -734,23 +737,26 @@ export default function CursoLandingClient() {
       </section>
 
       {/* 3. PARA QUIÉN ES */}
-      <section aria-labelledby="para-quien-heading" className="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+      <section
+        aria-labelledby="para-quien-heading"
+        className="max-w-5xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-8"
+      >
         <div className="text-center max-w-2xl mx-auto space-y-2">
+          <p className="text-xs font-black uppercase tracking-widest text-violet-300">
+            Claridad desde el inicio
+          </p>
           <h2 id="para-quien-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
             ¿Para quién es este programa?
           </h2>
-          <p className="text-sm text-neutral-300">
-            Revisa si calza con lo que estás buscando antes de inscribirte.
-          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="rounded-3xl bg-white/[0.04] border border-emerald-400/25 p-6 sm:p-7 space-y-4">
-            <h3 className="text-lg font-black text-white flex items-center gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          <div className="rounded-3xl bg-gradient-to-b from-emerald-500/[0.08] to-white/[0.03] border border-emerald-400/30 p-6 sm:p-8 space-y-4">
+            <h3 className="text-lg font-black text-white flex items-center gap-2.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
               Es para ti si...
             </h3>
-            <ul className="space-y-3 text-sm text-neutral-200 leading-relaxed">
+            <ul className="space-y-3.5 text-sm text-neutral-100 leading-relaxed">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>Eres adulto y quieres aprender batería desde cero con una ruta ordenada.</span>
@@ -769,18 +775,18 @@ export default function CursoLandingClient() {
             </ul>
           </div>
 
-          <div className="rounded-3xl bg-white/[0.03] border border-white/15 p-6 sm:p-7 space-y-4">
-            <h3 className="text-lg font-black text-white flex items-center gap-2">
+          <div className="rounded-3xl bg-white/[0.03] border border-white/15 p-6 sm:p-8 space-y-4">
+            <h3 className="text-lg font-black text-white flex items-center gap-2.5">
               <XCircle className="w-5 h-5 text-neutral-300 flex-shrink-0" />
               No es para ti si...
             </h3>
-            <ul className="space-y-3 text-sm text-neutral-200 leading-relaxed">
+            <ul className="space-y-3.5 text-sm text-neutral-200 leading-relaxed">
               <li className="flex items-start gap-2.5">
-                <XCircle className="w-4 h-4 text-neutral-300 flex-shrink-0 mt-1" />
+                <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
                 <span>Buscas clases individuales (este programa es grupal y online).</span>
               </li>
               <li className="flex items-start gap-2.5">
-                <XCircle className="w-4 h-4 text-neutral-300 flex-shrink-0 mt-1" />
+                <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
                 <span>
                   Buscas un curso hecho para niños: este está pensado para adultos, aunque un menor
                   puede tomarlo con la aprobación de un adulto.
@@ -802,51 +808,67 @@ export default function CursoLandingClient() {
       </section>
 
       {/* 4. CÓMO FUNCIONA */}
-      <section id="como-funciona" aria-labelledby="como-funciona-heading" className="border-y border-white/10 bg-white/[0.02] py-16">
+      <section
+        id="como-funciona"
+        aria-labelledby="como-funciona-heading"
+        className="border-y border-white/10 bg-[#0e0e15] py-16 sm:py-20"
+      >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
           <div className="text-center max-w-2xl mx-auto space-y-2">
             <p className="text-xs font-black uppercase tracking-widest text-violet-300">
               Cómo funciona
             </p>
-            <h2 id="como-funciona-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
+            <h2
+              id="como-funciona-heading"
+              className="text-2xl sm:text-3xl font-black tracking-tight text-balance"
+            >
               Sin enredos: entras y sabes exactamente qué practicar
             </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3">
-              <div className="w-10 h-10 rounded-2xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center">
-                <Smartphone className="w-5 h-5 text-violet-300" />
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-2xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center">
+                  <Smartphone className="w-5 h-5 text-violet-300" />
+                </div>
+                <span className="text-2xl font-black text-white/15 select-none">01</span>
               </div>
-              <h3 className="text-base sm:text-lg font-bold text-white">1. Entras en segundos</h3>
+              <h3 className="text-base sm:text-lg font-bold text-white">Entras en segundos</h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
                 Pagas online o canjeas tu código de tienda y entras directo desde el celular o el
                 computador.
               </p>
             </div>
 
-            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center">
-                <Play className="w-5 h-5 text-emerald-300" />
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center">
+                  <Play className="w-5 h-5 text-emerald-300" />
+                </div>
+                <span className="text-2xl font-black text-white/15 select-none">02</span>
               </div>
-              <h3 className="text-base sm:text-lg font-bold text-white">
-                2. Retomas donde quedaste
-              </h3>
+              <h3 className="text-base sm:text-lg font-bold text-white">Retomas donde quedaste</h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
                 Cada clase guarda el minuto exacto en que pausaste y tu avance por etapa.
               </p>
             </div>
 
-            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center">
-                <Video className="w-5 h-5 text-amber-300" />
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/[0.04] border border-white/15 space-y-3 relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center">
+                  <Video className="w-5 h-5 text-amber-300" />
+                </div>
+                <span className="text-2xl font-black text-white/15 select-none">03</span>
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white">
-                3. Una clase en vivo cada semana
+                Una clase en vivo cada semana
               </h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
                 Corriges tu técnica, resuelves dudas y tocas con el grupo.
-                {landingConfig.claseVivoDiaHora ? ` Horario: ${landingConfig.claseVivoDiaHora}.` : ""}
+                {landingConfig.claseVivoDiaHora
+                  ? ` Horario: ${landingConfig.claseVivoDiaHora}.`
+                  : ""}
                 {landingConfig.claseVivoSeGraba !== null
                   ? landingConfig.claseVivoSeGraba
                     ? " Las sesiones quedan grabadas."
@@ -858,8 +880,12 @@ export default function CursoLandingClient() {
         </div>
       </section>
 
-      {/* 5. PROGRAMA (5 ETAPAS EXPANDIBLES EN HTML INICIAL) */}
-      <section id="programa" aria-labelledby="programa-heading" className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+      {/* 5. PROGRAMA */}
+      <section
+        id="programa"
+        aria-labelledby="programa-heading"
+        className="max-w-4xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-8"
+      >
         <div className="text-center space-y-2">
           <p className="text-xs font-black uppercase tracking-widest text-violet-300">
             Programa paso a paso
@@ -869,8 +895,6 @@ export default function CursoLandingClient() {
           </h2>
         </div>
 
-        {/* En Khora LMS las 12 clases quedan disponibles al instante tras la compra (no por goteo semanal),
-            por lo que no se muestra columna de semanas por etapa. */}
         <div className="space-y-3.5">
           {modules.map((mod, idx) => {
             const stageTitle = cleanModuleStageTitle(mod.title, idx)
@@ -879,25 +903,24 @@ export default function CursoLandingClient() {
               <details
                 key={mod.id}
                 open={idx === 0}
-                className="group rounded-2xl border border-white/15 bg-white/[0.03] overflow-hidden"
+                className="group rounded-2xl border border-white/15 bg-white/[0.03] open:bg-white/[0.05] open:border-violet-400/35 transition-colors overflow-hidden"
               >
                 <summary className="list-none [&::-webkit-details-marker]:hidden w-full px-5 sm:px-6 py-4 sm:py-5 flex items-start sm:items-center justify-between gap-4 text-left hover:bg-white/[0.03] transition-colors cursor-pointer select-none">
                   <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-violet-300">
-                      <span className="uppercase tracking-wider">Etapa {idx + 1}</span>
-                      <span className="text-white/30">·</span>
-                      <span className="text-neutral-200">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      <span className="px-2.5 py-0.5 rounded-md bg-violet-500/20 text-violet-200 uppercase tracking-wider">
+                        Etapa {idx + 1}
+                      </span>
+                      <span className="text-neutral-300">
                         {mod.lessons.length} {mod.lessons.length === 1 ? "clase" : "clases"}
                       </span>
                     </div>
-                    <span className="block text-base sm:text-lg font-bold text-white">
+                    <span className="block text-base sm:text-lg font-bold text-white pt-0.5">
                       {stageTitle}
                     </span>
                     {outcome && (
-                      <span className="block text-xs sm:text-sm text-neutral-300">
-                        <strong className="text-neutral-100 font-semibold">
-                          Al terminar podrás:
-                        </strong>{" "}
+                      <span className="block text-xs sm:text-sm text-neutral-200">
+                        <strong className="text-white font-semibold">Al terminar podrás:</strong>{" "}
                         {outcome}
                       </span>
                     )}
@@ -905,28 +928,31 @@ export default function CursoLandingClient() {
                   <ChevronDown className="w-5 h-5 text-neutral-300 flex-shrink-0 mt-1 sm:mt-0 transition-transform duration-200 group-open:rotate-180" />
                 </summary>
 
-                <div className="px-5 sm:px-6 pb-5 pt-2 border-t border-white/10 space-y-2">
-                  {mod.lessons.map((lesson, lIdx) => {
-                    const { cleanTitle, durationLabel } = parseLessonTitleAndDuration(lesson.title)
+                <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-white/10 space-y-2">
+                  {mod.lessons.map((lesson) => {
+                    const { cleanTitle, durationLabel, isCoreClass } = parseLessonTitleAndDuration(
+                      lesson.title
+                    )
+                    const showPdfBadge = Boolean(lesson.has_pdf || isCoreClass)
                     return (
                       <div
                         key={lesson.id}
-                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-black/40 border border-white/10 text-xs sm:text-sm"
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-black/45 border border-white/10 text-xs sm:text-sm"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="text-neutral-300 font-bold tabular-nums">
-                            {String(lIdx + 1).padStart(2, "0")}
+                          <span className="w-6 h-6 rounded-full bg-violet-500/15 text-violet-300 flex items-center justify-center flex-shrink-0">
+                            <Play className="w-3 h-3 fill-current ml-0.5" />
                           </span>
                           <span className="text-neutral-100 font-medium">{cleanTitle}</span>
                         </div>
-                        <div className="flex items-center gap-2 flex-shrink-0 ml-7 sm:ml-0">
+                        <div className="flex items-center gap-2 flex-shrink-0 ml-9 sm:ml-0">
                           {durationLabel && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 text-neutral-200 text-xs font-medium tabular-nums">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/10 text-neutral-200 text-xs font-medium tabular-nums">
                               <Clock className="w-3 h-3 text-violet-300" />
                               {durationLabel}
                             </span>
                           )}
-                          {lesson.has_pdf && (
+                          {showPdfBadge && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
                               <FileText className="w-3 h-3" />
                               PDF
@@ -942,10 +968,12 @@ export default function CursoLandingClient() {
           })}
         </div>
 
-        <p className="text-center text-xs sm:text-sm text-neutral-300 pt-2">
-          ¿Quieres que revisen tus videos? Desde la plataforma puedes sumar revisiones 1 a 1 de 20
-          minutos.
-        </p>
+        <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-5 py-3.5 text-center">
+          <p className="text-xs sm:text-sm text-neutral-200">
+            ¿Quieres que revisen tus videos? Desde la plataforma puedes sumar revisiones 1 a 1 de 20
+            minutos.
+          </p>
+        </div>
       </section>
 
       {/* 6. QUIÉN ENSEÑA Y PRUEBA SOCIAL (SOLO SI HAY DATOS EN landingConfig) */}
@@ -964,7 +992,11 @@ export default function CursoLandingClient() {
                 />
               </div>
             )}
-            <div className={landingConfig.instructorFoto ? "md:col-span-8 space-y-3" : "md:col-span-12 space-y-3"}>
+            <div
+              className={
+                landingConfig.instructorFoto ? "md:col-span-8 space-y-3" : "md:col-span-12 space-y-3"
+              }
+            >
               <p className="text-xs font-black uppercase tracking-widest text-violet-300">
                 Quién enseña
               </p>
@@ -1003,7 +1035,9 @@ export default function CursoLandingClient() {
                 <p className="text-sm text-neutral-200 leading-relaxed">“{t.texto}”</p>
                 <footer className="text-xs font-bold text-white">
                   {t.nombre}
-                  {t.perfil ? <span className="text-neutral-300 font-medium"> · {t.perfil}</span> : null}
+                  {t.perfil ? (
+                    <span className="text-neutral-300 font-medium"> · {t.perfil}</span>
+                  ) : null}
                 </footer>
               </blockquote>
             ))}
@@ -1012,23 +1046,35 @@ export default function CursoLandingClient() {
       )}
 
       {/* 7. RECUADRO DE COMPRA + QUÉ PASA DESPUÉS DE PAGAR */}
-      <section id="comprar" aria-labelledby="comprar-heading" className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-8">
-        <div className="rounded-3xl border border-violet-400/35 bg-gradient-to-br from-white/[0.06] to-violet-950/25 p-6 sm:p-10 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-          <div className="md:col-span-6 space-y-4">
-            <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-black uppercase tracking-wider">
+      <section
+        id="comprar"
+        aria-labelledby="comprar-heading"
+        className="relative max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-8"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[420px] rounded-full bg-violet-600/15 blur-[120px]"
+        />
+
+        <div className="relative rounded-3xl border border-violet-400/40 bg-gradient-to-br from-[#151326] via-[#11101d] to-[#1a1333] p-6 sm:p-10 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 items-start">
+          <div className="md:col-span-6 space-y-5">
+            <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs font-black uppercase tracking-wider">
               Pago único · Sin mensualidades
             </span>
-            <h2 id="comprar-heading" className="text-2xl sm:text-3xl font-black leading-tight text-white">
+            <h2
+              id="comprar-heading"
+              className="text-2xl sm:text-3xl font-black leading-tight text-white"
+            >
               Accede hoy al curso completo
             </h2>
-            <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-black text-white">
+            <div className="flex items-baseline gap-2 pb-1 border-b border-white/10">
+              <span className="text-4xl sm:text-5xl font-black text-white tracking-tight">
                 {formatCurrency(displayPrice)}
               </span>
-              <span className="text-xs font-semibold text-neutral-300">CLP</span>
+              <span className="text-xs font-bold text-neutral-300 uppercase">CLP</span>
             </div>
 
-            <ul className="space-y-2.5 text-xs sm:text-sm text-neutral-200 pt-1">
+            <ul className="space-y-3 text-xs sm:text-sm text-neutral-100">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>12 clases en video HD, en 5 etapas</span>
@@ -1084,16 +1130,19 @@ export default function CursoLandingClient() {
             </ul>
           </div>
 
-          <form onSubmit={handleCheckout} className="md:col-span-6 space-y-3.5">
+          <form
+            onSubmit={handleCheckout}
+            className="md:col-span-6 bg-black/35 border border-white/10 rounded-2xl p-5 sm:p-6 space-y-3.5"
+          >
             {checkoutError && (
               <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
                 {checkoutError}
               </div>
             )}
 
-            <div>
-              <label htmlFor="buyer-name" className="sr-only">
-                Tu nombre completo
+            <div className="space-y-1">
+              <label htmlFor="buyer-name" className="block text-xs font-semibold text-neutral-200">
+                Nombre completo
               </label>
               <input
                 id="buyer-name"
@@ -1102,14 +1151,14 @@ export default function CursoLandingClient() {
                 autoComplete="name"
                 value={form.name}
                 onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Tu nombre completo *"
-                className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/25 text-sm text-white placeholder:text-neutral-300 outline-none focus:border-violet-400"
+                placeholder="Ej: Martín Rojas"
+                className="w-full px-4 py-2.5 rounded-xl bg-white/[0.08] border border-white/20 text-sm text-white placeholder:text-neutral-400 outline-none focus:border-violet-400 focus:bg-white/[0.12] transition-colors"
               />
             </div>
 
-            <div>
-              <label htmlFor="buyer-email" className="sr-only">
-                Tu correo electrónico
+            <div className="space-y-1">
+              <label htmlFor="buyer-email" className="block text-xs font-semibold text-neutral-200">
+                Correo electrónico
               </label>
               <input
                 id="buyer-email"
@@ -1118,13 +1167,13 @@ export default function CursoLandingClient() {
                 autoComplete="email"
                 value={form.email}
                 onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="Tu correo electrónico *"
-                className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/25 text-sm text-white placeholder:text-neutral-300 outline-none focus:border-violet-400"
+                placeholder="tu@correo.com"
+                className="w-full px-4 py-2.5 rounded-xl bg-white/[0.08] border border-white/20 text-sm text-white placeholder:text-neutral-400 outline-none focus:border-violet-400 focus:bg-white/[0.12] transition-colors"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="buyer-phone" className="sr-only">
+            <div className="space-y-1">
+              <label htmlFor="buyer-phone" className="block text-xs font-semibold text-neutral-200">
                 WhatsApp
               </label>
               <input
@@ -1134,10 +1183,10 @@ export default function CursoLandingClient() {
                 autoComplete="tel"
                 value={form.phone}
                 onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-                placeholder="WhatsApp (+56 9 ...) *"
-                className="w-full px-4 py-3 rounded-xl bg-white/10 border border-white/25 text-sm text-white placeholder:text-neutral-300 outline-none focus:border-violet-400"
+                placeholder="+56 9 1234 5678"
+                className="w-full px-4 py-2.5 rounded-xl bg-white/[0.08] border border-white/20 text-sm text-white placeholder:text-neutral-400 outline-none focus:border-violet-400 focus:bg-white/[0.12] transition-colors"
               />
-              <p className="text-xs text-neutral-300 leading-snug px-1">
+              <p className="text-xs text-neutral-300 leading-snug pt-0.5">
                 Lo usamos solo para enviarte el acceso y los avisos de la clase en vivo.
               </p>
             </div>
@@ -1145,18 +1194,18 @@ export default function CursoLandingClient() {
             <button
               type="submit"
               disabled={checkoutLoading || !course}
-              className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+              className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-violet-600/30"
             >
               <CreditCard className="w-4 h-4" />
               {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
             </button>
 
-            <p className="text-xs text-neutral-200 text-center flex items-center justify-center gap-1.5 pt-0.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            <div className="flex items-start gap-2 rounded-xl bg-emerald-500/[0.08] border border-emerald-400/20 px-3 py-2.5 text-xs text-neutral-200 leading-snug">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
               <span>Activación automática al confirmar el pago. Recibirás el acceso en tu correo.</span>
-            </p>
+            </div>
 
-            <div className="text-center pt-1">
+            <div className="text-center pt-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1172,45 +1221,56 @@ export default function CursoLandingClient() {
         </div>
 
         {/* QUÉ PASA DESPUÉS DE PAGAR */}
-        <div className="rounded-3xl bg-white/[0.03] border border-white/15 p-6 sm:p-7 space-y-5">
+        <div className="relative rounded-3xl bg-white/[0.03] border border-white/15 p-6 sm:p-8 space-y-5">
           <h3 className="text-sm sm:text-base font-black text-white text-center">
             Qué pasa después de pagar
           </h3>
-          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs sm:text-sm">
-            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
-              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <li className="rounded-2xl bg-black/40 border border-white/10 p-4 space-y-2">
+              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center">
                 1
               </span>
-              <p className="font-bold text-white">Pagas con Mercado Pago</p>
-              <p className="text-xs text-neutral-300">Proceso seguro en un solo pago sin suscripción.</p>
+              <p className="text-sm font-bold text-white leading-snug">Pagas con Mercado Pago</p>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Pago único y seguro, sin cargos mensuales recurrentes.
+              </p>
             </li>
-            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
-              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+            <li className="rounded-2xl bg-black/40 border border-white/10 p-4 space-y-2">
+              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center">
                 2
               </span>
-              <p className="font-bold text-white">Recibes el acceso en tu correo</p>
-              <p className="text-xs text-neutral-300">Se activa tu cuenta de forma automática.</p>
+              <p className="text-sm font-bold text-white leading-snug">Recibes el acceso por correo</p>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Tu cuenta se crea y activa de forma inmediata.
+              </p>
             </li>
-            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
-              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+            <li className="rounded-2xl bg-black/40 border border-white/10 p-4 space-y-2">
+              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center">
                 3
               </span>
-              <p className="font-bold text-white">Entras y ves la primera clase</p>
-              <p className="text-xs text-neutral-300">Con tus partituras en PDF listas para practicar.</p>
+              <p className="text-sm font-bold text-white leading-snug">Entras y ves la primera clase</p>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Descargas tus partituras en PDF y partes a tu ritmo.
+              </p>
             </li>
-            <li className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1.5">
-              <span className="inline-flex w-6 h-6 rounded-full bg-violet-500/25 text-violet-200 font-black text-xs items-center justify-center">
+            <li className="rounded-2xl bg-black/40 border border-white/10 p-4 space-y-2">
+              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center">
                 4
               </span>
-              <p className="font-bold text-white">Te unes a la clase en vivo</p>
-              <p className="text-xs text-neutral-300">Cada semana corriges técnica y resuelves dudas.</p>
+              <p className="text-sm font-bold text-white leading-snug">Te unes a la clase en vivo</p>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Cada semana corriges tu técnica y resuelves dudas.
+              </p>
             </li>
           </ol>
         </div>
       </section>
 
-      {/* 8. PREGUNTAS FRECUENTES (ACORDEÓN NATIVO EN HTML INICIAL) */}
-      <section aria-labelledby="faq-heading" className="max-w-3xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+      {/* 8. PREGUNTAS FRECUENTES */}
+      <section
+        aria-labelledby="faq-heading"
+        className="max-w-3xl mx-auto px-4 sm:px-6 py-16 space-y-8"
+      >
         <div className="text-center space-y-2">
           <p className="text-xs font-black uppercase tracking-widest text-violet-300">
             Preguntas frecuentes
@@ -1224,13 +1284,13 @@ export default function CursoLandingClient() {
           {faqItems.map((item, idx) => (
             <details
               key={idx}
-              className="group rounded-2xl border border-white/15 bg-white/[0.03] overflow-hidden"
+              className="group rounded-2xl border border-white/15 bg-white/[0.03] open:bg-white/[0.05] open:border-violet-400/30 transition-colors overflow-hidden"
             >
               <summary className="list-none [&::-webkit-details-marker]:hidden w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-white/[0.03] transition-colors cursor-pointer select-none">
                 <span className="text-sm sm:text-base font-bold text-white">{item.q}</span>
                 <ChevronDown className="w-4 h-4 text-neutral-300 flex-shrink-0 transition-transform duration-200 group-open:rotate-180" />
               </summary>
-              <div className="px-5 sm:px-6 pb-5 pt-1 text-sm text-neutral-200 leading-relaxed border-t border-white/10">
+              <div className="px-5 sm:px-6 pb-5 pt-3 text-sm text-neutral-200 leading-relaxed border-t border-white/10">
                 {item.a}
               </div>
             </details>
@@ -1239,9 +1299,12 @@ export default function CursoLandingClient() {
       </section>
 
       {/* 9. CIERRE Y PIE DE PÁGINA */}
-      <section aria-labelledby="cierre-heading" className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-20">
-        <div className="rounded-3xl border border-white/15 bg-gradient-to-br from-violet-950/40 via-neutral-900 to-neutral-950 p-8 sm:p-12 text-center space-y-5">
-          <h2 id="cierre-heading" className="text-2xl sm:text-4xl font-black tracking-tight text-white">
+      <section aria-labelledby="cierre-heading" className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 pb-20">
+        <div className="rounded-3xl border border-violet-400/30 bg-gradient-to-br from-violet-950/55 via-[#131126] to-[#0c0c14] p-8 sm:p-12 text-center space-y-5 shadow-2xl">
+          <h2
+            id="cierre-heading"
+            className="text-2xl sm:text-4xl font-black tracking-tight text-white"
+          >
             Empieza hoy con tu primera clase
           </h2>
           <p className="text-sm sm:text-base text-neutral-200 max-w-xl mx-auto leading-relaxed">
@@ -1251,7 +1314,7 @@ export default function CursoLandingClient() {
           <div className="pt-1">
             <a
               href="#comprar"
-              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-lg"
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-white text-neutral-950 hover:bg-neutral-200 font-black text-sm transition-colors shadow-xl"
             >
               Quiero empezar
               <ArrowRight className="w-4 h-4" />
@@ -1260,7 +1323,7 @@ export default function CursoLandingClient() {
         </div>
       </section>
 
-      <footer className="border-t border-white/10 bg-neutral-950 py-10">
+      <footer className="border-t border-white/10 bg-[#07070b] py-10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm text-neutral-300">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center font-black text-xs text-white">
@@ -1269,14 +1332,22 @@ export default function CursoLandingClient() {
             <span className="font-bold text-white">Khora Academia de Batería</span>
           </div>
 
-          <nav aria-label="Enlaces legales" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-            <Link href="/terminos" className="hover:text-white underline-offset-4 hover:underline transition-colors">
+          <nav
+            aria-label="Enlaces legales"
+            className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
+          >
+            <Link
+              href="/terminos"
+              className="hover:text-white underline-offset-4 hover:underline transition-colors"
+            >
               Términos
             </Link>
-            <Link href="/privacidad" className="hover:text-white underline-offset-4 hover:underline transition-colors">
+            <Link
+              href="/privacidad"
+              className="hover:text-white underline-offset-4 hover:underline transition-colors"
+            >
               Privacidad
             </Link>
-            {/* Pendiente legal: /devolucion no existe aún en el repo; se omite hasta que se redacte la página oficial */}
             {landingConfig.correoContacto && (
               <a
                 href={`mailto:${landingConfig.correoContacto}`}
@@ -1289,14 +1360,25 @@ export default function CursoLandingClient() {
         </div>
       </footer>
 
+      {/* MODAL: CANJE DE TIENDA + VISTA PREVIA REAL POR DENTRO */}
       {showStoreModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-white/15 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            className={`bg-[#12121a] border border-white/15 rounded-3xl w-full p-6 space-y-5 shadow-2xl ${
+              demoStep === "preview_lms" ? "max-w-2xl" : "max-w-md"
+            }`}
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <QrCode className="w-5 h-5 text-amber-400" />
+                {demoStep === "code" ? (
+                  <QrCode className="w-5 h-5 text-amber-400" />
+                ) : (
+                  <Eye className="w-5 h-5 text-violet-400" />
+                )}
                 <h3 className="text-base font-bold text-white">
-                  {demoStep === "code" ? "Activar código de tienda" : "Así se ve el curso por dentro"}
+                  {demoStep === "code"
+                    ? "Activar código de tienda"
+                    : "Así se ve la plataforma por dentro"}
                 </h3>
               </div>
               <button
@@ -1310,7 +1392,7 @@ export default function CursoLandingClient() {
 
             {demoStep === "code" ? (
               <div className="space-y-4">
-                <p className="text-xs text-neutral-200 leading-relaxed">
+                <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed">
                   Si compraste tu batería en una tienda asociada, ingresa el código de tu tarjeta QR
                   para activar el curso gratis.
                 </p>
@@ -1344,30 +1426,61 @@ export default function CursoLandingClient() {
                 </div>
               </div>
             ) : (
+              /* VISTA PREVIA VISUAL DE KHORA LMS (SIN REDIRIGIR A LOGIN) */
               <div className="space-y-4">
-                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
-                  <p className="text-xs font-bold text-emerald-300">
-                    1. Entras en segundos desde celular o computador
-                  </p>
-                  <p className="text-xs text-neutral-200">
-                    Cada clase guarda el minuto exacto en que pausaste y tu avance etapa por etapa.
-                  </p>
+                <div className="rounded-2xl border border-white/10 bg-black/50 p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-violet-600 text-[10px] font-black uppercase tracking-wider">
+                        Continuar viendo
+                      </span>
+                      <p className="text-sm sm:text-base font-black text-white pt-1">
+                        Clase 1 · Primeros Pasos y Desarrollo de la Cuenta
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
+                      Partitura PDF lista
+                    </span>
+                  </div>
+
+                  {/* Barra simulada de progreso guardado */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-neutral-300">
+                      <span>Retomas exactamente en el minuto 12:40</span>
+                      <span className="text-white font-bold">Etapa 1 de 5</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-full w-[48%] rounded-full bg-gradient-to-r from-violet-500 to-indigo-400" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                    <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
+                      <Video className="w-4 h-4 text-amber-300 flex-shrink-0" />
+                      <span className="text-neutral-200">Acceso directo a la sala en vivo semanal</span>
+                    </div>
+                    <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
+                      <FileText className="w-4 h-4 text-emerald-300 flex-shrink-0" />
+                      <span className="text-neutral-200">Guías PDF descargables en cada clase</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="p-4 rounded-2xl bg-violet-500/10 border border-violet-500/25 space-y-2">
-                  <p className="text-xs font-bold text-violet-300">
-                    2. {totalLessons} clases en video + PDFs + clase en vivo semanal
-                  </p>
-                  <p className="text-xs text-neutral-200">
-                    Practicas en la semana con tu guía en PDF y te conectas a la clase grupal en vivo para corregir técnica y resolver dudas.
-                  </p>
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <Link
-                    href="/dashboard/roadmap"
-                    className="flex-1 py-3 rounded-xl bg-white text-neutral-950 text-xs font-black text-center hover:bg-neutral-200 transition-colors"
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowStoreModal(false)}
+                    className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
                   >
-                    Abrir vista interna →
-                  </Link>
+                    Cerrar vista previa
+                  </button>
+                  <a
+                    href="#comprar"
+                    onClick={() => setShowStoreModal(false)}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black transition-colors"
+                  >
+                    Quiero empezar <ArrowRight className="w-3.5 h-3.5" />
+                  </a>
                 </div>
               </div>
             )}
