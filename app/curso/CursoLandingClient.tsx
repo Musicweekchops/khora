@@ -21,6 +21,9 @@ import {
   Info,
   Smartphone,
   Video,
+  FileText,
+  ChevronDown,
+  Clock,
 } from "lucide-react"
 
 export interface PublicLesson {
@@ -204,6 +207,55 @@ function computeDuracionMinMaxFromModules(
   }
   if (mins.length < 2) return null
   return { min: Math.min(...mins), max: Math.max(...mins) }
+}
+
+const STAGE_META: Array<{
+  cleanTitle: string
+  outcome: string
+}> = [
+  {
+    cleanTitle: "Bienvenida y primeros pasos",
+    outcome: "contar y leer un ritmo básico.",
+  },
+  {
+    cleanTitle: "Nomenclatura y coordinaciones",
+    outcome: "tocar un ritmo simple con manos y pies coordinados.",
+  },
+  {
+    cleanTitle: "Disociaciones: el hi-hat",
+    outcome: "mantener el hi-hat con las otras extremidades independientes.",
+  },
+  {
+    cleanTitle: "Rudimentos y fills",
+    outcome: "tocar tus primeros fills con rudimentos.",
+  },
+  {
+    cleanTitle: "Desplazamiento del bombo y cierre",
+    outcome: "mover el bombo con control.",
+  },
+]
+
+function cleanModuleStageTitle(rawTitle: string, idx: number): string {
+  if (STAGE_META[idx]) return STAGE_META[idx].cleanTitle
+  return String(rawTitle || "")
+    .replace(/^etapa\s*\d+\s*[·\-:]\s*/i, "")
+    .trim()
+}
+
+function parseLessonTitleAndDuration(rawTitle: string): {
+  cleanTitle: string
+  durationLabel: string | null
+} {
+  const match = String(rawTitle || "").match(/\((\d{1,2}:\d{2})\)\s*$/)
+  const cleanTitle = String(rawTitle || "")
+    .replace(/\s*\(\d{1,2}:\d{2}\)\s*$/, "")
+    .trim()
+  if (!match) return { cleanTitle, durationLabel: null }
+  const [mm, ss] = match[1].split(":").map(Number)
+  if (mm === 0 && ss > 0) {
+    return { cleanTitle, durationLabel: `${ss} s` }
+  }
+  return { cleanTitle, durationLabel: `${match[1]} min` }
 }
 
 export default function CursoLandingClient() {
@@ -727,6 +779,96 @@ export default function CursoLandingClient() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* 5. PROGRAMA (5 ETAPAS EXPANDIBLES EN HTML INICIAL) */}
+      <section id="programa" aria-labelledby="programa-heading" className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-8">
+        <div className="text-center space-y-2">
+          <p className="text-xs font-black uppercase tracking-widest text-violet-300">
+            Programa paso a paso
+          </p>
+          <h2 id="programa-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
+            5 etapas, 12 clases en video más PDF
+          </h2>
+        </div>
+
+        {/* En Khora LMS las 12 clases quedan disponibles al instante tras la compra (no por goteo semanal),
+            por lo que no se muestra columna de semanas por etapa. */}
+        <div className="space-y-3.5">
+          {modules.map((mod, idx) => {
+            const stageTitle = cleanModuleStageTitle(mod.title, idx)
+            const outcome = STAGE_META[idx]?.outcome || mod.description || ""
+            return (
+              <details
+                key={mod.id}
+                open={idx === 0}
+                className="group rounded-2xl border border-white/15 bg-white/[0.03] overflow-hidden"
+              >
+                <summary className="list-none [&::-webkit-details-marker]:hidden w-full px-5 sm:px-6 py-4 sm:py-5 flex items-start sm:items-center justify-between gap-4 text-left hover:bg-white/[0.03] transition-colors cursor-pointer select-none">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-violet-300">
+                      <span className="uppercase tracking-wider">Etapa {idx + 1}</span>
+                      <span className="text-white/30">·</span>
+                      <span className="text-neutral-200">
+                        {mod.lessons.length} {mod.lessons.length === 1 ? "clase" : "clases"}
+                      </span>
+                    </div>
+                    <span className="block text-base sm:text-lg font-bold text-white">
+                      {stageTitle}
+                    </span>
+                    {outcome && (
+                      <span className="block text-xs sm:text-sm text-neutral-300">
+                        <strong className="text-neutral-100 font-semibold">
+                          Al terminar podrás:
+                        </strong>{" "}
+                        {outcome}
+                      </span>
+                    )}
+                  </div>
+                  <ChevronDown className="w-5 h-5 text-neutral-300 flex-shrink-0 mt-1 sm:mt-0 transition-transform duration-200 group-open:rotate-180" />
+                </summary>
+
+                <div className="px-5 sm:px-6 pb-5 pt-2 border-t border-white/10 space-y-2">
+                  {mod.lessons.map((lesson, lIdx) => {
+                    const { cleanTitle, durationLabel } = parseLessonTitleAndDuration(lesson.title)
+                    return (
+                      <div
+                        key={lesson.id}
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-black/40 border border-white/10 text-xs sm:text-sm"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="text-neutral-300 font-bold tabular-nums">
+                            {String(lIdx + 1).padStart(2, "0")}
+                          </span>
+                          <span className="text-neutral-100 font-medium">{cleanTitle}</span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0 ml-7 sm:ml-0">
+                          {durationLabel && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 text-neutral-200 text-xs font-medium tabular-nums">
+                              <Clock className="w-3 h-3 text-violet-300" />
+                              {durationLabel}
+                            </span>
+                          )}
+                          {lesson.has_pdf && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
+                              <FileText className="w-3 h-3" />
+                              PDF
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </details>
+            )
+          })}
+        </div>
+
+        <p className="text-center text-xs sm:text-sm text-neutral-300 pt-2">
+          ¿Quieres que revisen tus videos? Desde la plataforma puedes sumar revisiones 1 a 1 de 20
+          minutos.
+        </p>
       </section>
 
       {/* CHECKOUT BASE (se completa en bloque 7) */}
