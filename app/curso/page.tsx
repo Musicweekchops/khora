@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import CursoLandingClient from "./CursoLandingClient"
 
-const PAGE_TITLE = "Curso de batería online para adultos · Khora"
+const PAGE_TITLE = "Curso de batería · Khora"
 const PAGE_DESCRIPTION =
   "Aprende batería en 12 semanas: 12 clases en video, partituras PDF y una clase grupal en vivo cada semana. Pago único, acceso inmediato."
 
