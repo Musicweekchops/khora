@@ -871,6 +871,69 @@ export default function CursoLandingClient() {
         </p>
       </section>
 
+      {/* 6. QUIÉN ENSEÑA Y PRUEBA SOCIAL (SOLO SI HAY DATOS EN landingConfig) */}
+      {(landingConfig.instructorBio || landingConfig.instructorFoto) && (
+        <section
+          aria-labelledby="quien-ensena-heading"
+          className="max-w-4xl mx-auto px-4 sm:px-6 py-14"
+        >
+          <div className="rounded-3xl bg-white/[0.04] border border-white/15 p-6 sm:p-9 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            {landingConfig.instructorFoto && (
+              <div className="md:col-span-4 flex justify-center">
+                <img
+                  src={landingConfig.instructorFoto}
+                  alt="Arnaldo Allende, baterista y profesor"
+                  className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl object-cover border border-white/15"
+                />
+              </div>
+            )}
+            <div className={landingConfig.instructorFoto ? "md:col-span-8 space-y-3" : "md:col-span-12 space-y-3"}>
+              <p className="text-xs font-black uppercase tracking-widest text-violet-300">
+                Quién enseña
+              </p>
+              <h2 id="quien-ensena-heading" className="text-xl sm:text-2xl font-black text-white">
+                Soy Arnaldo Allende, baterista y profesor en Santiago de Chile
+              </h2>
+              {landingConfig.instructorBio && (
+                <p className="text-sm text-neutral-200 leading-relaxed">
+                  {landingConfig.instructorBio}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {landingConfig.testimonios && landingConfig.testimonios.length > 0 && (
+        <section
+          aria-labelledby="testimonios-heading"
+          className="max-w-5xl mx-auto px-4 sm:px-6 py-14 space-y-8"
+        >
+          <div className="text-center space-y-2">
+            <p className="text-xs font-black uppercase tracking-widest text-violet-300">
+              Experiencias reales
+            </p>
+            <h2 id="testimonios-heading" className="text-2xl sm:text-3xl font-black text-white">
+              Lo que dicen los alumnos
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {landingConfig.testimonios.map((t, idx) => (
+              <blockquote
+                key={`${t.nombre}-${idx}`}
+                className="rounded-3xl bg-white/[0.04] border border-white/15 p-6 space-y-3"
+              >
+                <p className="text-sm text-neutral-200 leading-relaxed">“{t.texto}”</p>
+                <footer className="text-xs font-bold text-white">
+                  {t.nombre}
+                  {t.perfil ? <span className="text-neutral-300 font-medium"> · {t.perfil}</span> : null}
+                </footer>
+              </blockquote>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* CHECKOUT BASE (se completa en bloque 7) */}
       <section id="comprar" className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
         <form onSubmit={handleCheckout} className="space-y-3">
