@@ -69,7 +69,7 @@ async function renderSinglePdfPageToJpegBase64(pdfUrl: string, pageNumber: numbe
     }
     const page = await pdf.getPage(safePage)
     const rawVp = page.getViewport({ scale: 1 })
-    const targetScale = Math.min(1.8, 1100 / Math.max(1, rawVp.width))
+    const targetScale = Math.min(2.2, 1600 / Math.max(1, rawVp.width))
     const viewport = page.getViewport({ scale: targetScale })
     const canvas = document.createElement("canvas")
     canvas.width = Math.floor(viewport.width)
@@ -77,7 +77,7 @@ async function renderSinglePdfPageToJpegBase64(pdfUrl: string, pageNumber: numbe
     const ctx = canvas.getContext("2d")
     if (!ctx) throw new Error("No se pudo inicializar canvas")
     await page.render({ canvasContext: ctx, viewport }).promise
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.78)
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9)
     return dataUrl.split(",")[1] || ""
   } finally {
     pdf.destroy().catch(() => {})
