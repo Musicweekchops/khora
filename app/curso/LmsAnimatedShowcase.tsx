@@ -1,37 +1,32 @@
 "use client"
 
 import React, { useState } from "react"
-import { FileText, ZoomIn, X, Monitor, ChevronDown } from "lucide-react"
+import { FileText, ZoomIn, X, Video, CheckCircle2 } from "lucide-react"
 
 interface LmsAnimatedShowcaseProps {
   compact?: boolean
 }
 
 export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShowcaseProps) {
-  const [lightbox, setLightbox] = useState<"plataforma" | "partitura" | null>(null)
+  const [lightbox, setLightbox] = useState<"clase" | "partitura" | null>(null)
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* IZQUIERDA: CAPTURA REAL DE LA PLATAFORMA KHORA POR DENTRO */}
-        <div className="lg:col-span-8 rounded-2xl sm:rounded-3xl border border-white/15 bg-[#12121a] shadow-2xl shadow-black/60 overflow-hidden flex flex-col">
-          {/* Barra superior tipo navegador */}
+        {/* IZQUIERDA: CAPTURA REAL DE CLASE MULTICÁMARA + PARTITURA SINCRONIZADA */}
+        <div className="lg:col-span-8 rounded-2xl sm:rounded-3xl border border-white/15 bg-[#12121a] shadow-2xl shadow-black/60 overflow-hidden flex flex-col justify-between">
+          {/* Barra superior limpia */}
           <div className="px-3.5 sm:px-4 py-2.5 border-b border-white/10 bg-white/[0.04] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="hidden sm:flex items-center gap-1.5 flex-shrink-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-              </div>
-              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-neutral-200 truncate">
-                <Monitor className="w-3.5 h-3.5 text-amber-300 flex-shrink-0" />
-                <span className="truncate">Así se ve tu plataforma por dentro</span>
+              <span className="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0" />
+              <span className="text-[11px] sm:text-xs font-bold text-white truncate">
+                Así se ve una clase real por dentro
               </span>
             </div>
 
             <button
               type="button"
-              onClick={() => setLightbox("plataforma")}
+              onClick={() => setLightbox("clase")}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white transition-colors cursor-pointer flex-shrink-0"
             >
               <ZoomIn className="w-3 h-3" />
@@ -39,42 +34,45 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
             </button>
           </div>
 
-          {/* Viewport responsive:
-              - En mobile (< sm): altura fija sin atrapar el scroll del dedo + botón claro para abrir completa
-              - En tablet/desktop (sm+): scrollable dentro del marco para recorrer las 5 etapas reales */}
-          <div className="relative bg-[#f7f7fa] flex-1">
-            <div
-              className={`${
-                compact ? "h-[280px] sm:h-[360px]" : "h-[310px] sm:h-[450px]"
-              } overflow-hidden sm:overflow-y-auto overscroll-contain`}
-            >
-              <img
-                src="/images/curso/khora-plataforma-real.jpg"
-                alt="Captura real de la plataforma Khora por dentro: portada del curso, avance guardado y las 5 etapas"
-                loading="lazy"
-                className="w-full h-auto block"
-              />
-            </div>
+          {/* Frame 16:9 exacto de la clase real (3 cámaras + partitura con cursor) */}
+          <button
+            type="button"
+            onClick={() => setLightbox("clase")}
+            aria-label="Ampliar captura real de clase multicámara con partitura sincronizada"
+            className="group relative w-full bg-black aspect-video overflow-hidden cursor-pointer block"
+          >
+            <img
+              src="/images/curso/clase-multicamara.jpg"
+              alt="Clase real grabada a 3 cámaras (pedales, vista aérea y plano general) con partitura sincronizada en pantalla"
+              loading="lazy"
+              className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-500"
+            />
+          </button>
 
-            {/* Gradiente inferior + CTA táctil en mobile / pista de scroll en desktop */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#09090d]/90 via-[#09090d]/45 to-transparent flex items-end justify-center pb-3 px-3">
-              <button
-                type="button"
-                onClick={() => setLightbox("plataforma")}
-                className="pointer-events-auto sm:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-neutral-950 text-xs font-black shadow-xl cursor-pointer"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-                Explorar plataforma completa
-              </button>
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-neutral-100">
-                <ChevronDown className="w-3.5 h-3.5 text-amber-300" />
-                Desliza aquí para recorrer las 5 etapas
+          {/* Pie explicativo claro y escaneable en mobile y desktop */}
+          <div className="p-4 sm:p-5 bg-white/[0.02] border-t border-white/10 space-y-3">
+            {!compact && (
+              <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed">
+                Cada ejercicio está filmado a <strong className="text-white">3 cámaras simultáneas</strong>{" "}
+                (pies en pedales, vista aérea de manos y plano general) con{" "}
+                <strong className="text-white">partitura sincronizada en vivo</strong> para que
+                veas exactamente qué golpear en cada tiempo.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-semibold text-neutral-100">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10">
+                <Video className="w-3.5 h-3.5 text-amber-300" />
+                3 cámaras (pies, manos y general)
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                Partitura sincronizada en pantalla
               </span>
             </div>
           </div>
         </div>
 
-        {/* DERECHA: PARTITURA PDF REAL (AMPLIABLE EN 1 CLIC) */}
+        {/* DERECHA: PARTITURA PDF REAL DESCARGABLE (AMPLIABLE EN 1 CLIC) */}
         <div className="lg:col-span-4 rounded-2xl sm:rounded-3xl border border-white/15 bg-white/[0.04] p-4 sm:p-5 flex flex-col justify-between gap-3.5">
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amber-300">
@@ -113,7 +111,7 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
         </div>
       </div>
 
-      {/* LIGHTBOX FULL-SCREEN RESPONSIVE (PLATAFORMA REAL O PARTITURA PDF REAL) */}
+      {/* LIGHTBOX FULL-SCREEN RESPONSIVE */}
       {lightbox && (
         <div
           className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-6"
@@ -126,13 +124,13 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
             <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-[#12121a] flex items-center justify-between gap-3 flex-shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-                  {lightbox === "plataforma"
-                    ? "Captura real de Khora"
+                  {lightbox === "clase"
+                    ? "Producción real de las clases"
                     : "Material real incluido en el curso"}
                 </p>
                 <h4 className="text-sm sm:text-base font-bold text-white truncate">
-                  {lightbox === "plataforma"
-                    ? "Tu plataforma de clases paso a paso"
+                  {lightbox === "clase"
+                    ? "3 cámaras simultáneas + partitura sincronizada en pantalla"
                     : "Ritmos básicos · Introducción a los fills (Paradiddle)"}
                 </h4>
               </div>
@@ -147,16 +145,16 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
             </div>
 
             <div className="overflow-y-auto p-3 sm:p-5 bg-black/40">
-              <div className="rounded-xl overflow-hidden bg-white shadow-xl">
+              <div className="rounded-xl overflow-hidden bg-black shadow-xl">
                 <img
                   src={
-                    lightbox === "plataforma"
-                      ? "/images/curso/khora-plataforma-real.jpg"
+                    lightbox === "clase"
+                      ? "/images/curso/clase-multicamara.jpg"
                       : "/images/curso/partitura-muestra.jpg"
                   }
                   alt={
-                    lightbox === "plataforma"
-                      ? "Captura real completa de la plataforma Khora por dentro"
+                    lightbox === "clase"
+                      ? "Captura real de clase multicámara con partitura sincronizada"
                       : "Partitura real completa: Ritmos básicos e introducción a los fills con paradiddle"
                   }
                   className="w-full h-auto block"
