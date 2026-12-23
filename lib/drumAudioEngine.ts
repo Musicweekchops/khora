@@ -42,17 +42,14 @@ export const DRUM_PIECES_META: Array<{
   { key: "kick", label: "Bombo", short: "BD", symbol: "●", sampleBase: "kick" },
 ]
 
-const SAMPLE_FILES: Array<{ key: DrumPiece | "snare_ghost"; base: string }> = [
-  { key: "kick", base: "kick" },
-  { key: "snare", base: "snare" },
-  { key: "snare_ghost", base: "snare_ghost" },
-  { key: "hihat_closed", base: "hihat_closed" },
-  { key: "hihat_open", base: "hihat_open" },
-  { key: "ride", base: "ride" },
-  { key: "crash", base: "crash" },
-  { key: "tom1", base: "tom1" },
-  { key: "tom2", base: "tom2" },
-  { key: "floor", base: "floor" },
+const SAMPLE_FILES: Array<{ key: DrumPiece; file: string }> = [
+  { key: "kick", file: "kick.m4a" },
+  { key: "snare", file: "snare.m4a" },
+  { key: "hihat_closed", file: "hihat_closed.m4a" },
+  { key: "ride", file: "ride.m4a" },
+  { key: "crash", file: "crash.m4a" },
+  { key: "tom1", file: "tom1.m4a" },
+  { key: "floor", file: "floor.m4a" },
 ]
 
 class DrumAudioEngine {
@@ -97,22 +94,19 @@ class DrumAudioEngine {
     this.samplesPromise = (async () => {
       let loaded = 0
       await Promise.all(
-        SAMPLE_FILES.map(async ({ key, base }) => {
-          for (const ext of ["m4a", "mp3", "wav"]) {
-            try {
-              const res = await fetch(`/audio/drumkit/${base}.${ext}`)
-              if (!res.ok) continue
-              const contentType = res.headers.get("content-type") || ""
-              if (contentType.includes("text/html")) continue
-              const arrayBuf = await res.arrayBuffer()
-              if (arrayBuf.byteLength < 1000) continue
-              const decoded = await ctx.decodeAudioData(arrayBuf.slice(0))
-              this.buffers.set(key, decoded)
-              loaded++
-              break
-            } catch {
-              // Fallback silencioso al siguiente formato o síntesis
-            }
+        SAMPLE_FILES.map(async ({ key, file }) => {
+          try {
+            const res = await fetch(`/audio/drumkit/${file}`)
+            if (!res.ok) return
+            const contentType = res.headers.get("content-type") || ""
+            if (contentType.includes("text/html")) return
+            const arrayBuf = await res.arrayBuffer()
+            if (arrayBuf.byteLength < 1000) return
+            const decoded = await ctx.decodeAudioData(arrayBuf.slice(0))
+            this.buffers.set(key, decoded)
+            loaded++
+          } catch {
+            // Fallback silencioso a síntesis
           }
         })
       )

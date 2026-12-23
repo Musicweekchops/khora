@@ -300,28 +300,35 @@ Reglas estrictas:
   "sticking": [...]
 }`
 
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  { text: prompt },
-                  { inlineData: { mimeType, data: base64Image } },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: "application/json",
+      const isVertexExpressKey = apiKey.startsWith("AQ.")
+      const endpoint = isVertexExpressKey
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${apiKey}`
+        : `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType, data: base64Image } },
+              ],
             },
-          }),
-        }
-      )
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: "application/json",
+          },
+        }),
+      })
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => "")
+        throw new Error(`Error IA (${res.status}): revisa la API key de Gemini. ${errBody.slice(0, 120)}`)
+      }
 
       const json = await res.json()
       const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || ""
