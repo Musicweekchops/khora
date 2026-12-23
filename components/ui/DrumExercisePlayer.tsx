@@ -250,9 +250,10 @@ export default function DrumExercisePlayer({
       return
     }
 
-    const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY
-    if (!apiKey) {
-      toast.error("Falta NEXT_PUBLIC_GEMINI_API_KEY para traducir el ejercicio.")
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    if (!supabaseUrl || !anonKey) {
+      toast.error("Falta configuración de Supabase para traducir el ejercicio.")
       return
     }
 
@@ -280,59 +281,25 @@ export default function DrumExercisePlayer({
         base64Image = await renderSinglePdfPageToJpegBase64(pdfUrl, targetPage)
       }
 
-      const prompt = `Eres un baterista profesional y transcriptor musical de máxima precisión.
-En esta imagen de partitura de batería (página ${targetPage}), ubica ÚNICAMENTE el EJERCICIO NÚMERO ${targetNum} e ignora todos los demás ejercicios de la hoja.
-
-Reglas estrictas:
-- Traduce el ejercicio ${targetNum} a 1 compás de 4/4 dividido en 16 semicorcheas (índices 0 al 15: 1 e & a, 2 e & a, 3 e & a, 4 e & a).
-- Usa SOLO estas claves dentro de "steps": "crash", "ride", "hihat_open", "hihat_closed", "tom1", "tom2", "floor", "snare", "kick".
-- Cada arreglo debe tener exactamente 16 enteros: 0 = silencio, 1 = golpe normal/suave, 2 = golpe acentuado.
-- Incluye "sticking" (arreglo de 16 strings: "R", "L" o "") si hay digitación debajo.
-- Si el ejercicio ${targetNum} NO existe en esta página, devuelve {"found": false}.
-- Si existe, devuelve ÚNICAMENTE JSON válido:
-{
-  "found": true,
-  "number": ${targetNum},
-  "page": ${targetPage},
-  "title": "Pág. ${targetPage} · Ej. ${targetNum}",
-  "bpm": 80,
-  "steps": { ... },
-  "sticking": [...]
-}`
-
-      const isVertexExpressKey = apiKey.startsWith("AQ.")
-      const endpoint = isVertexExpressKey
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${apiKey}`
-        : `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`
-
-      const res = await fetch(endpoint, {
+      const res = await fetch(`${supabaseUrl}/functions/v1/parse-drum-exercise`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+        },
         body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { text: prompt },
-                { inlineData: { mimeType, data: base64Image } },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: "application/json",
-          },
+          base64Image,
+          mimeType,
+          page: targetPage,
+          exerciseNumber: targetNum,
         }),
       })
 
+      const parsed = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const errBody = await res.text().catch(() => "")
-        throw new Error(`Error IA (${res.status}): revisa la API key de Gemini. ${errBody.slice(0, 120)}`)
+        throw new Error(parsed?.error || `Error del lector IA (${res.status})`)
       }
-
-      const json = await res.json()
-      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || ""
-      const parsed = JSON.parse(rawText)
 
       if (!parsed?.found || !parsed?.steps) {
         toast.error(`No encontré el ejercicio ${targetNum} en la página ${targetPage}.`)
