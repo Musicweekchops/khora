@@ -1368,6 +1368,25 @@ export default function BibliotecaPage() {
                   exercises={Array.isArray(selectedMaterial.drum_exercises) ? selectedMaterial.drum_exercises : []}
                   editable={profile?.role === "TEACHER"}
                   pdfUrl={selectedMaterial.url}
+                  isImage={selectedMaterial.type === "image"}
+                  onCacheSingleExercise={async (exercise) => {
+                    const { data: updatedList } = await supabase.rpc("cache_library_drum_exercise", {
+                      p_content_id: selectedMaterial.id,
+                      p_exercise: exercise,
+                    })
+                    if (Array.isArray(updatedList)) {
+                      setSelectedMaterial((prev) =>
+                        prev ? { ...prev, drum_exercises: updatedList as DrumExercise[] } : prev
+                      )
+                      setItems((prev) =>
+                        prev.map((c) =>
+                          c.id === selectedMaterial.id
+                            ? { ...c, drum_exercises: updatedList as DrumExercise[] }
+                            : c
+                        )
+                      )
+                    }
+                  }}
                   onSaveExercises={async (nextExercises) => {
                     const { error } = await supabase
                       .from("LibraryContent")
