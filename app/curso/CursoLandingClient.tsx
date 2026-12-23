@@ -5,6 +5,7 @@ import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { formatCurrency } from "@/lib/utils"
 import { landingConfig } from "./landingConfig"
+import LmsAnimatedShowcase from "./LmsAnimatedShowcase"
 import {
   Play,
   CheckCircle2,
@@ -267,18 +268,33 @@ export default function CursoLandingClient() {
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [checkoutError, setCheckoutError] = useState("")
 
-  // Vista previa por dentro y reproductor de clases gratuitas (Bienvenida + Clase 1)
+  // Vista previa por dentro y reproductor de adelantos (Bienvenida directa + Clase 1 con registro)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const [unlockedPreviewEmail, setUnlockedPreviewEmail] = useState<string | null>(null)
+  const [pendingGateLesson, setPendingGateLesson] = useState<{
+    title: string
+    durationLabel: string | null
+    videoUrl: string | null
+  } | null>(null)
+  const [leadForm, setLeadForm] = useState({ name: "", email: "" })
+  const [leadSubmitting, setLeadSubmitting] = useState(false)
+  const [leadError, setLeadError] = useState("")
   const [activePreviewLesson, setActivePreviewLesson] = useState<{
     title: string
     durationLabel: string | null
-    videoUrl: string
+    videoUrl: string | null
   } | null>(null)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const idParam = params.get("id")
     loadPublicCourse(idParam)
+    try {
+      const savedEmail = window.localStorage.getItem("khora_curso_preview_email")
+      if (savedEmail) setUnlockedPreviewEmail(savedEmail)
+    } catch {
+      // ignore storage errors
+    }
   }, [])
 
   useEffect(() => {
@@ -376,6 +392,54 @@ export default function CursoLandingClient() {
       }
     } catch {
       // Mantiene datos iniciales prerenderizados
+    }
+  }
+
+  async function handleUnlockClass1Lead(e: React.FormEvent) {
+    e.preventDefault()
+    const cleanName = leadForm.name.trim()
+    const cleanEmail = leadForm.email.trim().toLowerCase()
+    if (!cleanName || !cleanEmail || !pendingGateLesson) return
+
+    setLeadSubmitting(true)
+    setLeadError("")
+    try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      if (supabaseUrl && anonKey && course?.teacher_id) {
+        const randomPass = `Khora#${Math.random().toString(36).slice(2, 10)}A1`
+        await fetch(`${supabaseUrl}/functions/v1/create-student`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: anonKey,
+            Authorization: `Bearer ${anonKey}`,
+          },
+          body: JSON.stringify({
+            email: cleanEmail,
+            password: randomPass,
+            name: cleanName,
+            teacher_id: course.teacher_id,
+            initial_status: "PROSPECT",
+            source: "curso_preview_clase1",
+            skipWelcomeEmail: true,
+          }),
+        }).catch(() => {})
+      }
+
+      try {
+        window.localStorage.setItem("khora_curso_preview_email", cleanEmail)
+      } catch {
+        // ignore storage errors
+      }
+      setUnlockedPreviewEmail(cleanEmail)
+      const unlockedLesson = pendingGateLesson
+      setPendingGateLesson(null)
+      setActivePreviewLesson(unlockedLesson)
+    } catch {
+      setLeadError("No pudimos registrar tu correo. Intenta nuevamente.")
+    } finally {
+      setLeadSubmitting(false)
     }
   }
 
@@ -790,6 +854,9 @@ export default function CursoLandingClient() {
             </h2>
           </div>
 
+          {/* RECORRIDO ANIMADO DE LA PLATAFORMA + PARTITURA PDF REAL */}
+          <LmsAnimatedShowcase />
+
           {/* PRODUCCIÓN REAL DE ESTUDIO (VISUAL EDITORIAL) */}
           <div className="rounded-2xl sm:rounded-3xl overflow-hidden border border-white/15 bg-black/45 grid grid-cols-1 lg:grid-cols-12 items-stretch">
             <div className="lg:col-span-7 relative min-h-[240px] sm:min-h-[320px]">
@@ -931,22 +998,32 @@ export default function CursoLandingClient() {
                       lesson.title
                     )
                     const showPdfBadge = Boolean(lesson.has_pdf || isCoreClass)
-                    const isFreePreview = Boolean(
-                      idx === 0 && lessonIdx <= 1 && lesson.preview_video_url
-                    )
+                    const isWelcomePreview = idx === 0 && lessonIdx === 0 && Boolean(lesson.preview_video_url)
+                    const isClass1Gate = idx === 0 && lessonIdx === 1
 
-                    if (isFreePreview && lesson.preview_video_url) {
+                    if (isWelcomePreview || isClass1Gate) {
+                      const handleOpenPreview = () => {
+                        if (isClass1Gate && !unlockedPreviewEmail) {
+                          setLeadError("")
+                          setPendingGateLesson({
+                            title: cleanTitle,
+                            durationLabel,
+                            videoUrl: lesson.preview_video_url || null,
+                          })
+                          return
+                        }
+                        setActivePreviewLesson({
+                          title: cleanTitle,
+                          durationLabel,
+                          videoUrl: lesson.preview_video_url || null,
+                        })
+                      }
+
                       return (
                         <button
                           key={lesson.id}
                           type="button"
-                          onClick={() =>
-                            setActivePreviewLesson({
-                              title: cleanTitle,
-                              durationLabel,
-                              videoUrl: lesson.preview_video_url!,
-                            })
-                          }
+                          onClick={handleOpenPreview}
                           className="w-full text-left flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-3 px-3.5 rounded-xl bg-violet-500/[0.08] hover:bg-violet-500/[0.15] border border-violet-400/35 hover:border-violet-300/60 transition-colors text-xs sm:text-sm cursor-pointer"
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -969,7 +1046,7 @@ export default function CursoLandingClient() {
                               </span>
                             )}
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-neutral-950 text-xs font-bold">
-                              Ver adelanto
+                              {isClass1Gate && !unlockedPreviewEmail ? "Desbloquear Clase 1" : "Ver adelanto"}
                             </span>
                           </div>
                         </button>
@@ -1455,7 +1532,101 @@ export default function CursoLandingClient() {
         </div>
       </footer>
 
-      {/* MODAL: REPRODUCTOR DE CLASE GRATUITA (BIENVENIDA / CLASE 1) */}
+      {/* MODAL: REGISTRO RÁPIDO PARA DESBLOQUEAR LA CLASE 1 (CAPTURA DE CORREO EN CRM KHORA) */}
+      {pendingGateLesson && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPendingGateLesson(null)}
+        >
+          <div
+            className="bg-[#12121a] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md p-5 sm:p-6 pb-7 sm:pb-6 space-y-5 shadow-2xl max-h-[92dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-block px-2.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-200 text-[11px] font-bold">
+                  Adelanto exclusivo · Clase 1
+                </span>
+                <h3 className="text-base sm:text-lg font-black text-white leading-snug">
+                  Desbloquea la primera clase completa
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar registro"
+                onClick={() => setPendingGateLesson(null)}
+                className="p-1.5 text-neutral-300 hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed">
+              Ingresa tu nombre y correo para acceder al instante a{" "}
+              <strong className="text-white">{pendingGateLesson.title}</strong>
+              {pendingGateLesson.durationLabel ? ` (${pendingGateLesson.durationLabel})` : ""}.
+            </p>
+
+            <form onSubmit={handleUnlockClass1Lead} className="space-y-3.5">
+              {leadError && (
+                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
+                  {leadError}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label htmlFor="preview-lead-name" className="block text-xs font-semibold text-neutral-200">
+                  Tu nombre
+                </label>
+                <input
+                  id="preview-lead-name"
+                  type="text"
+                  required
+                  autoComplete="name"
+                  enterKeyHint="next"
+                  value={leadForm.name}
+                  onChange={(e) => setLeadForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Ej: Martín Rojas"
+                  className="w-full px-4 py-3 rounded-xl bg-white/[0.08] border border-white/20 text-base sm:text-sm text-white placeholder:text-neutral-400 outline-none focus:border-amber-400 transition-colors"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="preview-lead-email" className="block text-xs font-semibold text-neutral-200">
+                  Tu correo electrónico
+                </label>
+                <input
+                  id="preview-lead-email"
+                  type="email"
+                  inputMode="email"
+                  required
+                  autoComplete="email"
+                  enterKeyHint="done"
+                  value={leadForm.email}
+                  onChange={(e) => setLeadForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="tu@correo.com"
+                  className="w-full px-4 py-3 rounded-xl bg-white/[0.08] border border-white/20 text-base sm:text-sm text-white placeholder:text-neutral-400 outline-none focus:border-amber-400 transition-colors"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={leadSubmitting}
+                className="w-full py-3.5 rounded-xl bg-white hover:bg-neutral-200 disabled:opacity-60 text-neutral-950 text-sm font-black transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                {leadSubmitting ? "Desbloqueando clase..." : "Ver Clase 1 ahora"}
+              </button>
+
+              <p className="text-[11px] text-neutral-400 text-center">
+                Sin tarjeta ni compromiso. Te enviaremos material útil de batería solo si quieres seguir avanzando.
+              </p>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REPRODUCTOR DE ADELANTO (BIENVENIDA / CLASE 1) */}
       {activePreviewLesson && (
         <div
           className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -1526,18 +1697,18 @@ export default function CursoLandingClient() {
       {/* MODAL: VISTA PREVIA VISUAL DE KHORA LMS POR DENTRO */}
       {showPreviewModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowPreviewModal(false)}
         >
           <div
-            className="bg-[#12121a] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-2xl p-5 sm:p-6 pb-7 sm:pb-6 space-y-5 shadow-2xl max-h-[90dvh] overflow-y-auto"
+            className="bg-[#12121a] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-3xl p-4 sm:p-6 pb-7 sm:pb-6 space-y-4 shadow-2xl max-h-[92dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Eye className="w-5 h-5 text-violet-400" />
+                <Eye className="w-5 h-5 text-amber-300" />
                 <h3 className="text-base font-bold text-white">
-                  Así se ve la plataforma por dentro
+                  Así funciona la plataforma por dentro
                 </h3>
               </div>
               <button
@@ -1550,60 +1721,23 @@ export default function CursoLandingClient() {
               </button>
             </div>
 
-            <div className="space-y-4">
-              <div className="rounded-2xl border border-white/10 bg-black/50 p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-violet-600 text-[10px] font-black uppercase tracking-wider">
-                      Continuar viendo
-                    </span>
-                    <p className="text-sm sm:text-base font-black text-white pt-1">
-                      Clase 1 · Primeros Pasos y Desarrollo de la Cuenta
-                    </p>
-                  </div>
-                  <span className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 text-xs font-semibold">
-                    Partitura PDF lista
-                  </span>
-                </div>
+            <LmsAnimatedShowcase compact />
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-neutral-300">
-                    <span>Retomas exactamente en el minuto 12:40</span>
-                    <span className="text-white font-bold">Etapa 1 de 5</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                    <div className="h-full w-[48%] rounded-full bg-gradient-to-r from-violet-500 to-indigo-400" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                  <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
-                    <Video className="w-4 h-4 text-amber-300 flex-shrink-0" />
-                    <span className="text-neutral-200">Acceso directo a la sala en vivo semanal</span>
-                  </div>
-                  <div className="rounded-xl bg-white/[0.05] border border-white/10 p-3 flex items-center gap-2.5">
-                    <FileText className="w-4 h-4 text-emerald-300 flex-shrink-0" />
-                    <span className="text-neutral-200">Guías PDF descargables en cada clase</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowPreviewModal(false)}
-                  className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
-                >
-                  Cerrar vista previa
-                </button>
-                <a
-                  href="#comprar"
-                  onClick={() => setShowPreviewModal(false)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black transition-colors"
-                >
-                  Quiero empezar <ArrowRight className="w-3.5 h-3.5" />
-                </a>
-              </div>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPreviewModal(false)}
+                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
+              >
+                Cerrar
+              </button>
+              <a
+                href="#comprar"
+                onClick={() => setShowPreviewModal(false)}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black transition-colors"
+              >
+                Quiero empezar <ArrowRight className="w-3.5 h-3.5" />
+              </a>
             </div>
           </div>
         </div>
