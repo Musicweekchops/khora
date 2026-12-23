@@ -207,23 +207,23 @@ const STAGE_META: Array<{
 }> = [
   {
     cleanTitle: "Bienvenida y primeros pasos",
-    outcome: "contar y leer un ritmo básico.",
+    outcome: "contar el tiempo y leer tu primer ritmo.",
   },
   {
     cleanTitle: "Nomenclatura y coordinaciones",
-    outcome: "tocar un ritmo simple con manos y pies coordinados.",
+    outcome: "tocar un ritmo completo con manos y pies coordinados.",
   },
   {
     cleanTitle: "Disociaciones: el hi-hat",
-    outcome: "mantener el hi-hat con las otras extremidades independientes.",
+    outcome: "mantener el hi-hat firme sin que tus manos y pies se enreden.",
   },
   {
     cleanTitle: "Rudimentos y fills",
-    outcome: "tocar tus primeros fills con rudimentos.",
+    outcome: "tocar tus primeros fills (los redobles que unen las partes de una canción).",
   },
   {
     cleanTitle: "Desplazamiento del bombo y cierre",
-    outcome: "mover el bombo con control.",
+    outcome: "mover el bombo con control y usarlo en grooves de verdad.",
   },
 ]
 
@@ -491,23 +491,23 @@ export default function CursoLandingClient() {
     const items: Array<{ q: string; a: string }> = [
       {
         q: "¿Sirve si nunca he tocado?",
-        a: "Sí: el programa parte desde cero con nomenclatura básica y primeros pasos, para que aprendas a tocar y disfrutar la batería desde la primera semana.",
+        a: "Sí. Partimos desde cero, con lo básico: cómo leer un ritmo y tus primeros movimientos. No necesitas experiencia previa.",
       },
       {
         q: "¿Puedo verlo desde el celular?",
-        a: "Sí, puedes verlo desde el celular o el computador; la plataforma guarda el minuto exacto donde quedaste en cada clase.",
+        a: "Sí. Puedes verlo desde el celular o el computador, y cada clase recuerda el minuto donde quedaste.",
       },
       {
         q: "¿Qué pasa después de pagar?",
-        a: "La activación es automática al confirmarse el pago y recibes el acceso directo en tu correo para entrar de inmediato.",
+        a: "Se activa automáticamente al confirmarse el pago y te llega el acceso a tu correo. Puedes entrar de inmediato.",
       },
       {
         q: "¿Puedo pedir correcciones personalizadas?",
-        a: "Sí, desde la plataforma puedes sumar revisiones 1 a 1 de 20 minutos para recibir corrección sobre tus videos.",
+        a: "Sí. Desde la plataforma puedes sumar revisiones 1 a 1 de 20 minutos, donde Arnaldo revisa tus videos y te corrige.",
       },
       {
         q: "¿Pueden tomarlo menores de edad?",
-        a: `Sí, un menor de edad puede tomar el curso con la aprobación y el acompañamiento de su madre, padre o apoderado, quien realiza la compra y acepta los términos.${
+        a: `Sí. Un menor puede tomarlo con la aprobación y el acompañamiento de su madre, padre o apoderado, quien hace la compra y acepta los términos.${
           landingConfig.edadMinimaMenores ? ` ${landingConfig.edadMinimaMenores}` : ""
         }`,
       },
@@ -619,31 +619,31 @@ export default function CursoLandingClient() {
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-              Aprende a tocar y disfrutar de la batería de forma efectiva: 12 clases cortas en
-              video, partituras en PDF y una clase grupal en vivo cada semana para corregir tu
-              técnica, resolver dudas y tocar juntos.
+              Aprende a tocar y a disfrutar de la batería, un paso a la vez: clases cortas,
+              partituras en PDF y una clase en vivo cada semana donde corriges tu
+              técnica, resuelves dudas y tocas con el grupo.
             </p>
 
             <ul className="space-y-2 sm:space-y-2.5 text-[13px] sm:text-sm text-neutral-100 font-medium pt-0.5">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Una ruta de 5 etapas: sabes qué practicar cada semana</span>
+                <span>Un camino en 5 etapas: cada semana sabes qué practicar</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>
                   {duracionRange
-                    ? `Clases de ${duracionRange.min} a ${duracionRange.max} minutos para practicar el mismo día que las ves`
-                    : "Clases cortas para practicar el mismo día que las ves"}
+                    ? `Clases de ${duracionRange.min} a ${duracionRange.max} minutos: las ves y tocas el mismo día`
+                    : "Clases cortas: las ves y tocas el mismo día"}
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Clase grupal en vivo cada semana para corregir tu técnica</span>
+                <span>Una clase en vivo cada semana, para que no practiques solo</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Partituras y guías en PDF para llevar</span>
+                <span>Partituras en PDF para tener a mano mientras tocas</span>
               </li>
             </ul>
 
@@ -755,7 +755,7 @@ export default function CursoLandingClient() {
           <span className="hidden sm:inline text-white/25">·</span>
           <span className="inline-flex items-start sm:items-center gap-2.5 sm:gap-2">
             <UserCheck className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5 sm:mt-0" />
-            <span>Hecho por Arnaldo Allende, baterista y profesor en Santiago</span>
+            <span>Creado por Arnaldo Allende, baterista y profesor en Santiago</span>
           </span>
           {landingConfig.garantiaTexto && (
             <>
@@ -776,10 +776,10 @@ export default function CursoLandingClient() {
       >
         <div className="text-center max-w-2xl mx-auto space-y-1.5 sm:space-y-2">
           <p className="text-xs font-black uppercase tracking-widest text-violet-300">
-            Claridad desde el inicio
+            Antes de decidir
           </p>
           <h2 id="para-quien-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
-            ¿Para quién es este programa?
+            ¿Es este curso para ti?
           </h2>
         </div>
 
@@ -793,19 +793,19 @@ export default function CursoLandingClient() {
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>
-                  Quieres aprender a tocar y disfrutar de la batería desde cero, con una ruta
-                  ordenada y efectiva.
+                  Siempre quisiste tocar batería y no sabes por dónde partir:
+                  aquí empiezas desde cero, con un camino ordenado.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
-                <span>Llevas tiempo tocando por tu cuenta y sientes que no avanzas.</span>
+                <span>Llevas tiempo tocando por tu cuenta y sientes que das vueltas sin avanzar.</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>
-                  Prefieres clases cortas que ves cuando puedes, más una clase en vivo semanal para
-                  no quedarte solo.
+                  Quieres clases cortas que puedas ver cuando te acomode, y una clase en vivo cada
+                  semana para no estudiar solo.
                 </span>
               </li>
             </ul>
@@ -819,13 +819,13 @@ export default function CursoLandingClient() {
             <ul className="space-y-3.5 text-sm text-neutral-200 leading-relaxed">
               <li className="flex items-start gap-2.5">
                 <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
-                <span>Buscas clases individuales (este programa es grupal y online).</span>
+                <span>Buscas clases individuales: este programa es online y grupal.</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
                 <span>
-                  Buscas resultados sin practicar: las clases son cortas y directas, pero avanzar
-                  requiere sentarte a tocar cada semana.
+                  Esperas aprender sin practicar: las clases son cortas y directas, pero avanzar
+                  depende de que te sientes a tocar cada semana.
                 </span>
               </li>
             </ul>
@@ -848,7 +848,7 @@ export default function CursoLandingClient() {
               id="como-funciona-heading"
               className="text-2xl sm:text-3xl font-black tracking-tight text-balance"
             >
-              Sin enredos: entras y sabes exactamente qué practicar
+              Entras, ves una clase corta y tocas. Cada semana.
             </h2>
           </div>
 
@@ -868,15 +868,15 @@ export default function CursoLandingClient() {
             </div>
             <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-center space-y-3.5">
               <p className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
-                Producción de estudio
+                Hecho en estudio
               </p>
               <h3 className="text-xl sm:text-2xl font-black text-white leading-tight">
-                Grabado en estudio real, pensado para practicar desde el día uno
+                Se ve bien, se escucha bien y se entiende a la primera
               </h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Cada clase está filmada con sonido real de batería microfoneada y acompañada de su
-                partitura en PDF. Sin relleno: miras la clase, te sientas en tu batería o pad y tocas
-                el mismo día.
+                Cada clase se graba en estudio, con la batería microfoneada y varias cámaras para que
+                veas con claridad tus manos y tus pies. Con su partitura en PDF al lado, ves la clase,
+                te sientas a tocar y practicas el mismo día.
               </p>
             </div>
           </div>
@@ -904,7 +904,7 @@ export default function CursoLandingClient() {
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white">Retomas donde quedaste</h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Cada clase guarda el minuto exacto en que pausaste y tu avance por etapa.
+                Si pausas una clase, vuelves justo al minuto donde la dejaste. Y ves tu avance etapa por etapa.
               </p>
             </div>
 
@@ -919,7 +919,7 @@ export default function CursoLandingClient() {
                 Una clase en vivo cada semana
               </h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Corriges tu técnica, resuelves dudas y tocas con el grupo.
+                Nos juntamos en vivo para corregir tu técnica, resolver tus dudas y tocar con el grupo.
                 {landingConfig.claseVivoDiaHora
                   ? ` Horario: ${landingConfig.claseVivoDiaHora}.`
                   : ""}
@@ -945,10 +945,10 @@ export default function CursoLandingClient() {
             Programa paso a paso
           </p>
           <h2 id="programa-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
-            5 etapas, 12 clases en video más PDF
+            Un camino claro: 5 etapas, 12 clases
           </h2>
           <p className="text-xs sm:text-sm text-neutral-300">
-            Explora la bienvenida y la Clase 1 antes de inscribirte. El resto se desbloquea al entrar al programa.
+            Mira la bienvenida y la Clase 1 antes de inscribirte. El resto se abre cuando entras al programa.
           </p>
         </div>
 
@@ -1089,7 +1089,7 @@ export default function CursoLandingClient() {
 
         <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-5 py-3.5 text-center">
           <p className="text-xs sm:text-sm text-neutral-200">
-            ¿Quieres que revisen tus videos? Desde la plataforma puedes sumar revisiones 1 a 1 de 20
+            ¿Quieres que Arnaldo revise cómo tocas? Dentro de la plataforma puedes sumar revisiones 1 a 1 de 20
             minutos.
           </p>
         </div>
@@ -1128,26 +1128,26 @@ export default function CursoLandingClient() {
                 id="quien-ensena-heading"
                 className="text-2xl sm:text-4xl font-black tracking-tight text-white leading-tight"
               >
-                Aprende directo con un baterista activo en escenario y estudio
+                Aprende con alguien que toca en escenarios y sabe enseñarlo
               </h2>
             </div>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed">
               {landingConfig.instructorBio ||
-                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. En este programa reuní el método exacto que uso con mis alumnos particulares: una ruta clara de 5 etapas, clases directas sin rodeos y acompañamiento semanal en vivo para que disfrutes tocar batería con seguridad."}
+                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. Este curso reúne lo mismo que trabajo con mis alumnos: partir de lo básico, avanzar de a poco y llegar a tocar con seguridad. Clases directas, sin rodeos, y una clase en vivo cada semana para que nunca sientas que estás solo."}
             </p>
 
             <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10">
               <div className="space-y-0.5">
                 <p className="text-xl sm:text-2xl font-black text-white">5</p>
                 <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
-                  Etapas progresivas
+                  Etapas, de menos a más
                 </p>
               </div>
               <div className="space-y-0.5">
                 <p className="text-xl sm:text-2xl font-black text-white">12</p>
                 <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
-                  Clases HD + PDF
+                  Clases en video con PDF
                 </p>
               </div>
               <div className="space-y-0.5">
@@ -1213,7 +1213,7 @@ export default function CursoLandingClient() {
               id="comprar-heading"
               className="text-2xl sm:text-3xl font-black leading-tight text-white"
             >
-              Accede hoy al curso completo
+              Tu curso completo, listo para empezar hoy
             </h2>
             <div className="space-y-1.5 pb-3 border-b border-white/10">
               <div className="flex items-baseline gap-2">
@@ -1230,12 +1230,12 @@ export default function CursoLandingClient() {
             <ul className="space-y-3 text-xs sm:text-sm text-neutral-100">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>12 clases grabadas en video HD, en 5 etapas</span>
+                <span>12 clases en video HD, ordenadas en 5 etapas</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>
-                  12 clases grupales en vivo (1 cada semana con Arnaldo)
+                  12 clases en vivo, una cada semana con Arnaldo
                   {landingConfig.claseVivoDiaHora || landingConfig.claseVivoMaxPersonas
                     ? ` (${[
                         landingConfig.claseVivoDiaHora,
@@ -1250,7 +1250,7 @@ export default function CursoLandingClient() {
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Partituras y guías en PDF descargables</span>
+                <span>Partituras en PDF para descargar</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
@@ -1368,7 +1368,7 @@ export default function CursoLandingClient() {
         {/* QUÉ PASA DESPUÉS DE PAGAR */}
         <div className="relative rounded-2xl sm:rounded-3xl bg-white/[0.03] border border-white/15 p-5 sm:p-8 space-y-4 sm:space-y-5">
           <h3 className="text-sm sm:text-base font-black text-white text-center">
-            Qué pasa después de pagar
+            Y después de pagar, ¿qué sigue?
           </h3>
           <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <li className="rounded-2xl bg-black/40 border border-white/10 p-3.5 sm:p-4 flex sm:block items-start gap-3 sm:space-y-2">
@@ -1378,7 +1378,7 @@ export default function CursoLandingClient() {
               <div className="space-y-1">
                 <p className="text-sm font-bold text-white leading-snug">Pagas con Mercado Pago</p>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Pago único y seguro, sin cargos mensuales recurrentes.
+                  Un solo pago, seguro y sin cargos mensuales.
                 </p>
               </div>
             </li>
@@ -1387,9 +1387,9 @@ export default function CursoLandingClient() {
                 2
               </span>
               <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Recibes el acceso por correo</p>
+                <p className="text-sm font-bold text-white leading-snug">Te llega el acceso al correo</p>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Tu cuenta se crea y activa de forma inmediata.
+                  Tu cuenta se activa en el momento.
                 </p>
               </div>
             </li>
@@ -1398,9 +1398,9 @@ export default function CursoLandingClient() {
                 3
               </span>
               <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Entras y ves la primera clase</p>
+                <p className="text-sm font-bold text-white leading-snug">Entras y ves tu primera clase</p>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Descargas tus partituras en PDF y partes a tu ritmo.
+                  Descargas la partitura y practicas a tu ritmo.
                 </p>
               </div>
             </li>
@@ -1409,7 +1409,7 @@ export default function CursoLandingClient() {
                 4
               </span>
               <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Te unes a la clase en vivo</p>
+                <p className="text-sm font-bold text-white leading-snug">Te sumas a la clase en vivo</p>
                 <p className="text-xs text-neutral-300 leading-relaxed">
                   Cada semana corriges tu técnica y resuelves dudas.
                 </p>
@@ -1429,7 +1429,7 @@ export default function CursoLandingClient() {
             Preguntas frecuentes
           </p>
           <h2 id="faq-heading" className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            Resolvemos tus dudas antes de partir
+            Lo que casi todos preguntan antes de empezar
           </h2>
         </div>
 
@@ -1474,10 +1474,10 @@ export default function CursoLandingClient() {
               id="cierre-heading"
               className="text-2xl sm:text-4xl font-black tracking-tight text-white"
             >
-              Empieza hoy con tu primera clase
+              En 12 semanas puedes estar tocando. Empieza hoy.
             </h2>
             <p className="text-sm sm:text-base text-neutral-100 max-w-xl mx-auto leading-relaxed">
-              12 clases en video HD, 12 sesiones grupales en vivo y acceso inmediato. Pago único de{" "}
+              12 clases en video, una clase en vivo cada semana y acceso desde hoy. Un solo pago de{" "}
               {formatCurrency(displayPrice)}.
             </p>
             <div className="pt-1">
@@ -1617,7 +1617,7 @@ export default function CursoLandingClient() {
               </button>
 
               <p className="text-[11px] text-neutral-400 text-center">
-                Sin tarjeta ni compromiso. Te enviaremos material útil de batería solo si quieres seguir avanzando.
+                Sin tarjeta ni compromiso. Usaremos tu correo para enviarte material de batería y novedades del curso.
               </p>
             </form>
           </div>
