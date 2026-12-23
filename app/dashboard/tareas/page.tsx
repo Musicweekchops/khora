@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import { ClipboardList, CheckCircle2, Circle, X, ExternalLink } from "lucide-react"
 import { RichText } from "@/components/ui/RichText"
+import DrumExercisePlayer from "@/components/ui/DrumExercisePlayer"
+import type { DrumExercise } from "@/lib/drumAudioEngine"
 import { motion, AnimatePresence } from "framer-motion"
 
 import Link from "next/link"
@@ -19,9 +21,11 @@ interface Task {
   playlist_id?: string | null
   progress?: number
   LibraryContent?: {
+    id?: string
     title: string
     url: string | null
     type: string
+    drum_exercises?: DrumExercise[] | null
   } | null
   LibraryPlaylist?: {
     id: string
@@ -55,9 +59,11 @@ export default function TareasPage() {
         playlist_id,
         progress,
         LibraryContent (
+          id,
           title,
           url,
-          type
+          type,
+          drum_exercises
         ),
         LibraryPlaylist (
           id,
@@ -288,6 +294,47 @@ export default function TareasPage() {
                         )}
                       </div>
                     )}
+
+                    {selectedTask.LibraryContent &&
+                      selectedTask.LibraryContent.url &&
+                      (selectedTask.LibraryContent.type?.toLowerCase() === "pdf" ||
+                        selectedTask.LibraryContent.type?.toLowerCase() === "image" ||
+                        selectedTask.LibraryContent.url.toLowerCase().includes(".pdf")) && (
+                        <DrumExercisePlayer
+                          exercises={
+                            Array.isArray(selectedTask.LibraryContent.drum_exercises)
+                              ? selectedTask.LibraryContent.drum_exercises
+                              : []
+                          }
+                          editable={false}
+                          pdfUrl={selectedTask.LibraryContent.url}
+                          isImage={selectedTask.LibraryContent.type?.toLowerCase() === "image"}
+                          onCacheSingleExercise={async (exercise) => {
+                            const contentId = selectedTask.LibraryContent?.id || selectedTask.content_id
+                            if (!contentId) return
+                            const { data: updatedList } = await supabase.rpc(
+                              "cache_library_drum_exercise",
+                              {
+                                p_content_id: contentId,
+                                p_exercise: exercise,
+                              }
+                            )
+                            if (Array.isArray(updatedList)) {
+                              setSelectedTask((prev) =>
+                                prev && prev.LibraryContent
+                                  ? {
+                                      ...prev,
+                                      LibraryContent: {
+                                        ...prev.LibraryContent,
+                                        drum_exercises: updatedList as DrumExercise[],
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          }}
+                        />
+                      )}
 
                     {selectedTask.LibraryPlaylist && (
                       <div className="bg-amber-50/70 border border-amber-100 rounded-2xl p-4 flex items-center justify-between gap-3">
