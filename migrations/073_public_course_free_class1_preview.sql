@@ -67,6 +67,10 @@ BEGIN
                 'title', rl.title,
                 'sort_order', rl.sort_order,
                 'has_pdf', (COALESCE(rl.pdf_url, '') <> ''),
+                'preview_pdf_url', CASE
+                  WHEN m.mod_rank = 1 AND rl.lesson_rank <= 2 THEN rl.pdf_url
+                  ELSE NULL
+                END,
                 'preview_video_url', CASE
                   WHEN m.mod_rank = 1 AND rl.lesson_rank <= 2 THEN rl.video_url
                   ELSE NULL

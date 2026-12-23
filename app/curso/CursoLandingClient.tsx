@@ -433,9 +433,8 @@ export default function CursoLandingClient() {
         // ignore storage errors
       }
       setUnlockedPreviewEmail(cleanEmail)
-      const unlockedLesson = pendingGateLesson
       setPendingGateLesson(null)
-      setActivePreviewLesson(unlockedLesson)
+      window.location.href = "/curso/explorar"
     } catch {
       setLeadError("No pudimos registrar tu correo. Intenta nuevamente.")
     } finally {
@@ -657,14 +656,13 @@ export default function CursoLandingClient() {
                   Quiero empezar
                   <ArrowRight className="w-4 h-4" />
                 </a>
-                <button
-                  type="button"
-                  onClick={() => setShowPreviewModal(true)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/20 text-white text-sm font-bold transition-colors cursor-pointer"
+                <Link
+                  href="/curso/explorar"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/20 text-white text-sm font-bold transition-colors"
                 >
                   <Eye className="w-4 h-4 text-violet-300" />
                   Ver cómo se ve por dentro
-                </button>
+                </Link>
               </div>
               <p className="text-xs text-neutral-300 font-medium text-center sm:text-left">
                 Pago único de {formatCurrency(displayPrice)} · Sin mensualidades · Acceso inmediato
