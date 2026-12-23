@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import { toast } from "sonner"
 import { uploadToStorageWithProgress, formatBytes, formatEta, type UploadProgress } from "@/lib/uploadWithProgress"
+import DrumExercisePlayer from "@/components/ui/DrumExercisePlayer"
+import type { DrumExercise } from "@/lib/drumAudioEngine"
 import { 
   Plus, 
   Search, 
@@ -41,6 +43,7 @@ interface Content {
   category: string
   playlist_id: string | null
   order_index: number
+  drum_exercises?: DrumExercise[] | null
   created_at: string
 }
 
@@ -1358,6 +1361,29 @@ export default function BibliotecaPage() {
                     />
                   </div>
                 </div>
+              )}
+
+              {(selectedMaterial.type === "pdf" || selectedMaterial.type === "image") && (
+                <DrumExercisePlayer
+                  exercises={Array.isArray(selectedMaterial.drum_exercises) ? selectedMaterial.drum_exercises : []}
+                  editable={profile?.role === "TEACHER"}
+                  pdfUrl={selectedMaterial.url}
+                  onSaveExercises={async (nextExercises) => {
+                    const { error } = await supabase
+                      .from("LibraryContent")
+                      .update({ drum_exercises: nextExercises })
+                      .eq("id", selectedMaterial.id)
+                    if (error) throw new Error(error.message)
+                    setSelectedMaterial((prev) =>
+                      prev ? { ...prev, drum_exercises: nextExercises } : prev
+                    )
+                    setItems((prev) =>
+                      prev.map((c) =>
+                        c.id === selectedMaterial.id ? { ...c, drum_exercises: nextExercises } : c
+                      )
+                    )
+                  }}
+                />
               )}
 
               {/* Description & metadata details */}
