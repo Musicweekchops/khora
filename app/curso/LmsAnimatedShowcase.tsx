@@ -34,18 +34,26 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
             </button>
           </div>
 
-          {/* Frame 16:9 exacto de la clase real (3 cámaras + partitura con cursor) */}
+          {/* Frame 16:9 exacto de la clase real animada (3 cámaras + partitura con cursor) */}
           <button
             type="button"
             onClick={() => setLightbox("clase")}
-            aria-label="Ampliar captura real de clase multicámara con partitura sincronizada"
+            aria-label="Ampliar muestra animada de clase multicámara con partitura sincronizada"
             className="group relative w-full bg-black aspect-video overflow-hidden cursor-pointer block"
           >
+            {/* Poster liviano instantáneo detrás mientras carga el GIF */}
             <img
               src="/images/curso/clase-multicamara.jpg"
-              alt="Clase real grabada a 3 cámaras (pedales, vista aérea y plano general) con partitura sincronizada en pantalla"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <img
+              src="/images/curso/muestra_clase.gif"
+              alt="Muestra real animada de una clase grabada a 3 cámaras (pedales, vista aérea y plano general) con partitura sincronizada en pantalla"
               loading="lazy"
-              className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-500"
+              decoding="async"
+              className="relative z-10 w-full h-full object-cover object-center"
             />
           </button>
 
@@ -149,12 +157,12 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
                 <img
                   src={
                     lightbox === "clase"
-                      ? "/images/curso/clase-multicamara.jpg"
+                      ? "/images/curso/muestra_clase.gif"
                       : "/images/curso/partitura-muestra.jpg"
                   }
                   alt={
                     lightbox === "clase"
-                      ? "Captura real de clase multicámara con partitura sincronizada"
+                      ? "Muestra real animada de clase multicámara con partitura sincronizada"
                       : "Partitura real completa: Ritmos básicos e introducción a los fills con paradiddle"
                   }
                   className="w-full h-auto block"
