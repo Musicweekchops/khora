@@ -608,7 +608,7 @@ export default function CursoLandingClient() {
           <div className="lg:col-span-6 space-y-4 sm:space-y-5">
             <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-[11px] sm:text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" />
-              <span>Curso de batería efectivo · 12 semanas · Online</span>
+              <span>Curso de batería · 12 semanas</span>
             </div>
 
             <h1 className="text-[34px] sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.06] text-balance">
@@ -619,31 +619,28 @@ export default function CursoLandingClient() {
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-              Aprende a tocar y a disfrutar de la batería, un paso a la vez: clases cortas,
-              partituras en PDF y una clase en vivo cada semana donde corriges tu
-              técnica, resuelves dudas y tocas con el grupo.
+              Aprende a tocar y a disfrutar de la batería, con una clase en vivo cada semana para no estudiar solo.
+              
+              
             </p>
 
             <ul className="space-y-2 sm:space-y-2.5 text-[13px] sm:text-sm text-neutral-100 font-medium pt-0.5">
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Un camino en 5 etapas: cada semana sabes qué practicar</span>
+                <span>5 etapas: cada semana sabes qué practicar</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>
                   {duracionRange
-                    ? `Clases de ${duracionRange.min} a ${duracionRange.max} minutos: las ves y tocas el mismo día`
+                    ? `Clases de ${duracionRange.min} a ${duracionRange.max} min: las ves y tocas el mismo día`
                     : "Clases cortas: las ves y tocas el mismo día"}
                 </span>
               </li>
+              
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Una clase en vivo cada semana, para que no practiques solo</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Partituras en PDF para tener a mano mientras tocas</span>
+                <span>Partituras en PDF para cada clase</span>
               </li>
             </ul>
 
