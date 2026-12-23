@@ -608,7 +608,7 @@ export default function CursoLandingClient() {
           <div className="lg:col-span-6 space-y-4 sm:space-y-5">
             <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-[11px] sm:text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" />
-              <span>Curso de batería · 12 semanas</span>
+              <span>Curso online de batería</span>
             </div>
 
             <h1 className="text-[34px] sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.06] text-balance">
@@ -619,7 +619,7 @@ export default function CursoLandingClient() {
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-              Aprende a tocar y a disfrutar de la batería, con una clase en vivo cada semana para no estudiar solo.
+              Con una clase en vivo cada semana, para que disfrutes tocar y no estudies solo.
               
               
             </p>
@@ -640,7 +640,7 @@ export default function CursoLandingClient() {
               
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Partituras en PDF para cada clase</span>
+                <span>Partituras en PDF para descargar</span>
               </li>
             </ul>
 
@@ -790,8 +790,7 @@ export default function CursoLandingClient() {
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>
-                  Siempre quisiste tocar batería y no sabes por dónde partir:
-                  aquí empiezas desde cero, con un camino ordenado.
+                  Siempre quisiste tocar batería y no sabes por dónde partir.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
@@ -801,8 +800,7 @@ export default function CursoLandingClient() {
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>
-                  Quieres clases cortas que puedas ver cuando te acomode, y una clase en vivo cada
-                  semana para no estudiar solo.
+                  Prefieres clases cortas que puedes ver cuando te acomode.
                 </span>
               </li>
             </ul>
@@ -821,8 +819,7 @@ export default function CursoLandingClient() {
               <li className="flex items-start gap-2.5">
                 <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
                 <span>
-                  Esperas aprender sin practicar: las clases son cortas y directas, pero avanzar
-                  depende de que te sientes a tocar cada semana.
+                  Esperas aprender sin practicar: las clases son cortas, pero avanzar depende de que te sientes a tocar.
                 </span>
               </li>
             </ul>
@@ -872,8 +869,8 @@ export default function CursoLandingClient() {
               </h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
                 Cada clase se graba en estudio, con la batería microfoneada y varias cámaras para que
-                veas con claridad tus manos y tus pies. Con su partitura en PDF al lado, ves la clase,
-                te sientas a tocar y practicas el mismo día.
+                veas bien tus manos y tus pies. Ves la clase, te sientas a tocar y practicas el
+                mismo día, con la partitura en PDF a mano.
               </p>
             </div>
           </div>
@@ -886,7 +883,7 @@ export default function CursoLandingClient() {
                 </div>
                 <span className="text-xl sm:text-2xl font-black text-white/15 select-none">01</span>
               </div>
-              <h3 className="text-base sm:text-lg font-bold text-white">Entras en segundos</h3>
+              <h3 className="text-base sm:text-lg font-bold text-white">Entras apenas pagas</h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
                 Pagas online y entras directo desde el celular o el computador, sin pasos raros.
               </p>
@@ -1131,7 +1128,7 @@ export default function CursoLandingClient() {
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed">
               {landingConfig.instructorBio ||
-                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. Este curso reúne lo mismo que trabajo con mis alumnos: partir de lo básico, avanzar de a poco y llegar a tocar con seguridad. Clases directas, sin rodeos, y una clase en vivo cada semana para que nunca sientas que estás solo."}
+                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. Este curso reúne lo que trabajo con mis alumnos: partir de lo básico, avanzar de a poco y llegar a tocar con seguridad. Clases directas, sin rodeos, y una clase en vivo cada semana para que no estés solo."}
             </p>
 
             <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10">
@@ -1220,7 +1217,7 @@ export default function CursoLandingClient() {
                 <span className="text-xs font-bold text-neutral-300 uppercase">CLP</span>
               </div>
               <p className="text-xs font-semibold text-amber-200/90">
-                Equivale a {formatCurrency(Math.round(displayPrice / 12))} por semana · Pago único sin mensualidades
+                Equivale a {formatCurrency(Math.round(displayPrice / 12))} por semana, durante las 12 semanas
               </p>
             </div>
 
@@ -1375,7 +1372,7 @@ export default function CursoLandingClient() {
               <div className="space-y-1">
                 <p className="text-sm font-bold text-white leading-snug">Pagas con Mercado Pago</p>
                 <p className="text-xs text-neutral-300 leading-relaxed">
-                  Un solo pago, seguro y sin cargos mensuales.
+                  Seguro y en un solo pago.
                 </p>
               </div>
             </li>

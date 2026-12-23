@@ -61,10 +61,10 @@ export default function LmsAnimatedShowcase({ compact = false }: LmsAnimatedShow
           <div className="p-4 sm:p-5 bg-white/[0.02] border-t border-white/10 space-y-3">
             {!compact && (
               <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed">
-                Cada ejercicio está filmado a <strong className="text-white">3 cámaras simultáneas</strong>{" "}
-                (pies en pedales, vista aérea de manos y plano general) con{" "}
-                <strong className="text-white">partitura sincronizada en vivo</strong> para que
-                veas exactamente qué golpear en cada tiempo.
+                Las clases combinan <strong className="text-white">varias cámaras</strong>{" "}
+                (pies, manos y plano general) con la{" "}
+                <strong className="text-white">partitura sincronizada en pantalla</strong>, para que
+                veas qué golpear en cada tiempo.
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-semibold text-neutral-100">
