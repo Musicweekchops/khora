@@ -1103,6 +1103,33 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
   const delayPrevio = minMs + Math.random() * (maxMs - minMs)
   await sleep(delayPrevio)
 
+  let mockupEnviado = false
+  const enviarMockupGiftcardAhora = async () => {
+    if (mockupEnviado || !debeEnviarMockupGiftcard || !fs.existsSync(GIFTCARD_MOCKUP_PATH)) return
+    mockupEnviado = true
+    try {
+      await sleep(1200)
+      const media = MessageMedia.fromFilePath(GIFTCARD_MOCKUP_PATH)
+      const caption = "Así le llega la Gift Card personalizada a su correo, con su nombre y tu dedicatoria 🎁"
+      botPendingTexts.set(caption, Date.now() + 60_000)
+      botPendingMediaChats.set(convId, Date.now() + 30_000)
+      const sentImg = await chat.sendMessage(media, { caption })
+      if (sentImg?.id?._serialized) {
+        botSentIds.set(sentImg.id._serialized, Date.now() + 5 * 60_000)
+      }
+      console.log(`🖼️  [GiftCard Mockup] Imagen enviada a ${syncData.conversaciones[convId]?.name || convId}`)
+      registrarMensajeEnHistorial(convId, {
+        fromMe: true,
+        isBot: true,
+        body: `[Imagen: Mockup Gift Card] ${caption}`,
+        type: "image",
+        timestamp: Date.now(),
+      })
+    } catch (imgErr) {
+      console.warn("[GiftCard Mockup] Error enviando imagen:", imgErr?.message || imgErr)
+    }
+  }
+
   for (let idx = 0; idx < burbujas.length; idx++) {
     const burbuja = burbujas[idx]
     // Segunda limpieza defensiva justo antes de chat.sendMessage
@@ -1180,32 +1207,16 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       type: "chat",
       timestamp: Date.now(),
     })
-  }
 
-  // Enviar imagen mockup de la Gift Card si la IA emitió [[ENVIAR_MOCKUP_GIFTCARD]]
-  if (debeEnviarMockupGiftcard && fs.existsSync(GIFTCARD_MOCKUP_PATH)) {
-    try {
-      await sleep(1500)
-      const media = MessageMedia.fromFilePath(GIFTCARD_MOCKUP_PATH)
-      const caption = "Así le llega la Gift Card a su correo en la fecha y hora que elijas 🎁"
-      botPendingTexts.set(caption, Date.now() + 60_000)
-      botPendingMediaChats.set(convId, Date.now() + 30_000)
-      const sentImg = await chat.sendMessage(media, { caption })
-      if (sentImg?.id?._serialized) {
-        botSentIds.set(sentImg.id._serialized, Date.now() + 5 * 60_000)
-      }
-      console.log(`🖼️  [GiftCard Mockup] Imagen enviada a ${syncData.conversaciones[convId]?.name || convId}`)
-      registrarMensajeEnHistorial(convId, {
-        fromMe: true,
-        isBot: true,
-        body: `[Imagen: Mockup Gift Card] ${caption}`,
-        type: "image",
-        timestamp: Date.now(),
-      })
-    } catch (imgErr) {
-      console.warn("[GiftCard Mockup] Error enviando imagen:", imgErr?.message || imgErr)
+    // Si hay 2+ burbujas (ej. explicación + pregunta de cierre), mandar la foto del mockup
+    // ANTES de la última burbuja para que la pregunta quede siempre al final del chat.
+    if (debeEnviarMockupGiftcard && burbujas.length >= 2 && idx === burbujas.length - 2) {
+      await enviarMockupGiftcardAhora()
     }
   }
+
+  // Si hubo solo 1 burbuja, enviar el mockup justo después
+  await enviarMockupGiftcardAhora()
 
   return textoLimpio
 }
