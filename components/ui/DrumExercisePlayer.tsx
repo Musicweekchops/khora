@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import {
   drumAudioEngine,
   DRUM_PIECES_META,
@@ -16,6 +16,8 @@ import {
   Volume2,
   Loader2,
   Search,
+  Crop,
+  X,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -57,19 +59,22 @@ async function ensurePdfJs(): Promise<any> {
   return lib
 }
 
-/** Renderiza SOLO 1 página específica del PDF a JPEG liviano (ahorra ~95% de tokens y ancho de banda) */
-async function renderSinglePdfPageToJpegBase64(pdfUrl: string, pageNumber: number): Promise<string> {
+/** Renderiza SOLO 1 página específica del PDF a un canvas de alta resolución (2.4x) para recorte nítido */
+async function renderPdfPageToDataUrl(
+  pdfUrl: string,
+  pageNumber: number
+): Promise<{ dataUrl: string; width: number; height: number; totalPages: number }> {
   const pdfjs = await ensurePdfJs()
   const loadingTask = pdfjs.getDocument({ url: pdfUrl, disableAutoFetch: true, disableStream: true })
   const pdf = await loadingTask.promise
   try {
-    const safePage = Math.max(1, Math.min(pageNumber, pdf.numPages))
     if (pageNumber > pdf.numPages) {
       throw new Error(`Este PDF solo tiene ${pdf.numPages} página(s).`)
     }
+    const safePage = Math.max(1, Math.min(pageNumber, pdf.numPages))
     const page = await pdf.getPage(safePage)
     const rawVp = page.getViewport({ scale: 1 })
-    const targetScale = Math.min(2.2, 1600 / Math.max(1, rawVp.width))
+    const targetScale = Math.min(2.6, 2000 / Math.max(1, rawVp.width))
     const viewport = page.getViewport({ scale: targetScale })
     const canvas = document.createElement("canvas")
     canvas.width = Math.floor(viewport.width)
@@ -77,8 +82,12 @@ async function renderSinglePdfPageToJpegBase64(pdfUrl: string, pageNumber: numbe
     const ctx = canvas.getContext("2d")
     if (!ctx) throw new Error("No se pudo inicializar canvas")
     await page.render({ canvasContext: ctx, viewport }).promise
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9)
-    return dataUrl.split(",")[1] || ""
+    return {
+      dataUrl: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+      totalPages: pdf.numPages,
+    }
   } finally {
     pdf.destroy().catch(() => {})
   }
@@ -100,12 +109,20 @@ export default function DrumExercisePlayer({
   const [metronome, setMetronome] = useState(true)
   const [loadedSamples, setLoadedSamples] = useState(0)
 
-  // Consulta puntual por página y ejercicio (on-demand)
+  // Consulta puntual por página y ejercicio (on-demand con recorte visual de alta precisión)
   const [queryPage, setQueryPage] = useState("1")
   const [queryNumber, setQueryNumber] = useState("1")
   const [extracting, setExtracting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+
+  // Modal de recorte con zoom sobre el ejercicio
+  const [cropModalOpen, setCropModalOpen] = useState(false)
+  const [cropLoadingPage, setCropLoadingPage] = useState(false)
+  const [cropPageImage, setCropPageImage] = useState<string | null>(null)
+  const [cropBox, setCropBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
+  const cropImgRef = useRef<HTMLImageElement | null>(null)
 
   useEffect(() => {
     setExercises(initialExercises || [])
@@ -226,13 +243,12 @@ export default function DrumExercisePlayer({
     }
   }
 
-  /** Consulta puntual: busca en caché primero ($0); si no existe, lee SOLO esa página y ese ejercicio */
+  /** Paso 1: Revisa caché ($0); si no existe, abre el selector de recorte en la página exacta */
   async function handleAskExercise(e: React.FormEvent) {
     e.preventDefault()
     const targetPage = Math.max(1, parseInt(queryPage, 10) || 1)
     const targetNum = Math.max(1, parseInt(queryNumber, 10) || 1)
 
-    // 1. Revisar caché local/BD primero (0 costo de IA)
     const cached = exercises.find(
       (ex) => (ex.page || 1) === targetPage && Number(ex.number) === targetNum
     )
@@ -252,36 +268,94 @@ export default function DrumExercisePlayer({
       return
     }
 
+    setCropModalOpen(true)
+    setCropBox(null)
+    setCropPageImage(null)
+    setCropLoadingPage(true)
+
+    try {
+      if (isImage) {
+        setCropPageImage(pdfUrl)
+      } else {
+        const rendered = await renderPdfPageToDataUrl(pdfUrl, targetPage)
+        setCropPageImage(rendered.dataUrl)
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "No se pudo abrir la página del PDF")
+      setCropModalOpen(false)
+    } finally {
+      setCropLoadingPage(false)
+    }
+  }
+
+  function getRelativeCoords(e: React.PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
+    return { x, y }
+  }
+
+  function handleCropPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const pt = getRelativeCoords(e)
+    setDragStart(pt)
+    setCropBox({ x: pt.x, y: pt.y, w: 0, h: 0 })
+  }
+
+  function handleCropPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!dragStart) return
+    const pt = getRelativeCoords(e)
+    setCropBox({
+      x: Math.min(dragStart.x, pt.x),
+      y: Math.min(dragStart.y, pt.y),
+      w: Math.abs(pt.x - dragStart.x),
+      h: Math.abs(pt.y - dragStart.y),
+    })
+  }
+
+  function handleCropPointerUp() {
+    setDragStart(null)
+  }
+
+  /** Paso 2: Recorta el rectángulo en alta resolución y lo envía a parse-drum-exercise (Gemini 2.5 Pro) */
+  async function handleConfirmCropAndParse() {
+    if (!cropImgRef.current || !cropBox || cropBox.w < 0.04 || cropBox.h < 0.02) {
+      toast.error("Arrastra un recuadro sobre el ejercicio que quieres escuchar.")
+      return
+    }
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     if (!supabaseUrl || !anonKey) {
-      toast.error("Falta configuración de Supabase para traducir el ejercicio.")
+      toast.error("Falta configuración de Supabase.")
       return
     }
 
+    const targetPage = Math.max(1, parseInt(queryPage, 10) || 1)
+    const targetNum = Math.max(1, parseInt(queryNumber, 10) || 1)
+
     setExtracting(true)
     try {
-      let base64Image = ""
-      let mimeType = "image/jpeg"
+      const img = cropImgRef.current
+      const natW = img.naturalWidth
+      const natH = img.naturalHeight
+      const sx = Math.floor(cropBox.x * natW)
+      const sy = Math.floor(cropBox.y * natH)
+      const sw = Math.max(20, Math.floor(cropBox.w * natW))
+      const sh = Math.max(20, Math.floor(cropBox.h * natH))
 
-      if (isImage) {
-        const resp = await fetch(pdfUrl)
-        if (!resp.ok) throw new Error("No se pudo cargar la imagen.")
-        const blob = await resp.blob()
-        mimeType = blob.type || "image/jpeg"
-        base64Image = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => {
-            const out = String(reader.result || "")
-            resolve(out.includes(",") ? out.split(",")[1] : out)
-          }
-          reader.onerror = () => reject(new Error("Error leyendo imagen"))
-          reader.readAsDataURL(blob)
-        })
-      } else {
-        // Renderizar SOLO la página solicitada (nunca el PDF completo)
-        base64Image = await renderSinglePdfPageToJpegBase64(pdfUrl, targetPage)
-      }
+      const outCanvas = document.createElement("canvas")
+      // Escalar recorte a un ancho cómodo (~1000px) para que Gemini vea cada línea gigante y nítida
+      const scaleUp = Math.min(2, 1000 / sw)
+      outCanvas.width = Math.floor(sw * scaleUp)
+      outCanvas.height = Math.floor(sh * scaleUp)
+      const ctx = outCanvas.getContext("2d")
+      if (!ctx) throw new Error("No se pudo recortar el ejercicio")
+      ctx.fillStyle = "#ffffff"
+      ctx.fillRect(0, 0, outCanvas.width, outCanvas.height)
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height)
+
+      const croppedDataUrl = outCanvas.toDataURL("image/png")
+      const base64Image = croppedDataUrl.split(",")[1] || ""
 
       const res = await fetch(`${supabaseUrl}/functions/v1/parse-drum-exercise`, {
         method: "POST",
@@ -292,9 +366,10 @@ export default function DrumExercisePlayer({
         },
         body: JSON.stringify({
           base64Image,
-          mimeType,
+          mimeType: "image/png",
           page: targetPage,
           exerciseNumber: targetNum,
+          isCropped: true,
         }),
       })
 
@@ -304,7 +379,7 @@ export default function DrumExercisePlayer({
       }
 
       if (!parsed?.found || !parsed?.steps) {
-        toast.error(`No encontré el ejercicio ${targetNum} en la página ${targetPage}.`)
+        toast.error("No pude leer ese recorte. Intenta encuadrar el compás completo.")
         return
       }
 
@@ -327,15 +402,15 @@ export default function DrumExercisePlayer({
 
       setExercises(nextList)
       setSelectedId(newExercise.id)
+      setCropModalOpen(false)
 
-      // Guardar en caché automáticamente en Supabase para que la próxima consulta cueste $0
       if (onCacheSingleExercise) {
         await onCacheSingleExercise(newExercise)
       } else if (editable && onSaveExercises) {
         await onSaveExercises(nextList)
       }
 
-      toast.success(`Ejercicio ${targetNum} (pág. ${targetPage}) listo para escuchar con tu kit`)
+      toast.success(`Ejercicio ${targetNum} (pág. ${targetPage}) listo para escuchar con tu Gretsch`)
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "No se pudo leer ese ejercicio")
     } finally {
@@ -427,8 +502,8 @@ export default function DrumExercisePlayer({
             </>
           ) : (
             <>
-              <Sparkles className="w-3.5 h-3.5" />
-              Escuchar ejercicio
+              <Crop className="w-3.5 h-3.5" />
+              Encuadrar y escuchar
             </>
           )}
         </button>
@@ -623,6 +698,108 @@ export default function DrumExercisePlayer({
             </>
           )}
         </>
+      )}
+
+      {/* MODAL DE RECORTE VISUAL SOBRE LA PÁGINA DEL PDF (ZOOM 100% NÍTIDO AL COMPÁS) */}
+      {cropModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => !extracting && setCropModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wider text-violet-600">
+                  Página {queryPage} · Ejercicio {queryNumber}
+                </p>
+                <h4 className="text-sm font-black text-neutral-900">
+                  Arrastra un recuadro sobre el ejercicio que quieres escuchar
+                </h4>
+              </div>
+              <button
+                type="button"
+                disabled={extracting}
+                onClick={() => setCropModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-neutral-100 flex items-center justify-center">
+              {cropLoadingPage ? (
+                <div className="py-16 flex flex-col items-center gap-2 text-xs font-bold text-neutral-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-violet-600" />
+                  Cargando página {queryPage} en alta nitidez...
+                </div>
+              ) : cropPageImage ? (
+                <div
+                  className="relative inline-block select-none touch-none cursor-crosshair bg-white shadow-md rounded-lg overflow-hidden max-w-full"
+                  onPointerDown={handleCropPointerDown}
+                  onPointerMove={handleCropPointerMove}
+                  onPointerUp={handleCropPointerUp}
+                >
+                  <img
+                    ref={cropImgRef}
+                    src={cropPageImage}
+                    crossOrigin="anonymous"
+                    alt={`Página ${queryPage}`}
+                    draggable={false}
+                    className="max-w-full h-auto block pointer-events-none"
+                  />
+                  {cropBox && cropBox.w > 0.01 && cropBox.h > 0.01 && (
+                    <div
+                      className="absolute border-2 border-violet-600 bg-violet-500/20 rounded shadow-sm pointer-events-none"
+                      style={{
+                        left: `${cropBox.x * 100}%`,
+                        top: `${cropBox.y * 100}%`,
+                        width: `${cropBox.w * 100}%`,
+                        height: `${cropBox.h * 100}%`,
+                      }}
+                    />
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="px-4 sm:px-5 py-3.5 border-t border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2.5">
+              <p className="text-xs text-neutral-500">
+                Encuadra solo el compás del ejercicio {queryNumber} (incluye las letras R/L si tiene).
+              </p>
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <button
+                  type="button"
+                  disabled={extracting}
+                  onClick={() => setCropModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-xs font-bold text-neutral-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={extracting || !cropBox || cropBox.w < 0.04}
+                  onClick={handleConfirmCropAndParse}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-45 text-white text-xs font-black cursor-pointer"
+                >
+                  {extracting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Leyendo compás...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Leer este ejercicio
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

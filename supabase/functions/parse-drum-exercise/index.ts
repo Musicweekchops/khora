@@ -25,6 +25,7 @@ serve(async (req) => {
     const mimeType = String(body?.mimeType || "image/jpeg")
     const targetPage = Math.max(1, Number(body?.page) || 1)
     const targetNum = Math.max(1, Number(body?.exerciseNumber) || 1)
+    const isCropped = Boolean(body?.isCropped)
 
     if (!base64Image) {
       return new Response(
@@ -33,8 +34,12 @@ serve(async (req) => {
       )
     }
 
+    const introLine = isCropped
+      ? `Esta imagen es un RECORTE AMPLIADO de un único ejercicio de batería (Ejercicio ${targetNum}, página ${targetPage}). Transcribe con precisión milimétrica este único compás completo.`
+      : `En esta hoja de partitura (página ${targetPage}), localiza ÚNICAMENTE el EJERCICIO NÚMERO ${targetNum} (ignora todos los demás ejercicios de la página).`
+
     const prompt = `Eres un baterista profesional y transcriptor de partituras de batería con precisión milimétrica.
-En esta hoja de partitura (página ${targetPage}), localiza ÚNICAMENTE el EJERCICIO NÚMERO ${targetNum} (ignora todos los demás ejercicios de la página).
+${introLine}
 
 LEYENDA DE NOTACIÓN DE BATERÍA (clave de percusión de 5 líneas, contando de abajo hacia arriba):
 - Espacio 1 (entre línea 1 y 2), cabeza negra ● = "kick" (bombo)
