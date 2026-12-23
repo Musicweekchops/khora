@@ -514,10 +514,13 @@ export async function obtenerBloquesLibresProximosDias(supabase, teacherId, dias
       .filter((d) => !isNaN(d) && d > 0)
     const minDuration = validDurations.length > 0 ? Math.min(...validDurations) : 60
 
+    const FERIADOS_CL_FIJOS = new Set(["01-01", "05-01", "09-18", "09-19", "12-25"])
+
     const resultado = []
     for (let i = 1; i <= dias; i++) {
       const d = new Date(now.getTime() + i * 86400000)
       const dateStr = d.toLocaleDateString("en-CA", { timeZone: "America/Santiago" })
+      if (FERIADOS_CL_FIJOS.has(dateStr.slice(5))) continue
       const dow = new Date(`${dateStr}T12:00:00Z`).getUTCDay()
       const dayAvail = avail.filter((a) => Number(a.day_of_week) === dow)
       if (dayAvail.length === 0) continue

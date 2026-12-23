@@ -5,6 +5,7 @@ import { fileURLToPath } from "url"
 import dotenv from "dotenv"
 import qrcode from "qrcode-terminal"
 import pkg from "whatsapp-web.js"
+import { generarGiftCardPdfBase64 } from "./giftcard_pdf.js"
 import {
   construirSystemPrompt,
   detectarComportamientoLead,
@@ -2456,6 +2457,81 @@ server.listen(PORT, async () => {
   }
   setInterval(ejecutarRondaSeguimiento, 15 * 60_000)
   setTimeout(ejecutarRondaSeguimiento, 90_000)
+
+  // Respaldo automático de Gift Cards pagadas: genera PDF imprimible y lo envía por WhatsApp al comprador
+  let revisandoGiftCardsPdf = false
+  async function revisarGiftCardsPagadasParaPdfWhatsApp() {
+    if (revisandoGiftCardsPdf || connectionStatus !== "ready" || !supabase || !botConfig.teacherId) return
+    if (!waClient?.pupBrowser) return
+    revisandoGiftCardsPdf = true
+    try {
+      const hace7DiasIso = new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString()
+      const { data: cards, error } = await supabase
+        .from("GiftCard")
+        .select("id, code, plan_type, plan_title, modalidad, buyer_name, buyer_phone, recipient_name, dedication, created_at")
+        .eq("teacher_id", botConfig.teacherId)
+        .eq("payment_status", "PAID")
+        .is("wa_sent_at", null)
+        .gte("created_at", hace7DiasIso)
+        .order("created_at", { ascending: true })
+        .limit(5)
+
+      if (error || !cards || cards.length === 0) return
+
+      for (const gc of cards) {
+        const phoneDigits = normalizarTelefono(gc.buyer_phone || "")
+        if (!phoneDigits || phoneDigits.length < 8) {
+          // Sin teléfono válido: marcar para no reintentar en bucle
+          await supabase.from("GiftCard").update({ wa_sent_at: new Date().toISOString() }).eq("id", gc.id)
+          continue
+        }
+
+        try {
+          const numberId = await waClient.getNumberId(phoneDigits).catch(() => null)
+          const targetChatId = numberId?._serialized || `${phoneDigits}@c.us`
+
+          const pdfBase64 = await generarGiftCardPdfBase64(waClient.pupBrowser, {
+            ...gc,
+            teacher_name: "Arnaldo Allende",
+          })
+          const safeRecipient = String(gc.recipient_name || "Regalo")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-zA-Z0-9]+/g, "_")
+            .slice(0, 24)
+          const filename = `GiftCard_${safeRecipient}_${gc.code}.pdf`
+          const caption = `🎁 ¡Gracias por tu compra! Aquí tienes la Gift Card de ${gc.recipient_name} en PDF, lista para imprimir o reenviar por WhatsApp.\n\nCódigo de canje: ${gc.code}\n(También queda respaldada por correo).`
+
+          botPendingTexts.set(caption, Date.now() + 60_000)
+          botPendingMediaChats.set(targetChatId, Date.now() + 30_000)
+
+          const pdfMedia = new MessageMedia("application/pdf", pdfBase64, filename)
+          const sentPdf = await waClient.sendMessage(targetChatId, pdfMedia, { caption })
+          if (sentPdf?.id?._serialized) {
+            botSentIds.set(sentPdf.id._serialized, Date.now() + 5 * 60_000)
+          }
+
+          await supabase
+            .from("GiftCard")
+            .update({ wa_sent_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+            .eq("id", gc.id)
+
+          console.log(`📄 [GiftCard PDF WA] Enviado ${filename} a +${phoneDigits}`)
+        } catch (sendErr) {
+          console.warn(`[GiftCard PDF WA] Error enviando PDF de ${gc.code}:`, sendErr?.message || sendErr)
+        }
+      }
+    } catch (err) {
+      // Si aún no se corre la migración 074 (columna wa_sent_at), ignorar silenciosamente
+      if (!/wa_sent_at/i.test(String(err?.message || ""))) {
+        console.warn("[GiftCard PDF WA] Error en poller:", err?.message || err)
+      }
+    } finally {
+      revisandoGiftCardsPdf = false
+    }
+  }
+  setInterval(revisarGiftCardsPagadasParaPdfWhatsApp, 60_000)
+  setTimeout(revisarGiftCardsPagadasParaPdfWhatsApp, 25_000)
 
   console.log("======================================================")
   console.log("🥁  KHORA WHATSAPP COPILOT BRIDGE (CHROME LOCAL)")

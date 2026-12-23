@@ -191,7 +191,7 @@ function RegalarPage() {
           <div className="space-y-2">
             <h1 className="text-2xl font-black text-neutral-900">¡Gift Card Confirmada!</h1>
             <p className="text-sm text-neutral-600 leading-relaxed">
-              Tu pago fue aprobado. Te enviamos el comprobante a tu correo y la Gift Card se entregará automáticamente al destinatario en la fecha y hora programada.
+              Tu pago fue aprobado. Te enviamos el comprobante a tu correo, una copia en PDF a tu WhatsApp (si dejaste tu número) y la Gift Card llegará al correo elegido en la fecha programada.
             </p>
           </div>
           <div className="pt-2 flex flex-col gap-2">
@@ -352,31 +352,31 @@ function RegalarPage() {
             </div>
 
             <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-black uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5" /> Programar entrega
+                  <Clock className="w-3.5 h-3.5" /> ¿Cuándo enviamos el correo?
                 </span>
                 <div className="flex gap-1 bg-amber-100/80 p-0.5 rounded-lg text-[10px] font-black">
                   <button
                     type="button"
-                    onClick={() => setDeliverMode("scheduled")}
-                    className={`px-2 py-1 rounded-md ${deliverMode === "scheduled" ? "bg-white text-amber-900 shadow-sm" : "text-amber-700"}`}
+                    onClick={() => setDeliverMode("now")}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${deliverMode === "now" ? "bg-white text-amber-900 shadow-sm" : "text-amber-700"}`}
                   >
-                    Fecha exacta
+                    Ahora mismo
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeliverMode("now")}
-                    className={`px-2 py-1 rounded-md ${deliverMode === "now" ? "bg-white text-amber-900 shadow-sm" : "text-amber-700"}`}
+                    onClick={() => setDeliverMode("scheduled")}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${deliverMode === "scheduled" ? "bg-white text-amber-900 shadow-sm" : "text-amber-700"}`}
                   >
-                    Ahora mismo
+                    Programar envío
                   </button>
                 </div>
               </div>
               {deliverMode === "scheduled" ? (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold text-neutral-500 mb-1">Fecha</label>
+                    <label className="block text-[10px] font-bold text-neutral-500 mb-1">Fecha de envío del correo</label>
                     <input
                       type="date"
                       required
@@ -386,7 +386,7 @@ function RegalarPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-neutral-500 mb-1">Hora (Chile)</label>
+                    <label className="block text-[10px] font-bold text-neutral-500 mb-1">Hora de envío (Chile)</label>
                     <input
                       type="time"
                       required
@@ -397,10 +397,13 @@ function RegalarPage() {
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-amber-800 font-medium">
-                  Se enviará al correo de {displayTo} apenas se apruebe el pago.
+                <p className="text-xs text-amber-900 font-medium">
+                  Se enviará al correo de <strong>{displayTo}</strong> apenas se confirme el pago (ideal si quieres imprimirla o entregarla en persona).
                 </p>
               )}
+              <p className="text-[11px] text-amber-800/80 leading-snug">
+                Nota: esto es solo para la entrega del correo, <strong>no es el horario de la clase</strong> (el horario se elige al canjear el regalo). También te enviaremos un PDF de respaldo por WhatsApp.
+              </p>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-neutral-100">
