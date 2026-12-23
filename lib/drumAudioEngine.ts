@@ -98,7 +98,7 @@ class DrumAudioEngine {
       let loaded = 0
       await Promise.all(
         SAMPLE_FILES.map(async ({ key, base }) => {
-          for (const ext of ["mp3", "wav"]) {
+          for (const ext of ["m4a", "mp3", "wav"]) {
             try {
               const res = await fetch(`/audio/drumkit/${base}.${ext}`)
               if (!res.ok) continue
@@ -217,12 +217,15 @@ class DrumAudioEngine {
         ? "snare_ghost"
         : piece
 
-    const buf = this.buffers.get(bufferKey)
+    const buf =
+      this.buffers.get(bufferKey) ||
+      (piece === "tom2" ? this.buffers.get("tom1") : undefined)
     if (buf) {
       const src = ctx.createBufferSource()
       src.buffer = buf
+      const basePitch = piece === "tom2" && !this.buffers.has("tom2") ? 0.84 : 1
       // Micro-humanización de pitch (±0.8%) para evitar efecto metralleta en dobles
-      src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.016
+      src.playbackRate.value = basePitch * (1 + (Math.random() - 0.5) * 0.016)
       const gain = ctx.createGain()
       gain.gain.setValueAtTime(Math.min(1, Math.max(0.15, velocity)), t)
       src.connect(gain)
