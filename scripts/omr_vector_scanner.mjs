@@ -12,12 +12,14 @@
  *    - Faint cyan lines on the 5 detected staff lines
  *    - Solid RED horizontal vector on the SNARE space across the entire measure
  *    - Color-coded markers on every detected hit:
- *        YELLOW = tom1      (Space 4, -2 half-spaces)
- *        RED    = snare     (Space 3,  0 half-spaces)
- *        GREEN  = floor     (Space 2, +2 half-spaces)
- *        CYAN   = kick      (Space 1, +4 half-spaces)
- *        ORANGE = ride (×)  (Line 5,  -3 half-spaces)
- *        PURPLE = hihat (×) (Above 5, -4 half-spaces)
+ *        VIOLET  = crash (×)      (Ledger above 5, -5 half-spaces)
+ *        PURPLE  = hihat (×)      (Above 5,        -4 half-spaces)
+ *        ORANGE  = ride (×)       (Line 5,         -3 half-spaces)
+ *        YELLOW  = tom1           (Space 4,        -2 half-spaces)
+ *        RED     = snare          (Space 3,         0 half-spaces)
+ *        GREEN   = floor          (Space 2,        +2 half-spaces)
+ *        CYAN    = kick           (Space 1,        +4 half-spaces)
+ *        PINK    = hihat_pedal(×) (Below Line 1,   +6 half-spaces)
  *
  * Usage:
  *   node scripts/omr_vector_scanner.mjs <input.png> [output_annotated.png] [cols=2]
@@ -256,13 +258,15 @@ function detectStaffsInColumn(img, xStart, xEnd, yMin, yMax) {
 
 // ----------------------------- Notehead Vector Scanner -----------------------------
 const PIECE_COLORS = {
-  hihat_closed: [168, 85, 247], // Purple
+  crash: [168, 85, 247],        // Violet
+  hihat_closed: [192, 132, 252],// Soft Purple
   ride: [249, 115, 22],         // Orange
   tom1: [234, 179, 8],          // Yellow
   tom2: [132, 204, 22],         // Lime
   snare: [239, 68, 68],         // Red (anchor vector!)
   floor: [34, 197, 94],         // Green
   kick: [14, 165, 233],         // Cyan
+  hihat_pedal: [236, 72, 153],  // Hot Pink
 }
 
 function classifyVerticalStep(stepFromSnare) {
@@ -457,6 +461,140 @@ function scanMeasureHits(img, staff) {
       if (stemUp) {
         detected.push({ piece: "ride", x: peakX, y: yRide, stepOffset: -3, density: peakScore / 2, score: peakScore })
         x = peakX + Math.round(avgGap * 0.9)
+      }
+    }
+  }
+
+  // Third horizontal vector pass (multi-voice!): CRASH (×) on ledger line above Line 5
+  // Sits at yCrash = lines[0] - avgGap (offset -5 half-spaces from ySnare).
+  // Does NOT overwrite kick/snare below it!
+  const yCrash = lines[0] - avgGap
+  for (let x = scanX0; x <= scanX1; x += 2) {
+    if (detected.some((d) => d.piece === "crash" && Math.abs(d.x - x) < avgGap * 1.1)) continue
+    const halfBox = Math.round(avgGap * 0.48)
+    // Crash has BOTH a short horizontal ledger line (~avgGap*1.2 wide) AND X-arms above & below it
+    let ledgerDark = 0
+    let ledgerTotal = 0
+    for (let dx = -Math.round(avgGap * 0.55); dx <= Math.round(avgGap * 0.55); dx++) {
+      const xx = x + dx
+      if (xx < 0 || xx >= width) continue
+      ledgerTotal++
+      if (lum(pixels, width, xx, Math.round(yCrash)) < 145) ledgerDark++
+    }
+    if (ledgerTotal === 0 || ledgerDark / ledgerTotal < 0.72) continue
+
+    let uDark = 0, uTotal = 0, lDark = 0, lTotal = 0
+    for (let dy = -halfBox; dy <= halfBox; dy++) {
+      if (Math.abs(dy) <= 2) continue // skip the ledger line itself
+      const yy = Math.round(yCrash + dy)
+      if (yy < 0 || yy >= height) continue
+      for (let dx = -halfBox; dx <= halfBox; dx++) {
+        const xx = x + dx
+        if (xx < 0 || xx >= width) continue
+        const isDark = lum(pixels, width, xx, yy) < 155
+        if (dy < 0) {
+          uTotal++
+          if (isDark) uDark++
+        } else {
+          lTotal++
+          if (isDark) lDark++
+        }
+      }
+    }
+    const uRatio = uTotal ? uDark / uTotal : 0
+    const lRatio = lTotal ? lDark / lTotal : 0
+    if (uRatio >= 0.14 && uRatio <= 0.5 && lRatio >= 0.14 && lRatio <= 0.5) {
+      // Find peak X centered on the ledger line + X
+      let bestX = x
+      let bestScore = uRatio + lRatio + ledgerDark / ledgerTotal
+      for (let kx = x + 1; kx <= Math.min(scanX1, x + Math.round(avgGap * 0.8)); kx++) {
+        let lD = 0
+        for (let dx = -Math.round(avgGap * 0.55); dx <= Math.round(avgGap * 0.55); dx++) {
+          const xx = kx + dx
+          if (xx >= 0 && xx < width && lum(pixels, width, xx, Math.round(yCrash)) < 145) lD++
+        }
+        const s = lD / ledgerTotal
+        if (s >= bestScore - (uRatio + lRatio) && s > 0.72) {
+          bestX = kx
+        }
+      }
+      detected.push({ piece: "crash", x: bestX, y: yCrash, stepOffset: -5, density: (uRatio + lRatio) / 2, score: bestScore })
+      x = bestX + Math.round(avgGap * 1.1)
+    }
+  }
+
+  // Fourth horizontal vector pass (multi-voice!): HI-HAT PEDAL (×) directly below Line 1
+  // Sits at yPedal = lines[4] + halfStep (offset +6 half-spaces from ySnare, in open white space).
+  // Does NOT overwrite snare/tom hits above it!
+  const yPedal = lines[4] + halfStep
+  for (let x = scanX0; x <= scanX1; x += 2) {
+    if (detected.some((d) => d.piece === "hihat_pedal" && Math.abs(d.x - x) < avgGap * 1.1)) continue
+    const halfBox = Math.round(avgGap * 0.48)
+    let uDark = 0, uTotal = 0, lDark = 0, lTotal = 0
+    for (let dy = -halfBox; dy <= halfBox; dy++) {
+      const yy = Math.round(yPedal + dy)
+      if (yy < 0 || yy >= height) continue
+      for (let dx = -halfBox; dx <= halfBox; dx++) {
+        const xx = x + dx
+        if (xx < 0 || xx >= width) continue
+        const isDark = lum(pixels, width, xx, yy) < 155
+        if (dy < 0) {
+          uTotal++
+          if (isDark) uDark++
+        } else {
+          lTotal++
+          if (isDark) lDark++
+        }
+      }
+    }
+    const uRatio = uTotal ? uDark / uTotal : 0
+    const lRatio = lTotal ? lDark / lTotal : 0
+    if (uRatio >= 0.14 && uRatio <= 0.46 && lRatio >= 0.14 && lRatio <= 0.42) {
+      // Confirm hollow V above & below crossing (rejects solid kick ovals sitting just below Line 1!)
+      let centerDark = 0
+      for (let dy = -2; dy <= 2; dy++) {
+        const yy = Math.round(yPedal + dy)
+        if (yy >= 0 && yy < height && lum(pixels, width, x, yy) < 145) centerDark++
+      }
+      if (centerDark < 2) continue
+      const yAboveV = Math.round(yPedal - halfBox + 1)
+      const yBelowV = Math.round(yPedal + halfBox - 1)
+      if (yAboveV >= 0 && lum(pixels, width, x, yAboveV) < 130) continue
+      if (yBelowV < height && lum(pixels, width, x, yBelowV) < 130) continue
+
+      let peakX = x
+      let peakScore = uRatio + lRatio
+      for (let kx = x + 1; kx <= Math.min(scanX1, x + Math.round(avgGap * 0.65)); kx++) {
+        let ku = 0, kl = 0
+        for (let dy = -halfBox; dy <= halfBox; dy++) {
+          const yy = Math.round(yPedal + dy)
+          if (yy < 0 || yy >= height) continue
+          for (let dx = -halfBox; dx <= halfBox; dx++) {
+            const xx = kx + dx
+            if (xx >= 0 && xx < width && lum(pixels, width, xx, yy) < 155) {
+              if (dy < 0) ku++
+              else kl++
+            }
+          }
+        }
+        const s = (uTotal ? ku / uTotal : 0) + (lTotal ? kl / lTotal : 0)
+        if (s > peakScore) {
+          peakScore = s
+          peakX = kx
+        }
+      }
+      // Require vertical stem connecting UP into Line 1 (avoids picking up R/L sticking text!)
+      let stemToStaff = false
+      const midStemY = Math.round(lines[4] - avgGap * 0.35)
+      for (let sx = peakX - 2; sx <= peakX + Math.round(avgGap * 0.65); sx++) {
+        if (sx >= 0 && sx < width && midStemY < height && lum(pixels, width, sx, midStemY) < 135) {
+          stemToStaff = true
+          break
+        }
+      }
+      if (stemToStaff) {
+        detected.push({ piece: "hihat_pedal", x: peakX, y: yPedal, stepOffset: 6, density: peakScore / 2, score: peakScore })
+        x = peakX + Math.round(avgGap * 1.1)
       }
     }
   }
