@@ -12,12 +12,13 @@ interface DrumStaffNotationProps {
   onSelectBar?: (bar: 0 | 1) => void
 }
 
-const STAFF_TOP = 54
+const STAFF_TOP = 58
 const LINE_GAP = 12
-const STAFF_LINES = [0, 1, 2, 3, 4].map((i) => STAFF_TOP + i * LINE_GAP) // 54, 66, 78, 90, 102
+const STAFF_LINES = [0, 1, 2, 3, 4].map((i) => STAFF_TOP + i * LINE_GAP) // 58, 70, 82, 94, 106
 
 const UPPER_PIECES: DrumPiece[] = [
   "crash",
+  "cowbell",
   "hihat_open",
   "hihat_closed",
   "ride",
@@ -27,22 +28,28 @@ const UPPER_PIECES: DrumPiece[] = [
   "floor",
 ]
 
+const LOWER_PIECES: DrumPiece[] = ["kick", "hihat_pedal"]
+
 const PIECE_Y: Record<DrumPiece, number> = {
-  crash: STAFF_TOP - 12, // 42 (línea adicional superior)
-  hihat_open: STAFF_TOP - 6, // 48 (espacio sobre línea 5)
-  hihat_closed: STAFF_TOP - 6, // 48
-  ride: STAFF_TOP, // 54 (línea 5)
-  tom1: STAFF_TOP + 6, // 60 (espacio 4)
-  tom2: STAFF_TOP + 12, // 66 (línea 4)
-  snare: STAFF_TOP + 18, // 72 (espacio 3)
-  floor: STAFF_TOP + 30, // 84 (espacio 2)
-  kick: STAFF_TOP + 42, // 96 (espacio 1)
+  crash: STAFF_TOP - 12, // 46 (línea adicional superior)
+  cowbell: STAFF_TOP - 6, // 52 (espacio superior)
+  hihat_open: STAFF_TOP - 6, // 52
+  hihat_closed: STAFF_TOP - 6, // 52
+  ride: STAFF_TOP, // 58 (línea 5)
+  tom1: STAFF_TOP + 6, // 64 (espacio 4)
+  tom2: STAFF_TOP + 12, // 70 (línea 4)
+  snare: STAFF_TOP + 18, // 76 (espacio 3)
+  floor: STAFF_TOP + 30, // 88 (espacio 2)
+  kick: STAFF_TOP + 42, // 100 (espacio 1)
+  hihat_pedal: STAFF_TOP + 54, // 112 (debajo de línea 1)
 }
 
 const IS_CYMBAL: Record<DrumPiece, boolean> = {
   crash: true,
+  cowbell: false,
   hihat_open: true,
   hihat_closed: true,
+  hihat_pedal: true,
   ride: true,
   tom1: false,
   tom2: false,
@@ -59,31 +66,39 @@ export function DrumStaffNotation({
   editingBar = 0,
   onSelectBar,
 }: DrumStaffNotationProps) {
-  const totalSteps = exercise.totalSteps === 32 ? 32 : 16
-  const totalBars = totalSteps === 32 ? 2 : 1
+  const isTriplet =
+    exercise.subdivision === "triplet" ||
+    exercise.totalSteps === 12 ||
+    exercise.totalSteps === 24
+  const stepsPerBeat = isTriplet ? 3 : 4
+  const stepsPerBar = stepsPerBeat * 4 // 12 o 16
+  const totalSteps =
+    exercise.totalSteps === 32 || exercise.totalSteps === 24
+      ? stepsPerBar * 2
+      : stepsPerBar
+  const totalBars = totalSteps > stepsPerBar ? 2 : 1
 
   const leftPad = 82
   const rightPad = 24
   const barGap = 24
-  const stepWidth = totalBars === 2 ? 27 : 44
-  const barWidth = stepWidth * 16
+  const stepWidth = totalBars === 2 ? (isTriplet ? 34 : 27) : isTriplet ? 56 : 44
+  const barWidth = stepWidth * stepsPerBar
   const svgWidth =
     leftPad + barWidth * totalBars + (totalBars === 2 ? barGap : 0) + rightPad
-  const svgHeight = 162
+  const svgHeight = 170
 
   const getStepX = (stepIdx: number) => {
-    const barIdx = Math.floor(stepIdx / 16)
-    const inBar = stepIdx % 16
+    const barIdx = Math.floor(stepIdx / stepsPerBar)
+    const inBar = stepIdx % stepsPerBar
     return leftPad + barIdx * (barWidth + barGap) + inBar * stepWidth + stepWidth * 0.5
   }
 
   const steps = exercise.steps || {}
   const sticking = exercise.sticking || []
 
-  const upperBeamY = 22
-  const lowerBeamY = 128
-
-  const totalBeats = totalSteps / 4
+  const upperBeamY = 26
+  const lowerBeamY = 136
+  const totalBeats = totalSteps / stepsPerBeat
 
   return (
     <div className="relative w-full overflow-x-auto bg-[#FCFBF8] border-b border-neutral-200/80 select-none">
@@ -119,6 +134,11 @@ export function DrumStaffNotation({
           <span className="text-[11px] font-black uppercase tracking-widest text-neutral-400">
             Partitura en vivo
           </span>
+          {isTriplet && (
+            <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[10px] font-black">
+              Tresillos
+            </span>
+          )}
           {totalBars === 2 && (
             <div className="inline-flex items-center rounded-lg bg-neutral-200/70 p-0.5 text-[11px] font-bold">
               {([0, 1] as const).map((b) => (
@@ -152,31 +172,29 @@ export function DrumStaffNotation({
         >
           {/* Resaltado suave del compás en edición cuando hay 2 compases */}
           {totalBars === 2 && (
-            <rect
-              x={leftPad - 8 + editingBar * (barWidth + barGap)}
-              y={10}
-              width={barWidth + 12}
-              height={svgHeight - 16}
-              rx={10}
-              fill="#7C3AED"
-              fillOpacity={0.04}
-              className="cursor-pointer"
-              onClick={() => onSelectBar?.(editingBar)}
-            />
-          )}
-
-          {/* Área clickeable del compás inactivo para cambiar rápido */}
-          {totalBars === 2 && (
-            <rect
-              x={leftPad - 8 + (editingBar === 0 ? 1 : 0) * (barWidth + barGap)}
-              y={10}
-              width={barWidth + 12}
-              height={svgHeight - 16}
-              rx={10}
-              fill="transparent"
-              className="cursor-pointer"
-              onClick={() => onSelectBar?.(editingBar === 0 ? 1 : 0)}
-            />
+            <>
+              <rect
+                x={leftPad - 8 + editingBar * (barWidth + barGap)}
+                y={10}
+                width={barWidth + 12}
+                height={svgHeight - 16}
+                rx={10}
+                fill="#7C3AED"
+                fillOpacity={0.04}
+                className="cursor-pointer"
+                onClick={() => onSelectBar?.(editingBar)}
+              />
+              <rect
+                x={leftPad - 8 + (editingBar === 0 ? 1 : 0) * (barWidth + barGap)}
+                y={10}
+                width={barWidth + 12}
+                height={svgHeight - 16}
+                rx={10}
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => onSelectBar?.(editingBar === 0 ? 1 : 0)}
+              />
+            </>
           )}
 
           {/* 5 líneas del pentagrama */}
@@ -242,7 +260,7 @@ export function DrumStaffNotation({
             />
           )}
 
-          {/* Doble barra final (repetición visual limpia) */}
+          {/* Doble barra final */}
           <line
             x1={svgWidth - rightPad}
             y1={STAFF_LINES[0]}
@@ -267,7 +285,7 @@ export function DrumStaffNotation({
                 x={getStepX(activeStep) - 10}
                 y={12}
                 width={20}
-                height={138}
+                height={146}
                 rx={6}
                 fill="#7C3AED"
                 fillOpacity={0.14}
@@ -276,7 +294,7 @@ export function DrumStaffNotation({
                 x1={getStepX(activeStep)}
                 y1={12}
                 x2={getStepX(activeStep)}
-                y2={150}
+                y2={158}
                 stroke="#7C3AED"
                 strokeWidth={2}
                 strokeLinecap="round"
@@ -287,15 +305,15 @@ export function DrumStaffNotation({
 
           {/* Etiquetas de tiempo (1, 2, 3, 4) sobre cada pulso */}
           {Array.from({ length: totalBeats }).map((_, beatIdx) => {
-            const stepIdx = beatIdx * 4
+            const stepIdx = beatIdx * stepsPerBeat
             const beatNumber = (beatIdx % 4) + 1
             const isBeatActive =
-              activeStep >= stepIdx && activeStep < stepIdx + 4
+              activeStep >= stepIdx && activeStep < stepIdx + stepsPerBeat
             return (
               <text
                 key={`beat-lbl-${beatIdx}`}
                 x={getStepX(stepIdx)}
-                y={13}
+                y={12}
                 textAnchor="middle"
                 fontSize={10}
                 fontWeight={isBeatActive ? 900 : 700}
@@ -309,10 +327,9 @@ export function DrumStaffNotation({
 
           {/* Plicas y barras de unión (Beams) por cada tiempo */}
           {Array.from({ length: totalBeats }).map((_, beatIdx) => {
-            const base = beatIdx * 4
-            const beatIndices = [base, base + 1, base + 2, base + 3]
+            const base = beatIdx * stepsPerBeat
+            const beatIndices = Array.from({ length: stepsPerBeat }, (_, i) => base + i)
 
-            // Voz superior (manos: platos, toms, caja)
             const upperActive = beatIndices
               .map((idx) => {
                 const activePieces = UPPER_PIECES.filter(
@@ -321,41 +338,67 @@ export function DrumStaffNotation({
                 if (activePieces.length === 0) return null
                 const lowestY = Math.max(...activePieces.map((p) => PIECE_Y[p]))
                 const allMuted = activePieces.every((p) => mutedPieces.has(p))
-                return { idx, x: getStepX(idx), lowestY, allMuted }
+                const hasAccent = activePieces.some((p) => (steps[p]?.[idx] || 0) >= 3)
+                return { idx, x: getStepX(idx), lowestY, allMuted, hasAccent }
               })
               .filter(Boolean) as Array<{
               idx: number
               x: number
               lowestY: number
               allMuted: boolean
+              hasAccent: boolean
             }>
 
-            // Voz inferior (bombo)
-            const kickActive = beatIndices
-              .filter((idx) => (steps.kick?.[idx] || 0) > 0)
-              .map((idx) => ({ idx, x: getStepX(idx) }))
+            const lowerActive = beatIndices
+              .map((idx) => {
+                const activePieces = LOWER_PIECES.filter(
+                  (p) => (steps[p]?.[idx] || 0) > 0
+                )
+                if (activePieces.length === 0) return null
+                const highestY = Math.min(...activePieces.map((p) => PIECE_Y[p]))
+                const allMuted = activePieces.every((p) => mutedPieces.has(p))
+                return { idx, x: getStepX(idx), highestY, allMuted }
+              })
+              .filter(Boolean) as Array<{
+              idx: number
+              x: number
+              highestY: number
+              allMuted: boolean
+            }>
 
-            const upperHas16th = upperActive.some((n) => n.idx % 2 === 1)
-            const kickHas16th = kickActive.some((n) => n.idx % 2 === 1)
-            const kickMuted = mutedPieces.has("kick")
+            const upperHas16th = !isTriplet && upperActive.some((n) => n.idx % 2 === 1)
+            const lowerHas16th = !isTriplet && lowerActive.some((n) => n.idx % 2 === 1)
 
             return (
               <g key={`beams-${beatIdx}`}>
                 {/* Plicas superiores */}
                 {upperActive.map((n) => (
-                  <line
-                    key={`ustem-${n.idx}`}
-                    x1={n.x + 4.4}
-                    y1={n.lowestY}
-                    x2={n.x + 4.4}
-                    y2={upperBeamY}
-                    stroke="#171717"
-                    strokeWidth={1.45}
-                    opacity={n.allMuted ? 0.25 : 1}
-                  />
+                  <g key={`ustem-${n.idx}`}>
+                    <line
+                      x1={n.x + 4.4}
+                      y1={n.lowestY}
+                      x2={n.x + 4.4}
+                      y2={upperBeamY}
+                      stroke="#171717"
+                      strokeWidth={1.45}
+                      opacity={n.allMuted ? 0.25 : 1}
+                    />
+                    {n.hasAccent && (
+                      <text
+                        x={n.x + 1}
+                        y={upperBeamY - 5}
+                        textAnchor="middle"
+                        fontSize={12}
+                        fontWeight={900}
+                        fill="#7C3AED"
+                      >
+                        &gt;
+                      </text>
+                    )}
+                  </g>
                 ))}
 
-                {/* Barra principal (corcheas) de voz superior */}
+                {/* Barra principal superior */}
                 {upperActive.length >= 2 && (
                   <line
                     x1={upperActive[0].x + 3.7}
@@ -367,7 +410,22 @@ export function DrumStaffNotation({
                   />
                 )}
 
-                {/* Barra secundaria (semicorcheas) de voz superior */}
+                {/* Indicador "3" en tresillos */}
+                {isTriplet && upperActive.length >= 2 && (
+                  <text
+                    x={(upperActive[0].x + upperActive[upperActive.length - 1].x) * 0.5 + 4}
+                    y={upperBeamY - 6}
+                    textAnchor="middle"
+                    fontSize={10}
+                    fontWeight={900}
+                    fontFamily="ui-serif, Georgia, serif"
+                    fill="#525252"
+                  >
+                    3
+                  </text>
+                )}
+
+                {/* Barra secundaria (semicorcheas) */}
                 {upperActive.length >= 2 && upperHas16th && (
                   <line
                     x1={upperActive[0].x + 3.7}
@@ -380,7 +438,7 @@ export function DrumStaffNotation({
                 )}
 
                 {/* Corchete simple si hay 1 sola nota fuera del pulso */}
-                {upperActive.length === 1 && upperActive[0].idx % 4 !== 0 && (
+                {upperActive.length === 1 && upperActive[0].idx % stepsPerBeat !== 0 && (
                   <path
                     d={`M ${upperActive[0].x + 4.4} ${upperBeamY} Q ${upperActive[0].x + 13} ${upperBeamY + 4} ${upperActive[0].x + 11} ${upperBeamY + 13}`}
                     fill="none"
@@ -390,52 +448,50 @@ export function DrumStaffNotation({
                   />
                 )}
 
-                {/* Plicas inferiores (Bombo) */}
-                {kickActive.map((n) => (
+                {/* Plicas inferiores (Bombo / Hi-Hat pie) */}
+                {lowerActive.map((n) => (
                   <line
-                    key={`kstem-${n.idx}`}
+                    key={`lstem-${n.idx}`}
                     x1={n.x - 4.4}
-                    y1={PIECE_Y.kick}
+                    y1={n.highestY}
                     x2={n.x - 4.4}
                     y2={lowerBeamY}
                     stroke="#171717"
                     strokeWidth={1.45}
-                    opacity={kickMuted ? 0.25 : 1}
+                    opacity={n.allMuted ? 0.25 : 1}
                   />
                 ))}
 
-                {/* Barras de unión del Bombo */}
-                {kickActive.length >= 2 && (
+                {/* Barras de unión inferiores */}
+                {lowerActive.length >= 2 && (
                   <line
-                    x1={kickActive[0].x - 5.1}
+                    x1={lowerActive[0].x - 5.1}
                     y1={lowerBeamY}
-                    x2={kickActive[kickActive.length - 1].x - 3.7}
+                    x2={lowerActive[lowerActive.length - 1].x - 3.7}
                     y2={lowerBeamY}
                     stroke="#171717"
                     strokeWidth={3.8}
-                    opacity={kickMuted ? 0.25 : 1}
                   />
                 )}
-                {kickActive.length >= 2 && kickHas16th && (
+                {lowerActive.length >= 2 && lowerHas16th && (
                   <line
-                    x1={kickActive[0].x - 5.1}
+                    x1={lowerActive[0].x - 5.1}
                     y1={lowerBeamY - 6}
-                    x2={kickActive[kickActive.length - 1].x - 3.7}
+                    x2={lowerActive[lowerActive.length - 1].x - 3.7}
                     y2={lowerBeamY - 6}
                     stroke="#171717"
                     strokeWidth={3}
-                    opacity={kickMuted ? 0.25 : 1}
                   />
                 )}
               </g>
             )
           })}
 
-          {/* Cabezas de nota (× y ●), líneas adicionales, ghost notes y acentos */}
+          {/* Cabezas de nota (×, ▲ y ●), ghost notes y digitación */}
           {Array.from({ length: totalSteps }).map((_, stepIdx) => {
             const x = getStepX(stepIdx)
             const isNow = activeStep === stepIdx
-            const allPieces: DrumPiece[] = [...UPPER_PIECES, "kick"]
+            const allPieces: DrumPiece[] = [...UPPER_PIECES, ...LOWER_PIECES]
 
             return (
               <g key={`step-notes-${stepIdx}`}>
@@ -447,10 +503,22 @@ export function DrumStaffNotation({
                   const color = isNow ? "#7C3AED" : "#171717"
                   const opacity = isMuted ? 0.25 : 1
 
+                  if (piece === "cowbell") {
+                    return (
+                      <polygon
+                        key={`${piece}-${stepIdx}`}
+                        points={`${x},${y - 5} ${x - 5},${y + 4} ${x + 5},${y + 4}`}
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={1.8}
+                        opacity={opacity}
+                      />
+                    )
+                  }
+
                   if (IS_CYMBAL[piece]) {
                     return (
                       <g key={`${piece}-${stepIdx}`} opacity={opacity}>
-                        {/* Línea adicional para Crash */}
                         {piece === "crash" && (
                           <line
                             x1={x - 9}
@@ -461,7 +529,6 @@ export function DrumStaffNotation({
                             strokeWidth={1.3}
                           />
                         )}
-                        {/* Nota en cruz (×) */}
                         <line
                           x1={x - 4.5}
                           y1={y - 4.2}
@@ -494,19 +561,19 @@ export function DrumStaffNotation({
                     )
                   }
 
-                  // Nota ovalada inclinada (●) para tambores
+                  // Nota ovalada inclinada (●) para tambores con 3 dinámicas visuales
                   const isGhost = vel === 1
+                  const isAccent = vel >= 3
                   return (
                     <g key={`${piece}-${stepIdx}`} opacity={opacity}>
                       <ellipse
                         cx={x}
                         cy={y}
-                        rx={isGhost ? 4.4 : 5.4}
-                        ry={isGhost ? 3.2 : 4.0}
+                        rx={isGhost ? 4.2 : isAccent ? 5.9 : 5.2}
+                        ry={isGhost ? 3.0 : isAccent ? 4.3 : 3.8}
                         transform={`rotate(-18 ${x} ${y})`}
-                        fill={color}
+                        fill={isAccent && !isNow ? "#0F172A" : color}
                       />
-                      {/* Paréntesis estándar para ghost notes / golpes suaves */}
                       {isGhost && (
                         <>
                           <text
@@ -537,7 +604,7 @@ export function DrumStaffNotation({
                 {sticking[stepIdx] && (
                   <text
                     x={x}
-                    y={150}
+                    y={158}
                     textAnchor="middle"
                     fontSize={11.5}
                     fontWeight={900}

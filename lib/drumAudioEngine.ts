@@ -5,11 +5,15 @@ export type DrumPiece =
   | "ride"
   | "hihat_open"
   | "hihat_closed"
+  | "hihat_pedal"
+  | "cowbell"
   | "tom1"
   | "tom2"
   | "floor"
   | "snare"
   | "kick"
+
+export type DrumSubdivision = "16th" | "triplet"
 
 export interface DrumExercise {
   id: string
@@ -17,26 +21,34 @@ export interface DrumExercise {
   page?: number
   title: string
   bpm: number
-  /** 16 pasos (1 compás) o 32 pasos (2 compases) en semicorcheas. Valor: 0 = silencio, 1 = suave/ghost, 2 = fuerte/acento */
+  /** Arreglo de pasos (16 o 32 en semicorcheas; 12 o 24 en tresillos). Valor: 0 = silencio, 1 = suave/ghost, 2 = medio/normal, 3 = fuerte/acento */
   steps: Partial<Record<DrumPiece, number[]>>
-  /** Total de pasos (16 = 1 compás, 32 = 2 compases). Por defecto 16 */
-  totalSteps?: 16 | 32
+  /** Total de pasos (16 = 1 compás 4/4 semicorcheas, 32 = 2 compases, 12 = 1 compás tresillos, 24 = 2 compases tresillos) */
+  totalSteps?: 12 | 16 | 24 | 32
+  /** Subdivisión del compás */
+  subdivision?: DrumSubdivision
   /** Digitación opcional por paso (ej. "R", "L", "") */
   sticking?: string[]
   notes?: string
+  /** Referencia opcional al libro/guía en Biblioteca */
+  bookId?: string
+  sourceUrl?: string
+  tempoRange?: string
 }
 
 export const DRUM_PIECES_META: Array<{
   key: DrumPiece
   label: string
   short: string
-  symbol: "×" | "●"
+  symbol: "×" | "●" | "▲"
   sampleBase: string
 }> = [
   { key: "crash", label: "Crash", short: "CR", symbol: "×", sampleBase: "crash" },
   { key: "ride", label: "Ride", short: "RD", symbol: "×", sampleBase: "ride" },
+  { key: "cowbell", label: "Cencerro", short: "CB", symbol: "▲", sampleBase: "cowbell" },
   { key: "hihat_open", label: "Hi-Hat Abierto", short: "HO", symbol: "×", sampleBase: "hihat_open" },
   { key: "hihat_closed", label: "Hi-Hat", short: "HH", symbol: "×", sampleBase: "hihat_closed" },
+  { key: "hihat_pedal", label: "Hi-Hat Pie", short: "HP", symbol: "×", sampleBase: "hihat_pedal" },
   { key: "tom1", label: "Tom 1", short: "T1", symbol: "●", sampleBase: "tom1" },
   { key: "tom2", label: "Tom 2", short: "T2", symbol: "●", sampleBase: "tom2" },
   { key: "floor", label: "Tom Piso", short: "FT", symbol: "●", sampleBase: "floor" },
@@ -174,10 +186,20 @@ class DrumAudioEngine {
     this.onStepCallback?.(-1, 0)
   }
 
+  private getTotalSteps(ex: DrumExercise): number {
+    if (ex.totalSteps) return ex.totalSteps
+    return ex.subdivision === "triplet" ? 12 : 16
+  }
+
+  private getStepsPerBeat(ex: DrumExercise): number {
+    return ex.subdivision === "triplet" || ex.totalSteps === 12 || ex.totalSteps === 24 ? 3 : 4
+  }
+
   private scheduler() {
     if (!this.isPlaying || !this.ctx || !this.activeExercise) return
     const lookaheadSec = 0.1
-    const totalSteps = this.activeExercise.totalSteps === 32 ? 32 : 16
+    const totalSteps = this.getTotalSteps(this.activeExercise)
+    const stepsPerBeat = this.getStepsPerBeat(this.activeExercise)
 
     while (this.nextNoteTime < this.ctx.currentTime + lookaheadSec) {
       if (this.countInRemaining > 0) {
@@ -194,9 +216,9 @@ class DrumAudioEngine {
       }
 
       const step = this.currentStep
-      this.scheduleStep(step, this.nextNoteTime)
-      const secondsPer16th = 60 / this.bpm / 4
-      this.nextNoteTime += secondsPer16th
+      this.scheduleStep(step, this.nextNoteTime, stepsPerBeat)
+      const secondsPerSub = 60 / this.bpm / stepsPerBeat
+      this.nextNoteTime += secondsPerSub
       this.currentStep = (this.currentStep + 1) % totalSteps
 
       if (this.currentStep === 0 && this.onLoopCompleteCallback) {
@@ -209,7 +231,7 @@ class DrumAudioEngine {
     }
   }
 
-  private scheduleStep(step: number, time: number) {
+  private scheduleStep(step: number, time: number, stepsPerBeat = 4) {
     if (!this.activeExercise || !this.ctx) return
 
     // Sincronizar UI visual justo en el instante exacto del golpe
@@ -218,8 +240,9 @@ class DrumAudioEngine {
       if (this.isPlaying) this.onStepCallback?.(step, 0)
     }, delayMs)
 
-    if (this.metronome && step % 4 === 0) {
-      this.playClick(time, step % 16 === 0)
+    const stepsPerBar = stepsPerBeat * 4
+    if (this.metronome && step % stepsPerBeat === 0) {
+      this.playClick(time, step % stepsPerBar === 0)
     }
 
     const steps = this.activeExercise.steps || {}
@@ -228,7 +251,8 @@ class DrumAudioEngine {
       const row = steps[meta.key]
       const vel = row?.[step] || 0
       if (vel > 0) {
-        this.triggerPiece(meta.key, time, vel >= 2 ? 1.0 : 0.65)
+        const mappedVel = vel >= 3 ? 1.0 : vel === 2 ? 0.78 : 0.45
+        this.triggerPiece(meta.key, time, mappedVel)
       }
     }
   }
@@ -237,8 +261,8 @@ class DrumAudioEngine {
     const ctx = this.ensureContext()
     const t = time ?? ctx.currentTime + 0.01
 
-    // Choke de hi-hat abierto al pisar hi-hat cerrado
-    if (piece === "hihat_closed" && this.openHihatGain) {
+    // Choke de hi-hat abierto al pisar hi-hat cerrado o hi-hat con pie
+    if ((piece === "hihat_closed" || piece === "hihat_pedal") && this.openHihatGain) {
       try {
         this.openHihatGain.gain.cancelScheduledValues(t)
         this.openHihatGain.gain.setValueAtTime(this.openHihatGain.gain.value || 0.25, t)
@@ -344,15 +368,15 @@ class DrumAudioEngine {
       return
     }
 
-    if (piece === "hihat_closed" || piece === "hihat_open") {
+    if (piece === "hihat_closed" || piece === "hihat_open" || piece === "hihat_pedal") {
       const noise = ctx.createBufferSource()
       noise.buffer = this.noiseBuffer
       const hp = ctx.createBiquadFilter()
       hp.type = "highpass"
-      hp.frequency.value = 6800
+      hp.frequency.value = piece === "hihat_pedal" ? 5600 : 6800
       const gain = ctx.createGain()
-      const dur = piece === "hihat_open" ? 0.34 : 0.055
-      gain.gain.setValueAtTime(0.3 * velocity, t)
+      const dur = piece === "hihat_open" ? 0.34 : piece === "hihat_pedal" ? 0.042 : 0.055
+      gain.gain.setValueAtTime((piece === "hihat_pedal" ? 0.24 : 0.3) * velocity, t)
       gain.gain.exponentialRampToValueAtTime(0.001, t + dur)
       noise.connect(hp)
       hp.connect(gain)
@@ -360,6 +384,29 @@ class DrumAudioEngine {
       noise.start(t)
       noise.stop(t + dur + 0.02)
       if (piece === "hihat_open") this.openHihatGain = gain
+      return
+    }
+
+    if (piece === "cowbell") {
+      // Cencerro clásico (dos ondas cuadradas desafinadas + filtro pasabanda)
+      const freqs = [560, 845]
+      const bp = ctx.createBiquadFilter()
+      bp.type = "bandpass"
+      bp.frequency.value = 720
+      bp.Q.value = 1.6
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0.32 * velocity, t)
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22)
+      bp.connect(gain)
+      gain.connect(ctx.destination)
+      for (const f of freqs) {
+        const osc = ctx.createOscillator()
+        osc.type = "square"
+        osc.frequency.value = f
+        osc.connect(bp)
+        osc.start(t)
+        osc.stop(t + 0.24)
+      }
       return
     }
 
