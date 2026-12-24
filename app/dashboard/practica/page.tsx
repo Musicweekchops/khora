@@ -1,6 +1,7 @@
 "use client"
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import {
   drumAudioEngine,
@@ -25,6 +26,8 @@ import {
   Copy,
   Sparkles,
   Timer,
+  Gamepad2,
+  Sliders,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -553,7 +556,27 @@ function DrumStudioInner() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-28 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-28 space-y-6">
+      {/* Selector rápido: Drum Studio <-> Aventura Rítmica */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-2xl bg-neutral-200/70 p-1 text-xs font-black">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-violet-700 shadow-xs">
+            <Sliders className="w-3.5 h-3.5" />
+            Drum Studio
+          </span>
+          <Link
+            href="/dashboard/juego"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-neutral-600 hover:text-neutral-900 transition-colors"
+          >
+            <Gamepad2 className="w-3.5 h-3.5 text-violet-600" />
+            <span>Aventura Rítmica</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-violet-600 text-white text-[9px] uppercase tracking-wider">
+              Nuevo
+            </span>
+          </Link>
+        </div>
+      </div>
+
       {/* Header del Estudio */}
       <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-1.5">

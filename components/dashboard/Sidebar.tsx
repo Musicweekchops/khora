@@ -82,6 +82,15 @@ const Icons = {
       <circle cx="18" cy="16" r="3" />
     </svg>
   ),
+  game: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="6" y1="12" x2="10" y2="12" />
+      <line x1="8" y1="10" x2="8" y2="14" />
+      <line x1="15" y1="13" x2="15.01" y2="13" />
+      <line x1="18" y1="11" x2="18.01" y2="11" />
+      <rect x="2" y="6" width="20" height="12" rx="4" />
+    </svg>
+  ),
 }
 
 const TEACHER_NAV = [
@@ -94,6 +103,7 @@ const TEACHER_NAV = [
   { name: "Clases", href: "/dashboard/clases", icon: Icons.classes },
   { name: "Biblioteca", href: "/dashboard/biblioteca", icon: Icons.library },
   { name: "Práctica", href: "/dashboard/practica", icon: Icons.practice },
+  { name: "Juego", href: "/dashboard/juego", icon: Icons.game },
   { name: "Financiero", href: "/dashboard/financiero", icon: Icons.financial },
   { name: "Mi Landing", href: "/dashboard/landing", icon: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -113,6 +123,7 @@ const ACADEMY_TEACHER_NAV = [
   { name: "Clases", href: "/dashboard/clases", icon: Icons.classes },
   { name: "Biblioteca", href: "/dashboard/biblioteca", icon: Icons.library },
   { name: "Práctica", href: "/dashboard/practica", icon: Icons.practice },
+  { name: "Juego", href: "/dashboard/juego", icon: Icons.game },
   { name: "Mi Landing", href: "/dashboard/landing", icon: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
@@ -142,8 +153,9 @@ const STUDENT_NAV = [
   { name: "Videos", href: "/dashboard/videos", icon: Icons.video },
   { name: "Agendar Clase", href: "/dashboard/agendar", icon: Icons.calendar },
   { name: "Mis Tareas", href: "/dashboard/tareas", icon: Icons.classes },
-  { name: "Biblioteca", href: "/dashboard/biblioteca", icon: Icons.library },
+  { name: "Juego", href: "/dashboard/juego", icon: Icons.game },
   { name: "Práctica", href: "/dashboard/practica", icon: Icons.practice },
+  { name: "Biblioteca", href: "/dashboard/biblioteca", icon: Icons.library },
   { name: "Ajustes", href: "/dashboard/ajustes", icon: Icons.settings },
 ]
 
@@ -210,6 +222,8 @@ export default function Sidebar({ user }: SidebarProps) {
   const COURSE_STUDENT_NAV = [
     { name: "Mi Programa", href: "/dashboard/roadmap", icon: Icons.roadmap },
     { name: "Revisiones 1 a 1", href: "/dashboard/revisiones", icon: Icons.video },
+    { name: "Juego", href: "/dashboard/juego", icon: Icons.game },
+    { name: "Práctica", href: "/dashboard/practica", icon: Icons.practice },
     { name: "Ajustes", href: "/dashboard/ajustes", icon: Icons.settings },
   ]
 
@@ -413,7 +427,10 @@ export default function Sidebar({ user }: SidebarProps) {
         style={{ bottom: 'calc(env(safe-area-inset-bottom, 16px) + 12px)' }}
       >
         <div className="flex items-center justify-around">
-          {navItems.filter(item => !(isStudent && item.href === "/dashboard/ajustes")).slice(0, 3).map(item => {
+          {navItems
+            .filter(item => !(isStudent && item.href === "/dashboard/ajustes"))
+            .slice(0, isStudent ? 4 : 3)
+            .map(item => {
             const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(item.href))
             return (
               <Link key={item.name} href={item.href} className="flex-1">
@@ -423,26 +440,30 @@ export default function Sidebar({ user }: SidebarProps) {
                     : "text-neutral-400"
                 }`}>
                   <span className="mb-0.5">{item.icon}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-tighter">{item.name}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-tighter truncate max-w-[68px]">
+                    {item.href === "/dashboard/agendar" ? "Agendar" : item.href === "/dashboard/revisiones" ? "Revisión" : item.name}
+                  </span>
                 </div>
               </Link>
             )
           })}
           
-          {/* Mobile Onboarding Trigger */}
-          <button
-            onClick={() => window.dispatchEvent(new CustomEvent("khora-trigger-onboarding"))}
-            className="flex-1 flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-violet-600"
-          >
-            <span className="mb-0.5">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
-              </svg>
-            </span>
-            <span className="text-[10px] font-bold uppercase tracking-tighter">Ayuda</span>
-          </button>
+          {/* Mobile Onboarding Trigger (solo profesores/academias para dejar espacio a Juego en alumnos) */}
+          {!isStudent && (
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent("khora-trigger-onboarding"))}
+              className="flex-1 flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-violet-600"
+            >
+              <span className="mb-0.5">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-tighter">Ayuda</span>
+            </button>
+          )}
 
           {/* Mobile Profile/Menu Trigger */}
           <Link href="/dashboard/ajustes" className="flex-1">
