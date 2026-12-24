@@ -4,10 +4,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { drumAudioEngine, type DrumPiece } from "@/lib/drumAudioEngine"
 import {
   playArcadeSfx,
-  type TapChallengeConfig,
+  type ActionStageConfig,
+  type GameMode,
 } from "@/lib/rhythmGameData"
 import { RhythmFigureSvg } from "@/components/rhythm-game/RhythmFigureSvg"
-import { Heart, Flame, Play, RotateCcw, Sparkles } from "lucide-react"
+import {
+  PixelHeart,
+  SenseiArnaldoPixelAvatar,
+  VoxelEnemySprite,
+  VoxelHeroSprite,
+  VoxelTrackBlock,
+} from "@/components/rhythm-game/VoxelPixelArt"
 
 export interface TapStageResult {
   passed: boolean
@@ -20,40 +27,67 @@ export interface TapStageResult {
   starsEarned: 0 | 1 | 2 | 3
 }
 
-interface ScheduledTargetNote {
+interface ScheduledTrackEntity {
   id: number
+  kind: "note" | "tnt"
   lane: "snare" | "kick"
+  symbol: string
+  subLabel: string
   barIndex: number
   stepInBar: number
-  /** Tiempo exacto en segundos relativos a songStartAudioTime */
   hitTimeSec: number
-  status: "pending" | "perfect" | "good" | "miss"
+  status: "pending" | "perfect" | "good" | "miss" | "exploded" | "dodged"
 }
 
-interface JudgmentToast {
+interface JudgmentBanner {
   id: number
   label: string
   sub?: string
-  tone: "perfect" | "good" | "miss"
+  tone: "perfect" | "good" | "miss" | "dodge"
 }
 
 interface RhythmTapStageProps {
-  config: TapChallengeConfig
+  mode: GameMode
+  isBoss?: boolean
+  arenaImage: string
+  config: ActionStageConfig
   rightPiece: DrumPiece
   leftPiece: DrumPiece
+  stickTier: "wood" | "iron" | "diamond" | "netherite"
   latencyOffsetMs: number
   onFinish: (result: TapStageResult) => void
 }
 
-const PERFECT_WINDOW_SEC = 0.068 // ±68 ms
-const GOOD_WINDOW_SEC = 0.140 // ±140 ms
-const STRAY_IGNORE_SEC = 0.190
-const LOOKAHEAD_WINDOW_SEC = 2.2 // cuántos segundos hacia adelante se ven venir en el carril
+const SUB_LABELS = [
+  "1", "e", "&", "a",
+  "2", "e", "&", "a",
+  "3", "e", "&", "a",
+  "4", "e", "&", "a",
+]
+
+const PERFECT_WINDOW_SEC = 0.072
+const GOOD_WINDOW_SEC = 0.145
+const TNT_BLAST_WINDOW_SEC = 0.135
+const STRAY_IGNORE_SEC = 0.195
+const LOOKAHEAD_WINDOW_SEC = 2.15
+
+function pickFigureSymbol(barArr: number[], stepIdx: number): string {
+  const beatBase = Math.floor(stepIdx / 4) * 4
+  const sub = [0, 1, 2, 3].map((i) => (barArr[beatBase + i] || 0) > 0)
+  const count = sub.filter(Boolean).length
+  if (sub[1] || sub[3] || count >= 3) return "♬"
+  if (count === 2 || stepIdx % 4 === 2) return "♫"
+  return "♩"
+}
 
 export function RhythmTapStage({
+  mode,
+  isBoss = false,
+  arenaImage,
   config,
   rightPiece,
   leftPiece,
+  stickTier,
   latencyOffsetMs,
   onFinish,
 }: RhythmTapStageProps) {
@@ -63,8 +97,8 @@ export function RhythmTapStage({
   const totalBars = config.bars.length
   const totalSongSec = totalBars * 16 * secPer16
 
-  const initialNotes = useMemo<ScheduledTargetNote[]>(() => {
-    const list: ScheduledTargetNote[] = []
+  const initialEntities = useMemo<ScheduledTrackEntity[]>(() => {
+    const list: ScheduledTrackEntity[] = []
     let idCounter = 1
     config.bars.forEach((bar, barIdx) => {
       for (let s = 0; s < 16; s++) {
@@ -72,7 +106,10 @@ export function RhythmTapStage({
         if ((bar.snare?.[s] || 0) > 0) {
           list.push({
             id: idCounter++,
+            kind: "note",
             lane: "snare",
+            symbol: pickFigureSymbol(bar.snare, s),
+            subLabel: SUB_LABELS[s],
             barIndex: barIdx,
             stepInBar: s,
             hitTimeSec: t,
@@ -82,7 +119,23 @@ export function RhythmTapStage({
         if (config.twoPads && (bar.kick?.[s] || 0) > 0) {
           list.push({
             id: idCounter++,
+            kind: "note",
             lane: "kick",
+            symbol: "♩",
+            subLabel: SUB_LABELS[s],
+            barIndex: barIdx,
+            stepInBar: s,
+            hitTimeSec: t,
+            status: "pending",
+          })
+        }
+        if (bar.tntRests?.includes(s)) {
+          list.push({
+            id: idCounter++,
+            kind: "tnt",
+            lane: "snare",
+            symbol: "𝄽",
+            subLabel: SUB_LABELS[s],
             barIndex: barIdx,
             stepInBar: s,
             hitTimeSec: t,
@@ -94,29 +147,38 @@ export function RhythmTapStage({
     return list
   }, [config, countInDurationSec, secPer16])
 
+  const totalTargetNotes = useMemo(
+    () => Math.max(1, initialEntities.filter((e) => e.kind === "note").length),
+    [initialEntities]
+  )
+
   const [phase, setPhase] = useState<"ready" | "playing" | "ended">("ready")
   const [elapsedSec, setElapsedSec] = useState(0)
   const [hearts, setHearts] = useState(3)
+  const [enemyHpPct, setEnemyHpPct] = useState(100)
   const [score, setScore] = useState(0)
   const [combo, setCombo] = useState(0)
-  const [maxCombo, setMaxCombo] = useState(0)
-  const [judgment, setJudgment] = useState<JudgmentToast | null>(null)
+  const [heroAnim, setHeroAnim] = useState<"idle" | "hit" | "hurt" | "fever">("idle")
+  const [enemyHurt, setEnemyHurt] = useState(false)
+  const [screenShake, setScreenShake] = useState(false)
+  const [judgment, setJudgment] = useState<JudgmentBanner | null>(null)
   const [padFlash, setPadFlash] = useState<{ snare: boolean; kick: boolean }>({
     snare: false,
     kick: false,
   })
   const [, forceRender] = useState(0)
 
-  const notesRef = useRef<ScheduledTargetNote[]>([])
+  const entitiesRef = useRef<ScheduledTrackEntity[]>([])
   const startAudioTimeRef = useRef<number>(0)
   const rafRef = useRef<number | null>(null)
   const schedulerRef = useRef<number | null>(null)
-  const nextScheduledStepRef = useRef<number>(-4) // -4..-1 = count-in beats, 0..(totalBars*16-1) = song steps
+  const nextScheduledStepRef = useRef<number>(-4)
   const mistakesRef = useRef<number>(0)
   const heartsRef = useRef<number>(3)
   const scoreRef = useRef<number>(0)
   const comboRef = useRef<number>(0)
   const maxComboRef = useRef<number>(0)
+  const hitsLandedRef = useRef<number>(0)
   const endedRef = useRef<boolean>(false)
 
   useEffect(() => {
@@ -135,25 +197,32 @@ export function RhythmTapStage({
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
       if (schedulerRef.current) window.clearInterval(schedulerRef.current)
 
-      const notes = notesRef.current
-      const total = Math.max(1, notes.length)
-      const perfectCount = notes.filter((n) => n.status === "perfect").length
-      const goodCount = notes.filter((n) => n.status === "good").length
-      const missCount = notes.filter((n) => n.status === "miss" || n.status === "pending").length
+      const noteList = entitiesRef.current.filter((e) => e.kind === "note")
+      const tntExploded = entitiesRef.current.filter((e) => e.status === "exploded").length
+      const total = Math.max(1, noteList.length)
+      const perfectCount = noteList.filter((n) => n.status === "perfect").length
+      const goodCount = noteList.filter((n) => n.status === "good").length
+      const missCount =
+        noteList.filter((n) => n.status === "miss" || n.status === "pending").length +
+        tntExploded
 
-      const weightedHits = perfectCount * 1 + goodCount * 0.72
-      const accuracyPct = Math.round((weightedHits / total) * 100)
+      const weighted = Math.max(0, perfectCount * 1 + goodCount * 0.72 - tntExploded * 0.35)
+      const accuracyPct = Math.min(100, Math.round((weighted / total) * 100))
       const passed = !forcedFail && heartsRef.current > 0 && accuracyPct >= 55
 
       let starsEarned: 0 | 1 | 2 | 3 = 0
       if (passed) {
-        if (accuracyPct >= 90 && missCount <= 1) starsEarned = 3
-        else if (accuracyPct >= 74) starsEarned = 2
+        if (accuracyPct >= 88 && missCount <= 1) starsEarned = 3
+        else if (accuracyPct >= 72) starsEarned = 2
         else starsEarned = 1
       }
 
-      if (passed) playArcadeSfx("victory")
-      else playArcadeSfx("wrong")
+      if (passed) {
+        setEnemyHpPct(0)
+        playArcadeSfx("victory")
+      } else {
+        playArcadeSfx("wrong")
+      }
 
       onFinish({
         passed,
@@ -169,21 +238,30 @@ export function RhythmTapStage({
     [onFinish]
   )
 
-  const registerMistake = useCallback(
-    (label: string, sub?: string) => {
+  const triggerHurtHero = useCallback(
+    (label: string, sub: string, immediateHeartLoss = false) => {
       comboRef.current = 0
       setCombo(0)
-      mistakesRef.current += 1
+      setHeroAnim("hurt")
+      window.setTimeout(() => setHeroAnim("idle"), 260)
       setJudgment({ id: Date.now() + Math.random(), label, sub, tone: "miss" })
 
-      // Cada 3 errores se pierde 1 corazón (justo y motivador estilo Mario)
+      if (immediateHeartLoss) {
+        setScreenShake(true)
+        window.setTimeout(() => setScreenShake(false), 280)
+        heartsRef.current = Math.max(0, heartsRef.current - 1)
+        setHearts(heartsRef.current)
+        playArcadeSfx("explosion")
+        if (heartsRef.current <= 0) finishGame(true)
+        return
+      }
+
+      mistakesRef.current += 1
       if (mistakesRef.current % 3 === 0) {
         heartsRef.current = Math.max(0, heartsRef.current - 1)
         setHearts(heartsRef.current)
         playArcadeSfx("wrong")
-        if (heartsRef.current <= 0) {
-          finishGame(true)
-        }
+        if (heartsRef.current <= 0) finishGame(true)
       }
     },
     [finishGame]
@@ -193,27 +271,29 @@ export function RhythmTapStage({
     const ctx = drumAudioEngine.ensureContext()
     drumAudioEngine.loadRealSamples().catch(() => {})
 
-    notesRef.current = initialNotes.map((n) => ({ ...n, status: "pending" }))
+    entitiesRef.current = initialEntities.map((e) => ({ ...e, status: "pending" }))
     mistakesRef.current = 0
     heartsRef.current = 3
     scoreRef.current = 0
     comboRef.current = 0
     maxComboRef.current = 0
+    hitsLandedRef.current = 0
     endedRef.current = false
 
     setHearts(3)
+    setEnemyHpPct(100)
     setScore(0)
     setCombo(0)
-    setMaxCombo(0)
+    setHeroAnim("idle")
+    setEnemyHurt(false)
     setJudgment(null)
     setElapsedSec(0)
     setPhase("playing")
 
     const t0 = ctx.currentTime + 0.12
     startAudioTimeRef.current = t0
-    nextScheduledStepRef.current = -4 // 4 tiempos de cuenta previa
+    nextScheduledStepRef.current = -4
 
-    // Lookahead Audio Scheduler (metrónomo + acompañamiento Gretsch)
     if (schedulerRef.current) window.clearInterval(schedulerRef.current)
     schedulerRef.current = window.setInterval(() => {
       if (endedRef.current) return
@@ -230,39 +310,39 @@ export function RhythmTapStage({
         if (stepAudioTime > now + 0.12) break
 
         if (stepIdx < 0) {
-          // Click de cuenta previa 1, 2, 3, 4
           const osc = ctx.createOscillator()
           const g = ctx.createGain()
-          osc.type = "sine"
-          osc.frequency.value = stepIdx === -4 ? 1360 : 920
-          g.gain.setValueAtTime(stepIdx === -4 ? 0.18 : 0.11, stepAudioTime)
-          g.gain.exponentialRampToValueAtTime(0.001, stepAudioTime + 0.035)
+          osc.type = "square"
+          osc.frequency.value = stepIdx === -4 ? 1174.66 : 783.99
+          g.gain.setValueAtTime(stepIdx === -4 ? 0.11 : 0.07, stepAudioTime)
+          g.gain.exponentialRampToValueAtTime(0.001, stepAudioTime + 0.04)
           osc.connect(g)
           g.connect(ctx.destination)
           osc.start(stepAudioTime)
-          osc.stop(stepAudioTime + 0.04)
+          osc.stop(stepAudioTime + 0.045)
         } else {
           const inBar = stepIdx % 16
-          // Click en negras
           if (inBar % 4 === 0) {
             const osc = ctx.createOscillator()
             const g = ctx.createGain()
-            osc.type = "sine"
-            osc.frequency.value = inBar === 0 ? 1240 : 840
-            g.gain.setValueAtTime(inBar === 0 ? 0.13 : 0.08, stepAudioTime)
+            osc.type = "square"
+            osc.frequency.value = inBar === 0 ? 1046.5 : 698.46
+            g.gain.setValueAtTime(inBar === 0 ? 0.08 : 0.05, stepAudioTime)
             g.gain.exponentialRampToValueAtTime(0.001, stepAudioTime + 0.03)
             osc.connect(g)
             g.connect(ctx.destination)
             osc.start(stepAudioTime)
             osc.stop(stepAudioTime + 0.035)
           }
-          // Hi-hat de acompañamiento en corcheas
           if (config.backingHihat && inBar % 2 === 0) {
-            drumAudioEngine.triggerPiece("hihat_closed", stepAudioTime, inBar % 4 === 0 ? 0.5 : 0.34)
+            drumAudioEngine.triggerPiece(
+              "hihat_closed",
+              stepAudioTime,
+              inBar % 4 === 0 ? 0.48 : 0.32
+            )
           }
-          // Bombo de acompañamiento en 1 y 3 (solo en modo 1 Pad)
           if (config.backingKick && !config.twoPads && (inBar === 0 || inBar === 8)) {
-            drumAudioEngine.triggerPiece("kick", stepAudioTime, 0.65)
+            drumAudioEngine.triggerPiece("kick", stepAudioTime, 0.62)
           }
         }
 
@@ -270,21 +350,33 @@ export function RhythmTapStage({
       }
     }, 25)
 
-    // Loop visual 60fps sincronizado al reloj de hardware de WebAudio
     const tick = () => {
       if (endedRef.current) return
       const nowRel =
         ctx.currentTime - startAudioTimeRef.current - latencyOffsetMs / 1000
       setElapsedSec(nowRel)
 
-      // Revisar notas que ya pasaron la ventana sin ser tocadas
       let changed = false
-      for (const n of notesRef.current) {
-        if (n.status === "pending" && nowRel - n.hitTimeSec > GOOD_WINDOW_SEC) {
-          n.status = "miss"
+      for (const ent of entitiesRef.current) {
+        if (ent.status !== "pending") continue
+        if (ent.kind === "note" && nowRel - ent.hitTimeSec > GOOD_WINDOW_SEC) {
+          ent.status = "miss"
           changed = true
-          registerMistake("PASÓ", "Se escapó esa figura")
+          triggerHurtHero("¡SE ESCAPÓ!", "Bloque perdido", false)
           if (endedRef.current) return
+        } else if (ent.kind === "tnt" && nowRel - ent.hitTimeSec > TNT_BLAST_WINDOW_SEC) {
+          // ¡Esquivó el silencio TNT con éxito!
+          ent.status = "dodged"
+          changed = true
+          scoreRef.current += 75
+          setScore(scoreRef.current)
+          setJudgment({
+            id: Date.now() + Math.random(),
+            label: "💎 ¡SILENCIO RESPETADO!",
+            sub: "+75 sigilo",
+            tone: "dodge",
+          })
+          playArcadeSfx("coin")
         }
       }
       if (changed) forceRender((x) => x + 1)
@@ -302,13 +394,13 @@ export function RhythmTapStage({
     config.twoPads,
     countInDurationSec,
     finishGame,
-    initialNotes,
+    initialEntities,
     latencyOffsetMs,
-    registerMistake,
     secPer16,
     secPerBeat,
     totalBars,
     totalSongSec,
+    triggerHurtHero,
   ])
 
   const handlePadTap = useCallback(
@@ -328,69 +420,85 @@ export function RhythmTapStage({
         setPadFlash((prev) => ({ ...prev, [lane]: false }))
       }, 110)
 
+      setHeroAnim("hit")
+      window.setTimeout(() => {
+        setHeroAnim(comboRef.current >= 8 ? "fever" : "idle")
+      }, 130)
+
       if (phase !== "playing" || endedRef.current) return
 
       const ctx = drumAudioEngine.ensureContext()
       const tapTimeRel =
         ctx.currentTime - startAudioTimeRef.current - latencyOffsetMs / 1000
 
-      // No penalizar taps durante los primeros 3 tiempos de cuenta previa
       if (tapTimeRel < countInDurationSec - secPerBeat * 0.6) return
 
-      // Buscar la nota pendiente más cercana de ese carril
-      let best: ScheduledTargetNote | null = null
+      // 1) ¿Golpeó por error un bloque TNT de Silencio?
+      for (const ent of entitiesRef.current) {
+        if (ent.kind === "tnt" && ent.status === "pending") {
+          if (Math.abs(tapTimeRel - ent.hitTimeSec) <= TNT_BLAST_WINDOW_SEC) {
+            ent.status = "exploded"
+            forceRender((x) => x + 1)
+            triggerHurtHero("💥 ¡BOOM TNT!", "Tocaste en un silencio (𝄽)", true)
+            return
+          }
+        }
+      }
+
+      // 2) Buscar el Bloque de Nota pendiente más cercano
+      let best: ScheduledTrackEntity | null = null
       let bestAbs = Infinity
       let bestSigned = 0
 
-      for (const n of notesRef.current) {
-        if (n.status !== "pending") continue
-        if (config.twoPads && n.lane !== lane) continue
-        const diff = tapTimeRel - n.hitTimeSec
+      for (const ent of entitiesRef.current) {
+        if (ent.kind !== "note" || ent.status !== "pending") continue
+        if (config.twoPads && ent.lane !== lane) continue
+        const diff = tapTimeRel - ent.hitTimeSec
         const abs = Math.abs(diff)
         if (abs < bestAbs) {
           bestAbs = abs
           bestSigned = diff
-          best = n
+          best = ent
         }
       }
 
-      if (best && bestAbs <= PERFECT_WINDOW_SEC) {
-        best.status = "perfect"
+      if (best && bestAbs <= GOOD_WINDOW_SEC) {
+        const isPerfect = bestAbs <= PERFECT_WINDOW_SEC
+        best.status = isPerfect ? "perfect" : "good"
         comboRef.current += 1
         maxComboRef.current = Math.max(maxComboRef.current, comboRef.current)
-        const mult = comboRef.current >= 12 ? 3 : comboRef.current >= 5 ? 2 : 1
-        scoreRef.current += 100 * mult
+        hitsLandedRef.current += isPerfect ? 1 : 0.8
+        const nextHp = Math.max(
+          4,
+          Math.round(100 - (hitsLandedRef.current / totalTargetNotes) * 98)
+        )
+        setEnemyHpPct(nextHp)
+        setEnemyHurt(true)
+        window.setTimeout(() => setEnemyHurt(false), 140)
+
+        const mult = comboRef.current >= 10 ? 3 : comboRef.current >= 5 ? 2 : 1
+        scoreRef.current += (isPerfect ? 100 : 65) * mult
         setCombo(comboRef.current)
-        setMaxCombo(maxComboRef.current)
         setScore(scoreRef.current)
+
         setJudgment({
           id: Date.now() + Math.random(),
-          label: "¡PERFECTO!",
-          sub: mult > 1 ? `Combo x${mult}` : "En el centro del pulso",
-          tone: "perfect",
+          label: isPerfect ? "⚡ ¡CRÍTICO!" : "✨ ¡GOLPE!",
+          sub: isPerfect
+            ? mult > 1
+              ? `Combo x${mult}`
+              : "Pulso clavado"
+            : bestSigned < 0
+              ? "Un pelo antes"
+              : "Un pelo tarde",
+          tone: isPerfect ? "perfect" : "good",
         })
         if (comboRef.current > 0 && comboRef.current % 8 === 0) {
           playArcadeSfx("combo")
         }
         forceRender((x) => x + 1)
-      } else if (best && bestAbs <= GOOD_WINDOW_SEC) {
-        best.status = "good"
-        comboRef.current += 1
-        maxComboRef.current = Math.max(maxComboRef.current, comboRef.current)
-        const mult = comboRef.current >= 12 ? 3 : comboRef.current >= 5 ? 2 : 1
-        scoreRef.current += 65 * mult
-        setCombo(comboRef.current)
-        setMaxCombo(maxComboRef.current)
-        setScore(scoreRef.current)
-        setJudgment({
-          id: Date.now() + Math.random(),
-          label: "¡BIEN!",
-          sub: bestSigned < 0 ? "Un pelo antes" : "Un pelo tarde",
-          tone: "good",
-        })
-        forceRender((x) => x + 1)
       } else if (!best || bestAbs > STRAY_IGNORE_SEC) {
-        registerMistake("DESTIEMPO", "Golpeaste en silencio")
+        triggerHurtHero("DESTIEMPO", "Golpe al aire", false)
       }
     },
     [
@@ -399,13 +507,13 @@ export function RhythmTapStage({
       latencyOffsetMs,
       leftPiece,
       phase,
-      registerMistake,
       rightPiece,
       secPerBeat,
+      totalTargetNotes,
+      triggerHurtHero,
     ]
   )
 
-  // Soporte de teclado para jugar en computador (Espacio / J = Caja, F = Bombo)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return
@@ -429,7 +537,6 @@ export function RhythmTapStage({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [config.twoPads, handlePadTap, phase, startRound])
 
-  // Cálculos visuales en vivo
   const isCountIn = phase === "playing" && elapsedSec < countInDurationSec
   const countInNumber = isCountIn
     ? Math.min(4, Math.max(1, Math.floor(elapsedSec / secPerBeat) + 1))
@@ -446,151 +553,230 @@ export function RhythmTapStage({
       : -1
 
   const currentBarPattern = config.bars[currentBarIdx] || config.bars[0]
-  const isFever = combo >= 8
+  const isBossEnraged = isBoss && enemyHpPct <= 50 && enemyHpPct > 0
 
   return (
-    <div className="space-y-4 select-none">
-      {/* HUD superior de la partida: Corazones, Compás, Combo y Puntaje */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-neutral-950 text-white">
-        <div className="flex items-center gap-1.5" aria-label={`${hearts} vidas restantes`}>
-          {[1, 2, 3].map((h) => (
-            <Heart
-              key={h}
-              className={`w-5 h-5 transition-transform ${
-                h <= hearts
-                  ? "text-rose-500 fill-rose-500 scale-100"
-                  : "text-neutral-700 scale-90"
-              }`}
-            />
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider">
-          <span className="px-2.5 py-1 rounded-lg bg-neutral-800 text-neutral-300">
-            {config.bpm} BPM
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-violet-500/20 text-violet-300">
-            Compás {currentBarIdx + 1} / {totalBars}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
+    <div
+      className={`space-y-3 select-none font-mono transition-transform ${
+        screenShake ? "translate-x-1.5 -translate-y-1" : ""
+      }`}
+    >
+      {/* HUD Superior Pixel-Art: Corazones Héroe vs Barra HP del Enemigo/Jefe */}
+      <div className="bg-[#18181b] border-2 border-black shadow-[inset_2px_2px_0_#3f3f46,inset_-2px_-2px_0_#09090b] px-3.5 py-2.5 text-white flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1" aria-label={`${hearts} corazones`}>
+            {[1, 2, 3].map((h) => (
+              <PixelHeart key={h} filled={h <= hearts} size={20} />
+            ))}
+          </div>
           {combo >= 2 && (
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black ${
-                isFever
-                  ? "bg-amber-400 text-neutral-950 animate-pulse"
-                  : "bg-violet-600 text-white"
-              }`}
-            >
-              <Flame className="w-3.5 h-3.5 fill-current" />
-              x{combo}
+            <span className="px-2 py-0.5 bg-amber-400 text-black border border-black text-xs font-black">
+              🔥 x{combo}
             </span>
           )}
-          <span className="text-sm font-black tabular-nums text-amber-300">
-            {score} pts
+        </div>
+
+        {/* Barra de HP estilo Jefe Minecraft */}
+        <div className="flex items-center gap-2.5 flex-1 max-w-xs">
+          <span className="text-xs font-black text-rose-300 truncate">
+            {isBoss ? "👑 " : ""}
+            {config.enemyName}
+          </span>
+          <div className="flex-1 h-3.5 bg-black border-2 border-zinc-600 p-0.5">
+            <div
+              className={`h-full transition-all duration-150 ${
+                isBossEnraged ? "bg-fuchsia-500 animate-pulse" : "bg-rose-500"
+              }`}
+              style={{ width: `${enemyHpPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="text-xs font-black text-amber-300 tabular-nums">
+          {score} PTS
+        </div>
+      </div>
+
+      {/* ARENA DE BATALLA PIXEL-ART LATERAL CON PERSONAJES VOXEL + CARRIL DE BLOQUES */}
+      <div
+        className="relative w-full border-4 border-black overflow-hidden shadow-[0_6px_0_#09090b]"
+        style={{
+          height: config.twoPads ? 235 : 210,
+          backgroundImage: `url(${arenaImage})`,
+          backgroundSize: "cover",
+          backgroundPosition: "center bottom",
+          imageRendering: "pixelated",
+        }}
+      >
+        {/* Velo oscuro sutil para máximo contraste de bloques y chispas */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-black/45" />
+
+        {/* Etiqueta de Compás y BPM arriba */}
+        <div className="relative z-10 px-3 pt-2 flex items-center justify-between text-xs font-black text-white">
+          <span className="px-2 py-0.5 bg-black/75 border border-zinc-600">
+            {mode === "FIGURE_MINE" ? "⛏️ MINA DE FIGURAS" : isBoss ? "⚔️ JEFE FINAL" : "⚔️ COMBATE"}{" "}
+            · {config.bpm} BPM
+          </span>
+          <span className="px-2 py-0.5 bg-black/75 border border-zinc-600 text-amber-300">
+            COMPÁS {currentBarIdx + 1}/{totalBars}
           </span>
         </div>
-      </div>
 
-      {/* Partitura real del compás activo con cursor sincronizado */}
-      <div className="rounded-2xl bg-[#FCFBF8] border border-neutral-200/90 p-3 sm:p-4 relative overflow-hidden">
-        <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400 mb-1 px-1">
-          <span>LEE EL COMPÁS EN VIVO</span>
-          {currentBarIdx + 1 < totalBars && (
-            <span>Sigue: Compás {currentBarIdx + 2}</span>
-          )}
+        {/* Personaje Héroe Voxel (Izquierda) */}
+        <div className="absolute left-2.5 bottom-3 z-20 flex flex-col items-center">
+          <VoxelHeroSprite state={heroAnim} stickTier={stickTier} scale={3.6} />
         </div>
-        <RhythmFigureSvg pattern={currentBarPattern} activeStep={activeStepInBar} />
-      </div>
 
-      {/* Carril Arcade 60fps (Note Highway estilo Taiko / Mario Rhythm) */}
-      <div
-        className={`relative rounded-2xl overflow-hidden border-2 transition-colors ${
-          isFever
-            ? "bg-neutral-950 border-amber-400 shadow-[0_0_24px_rgba(251,191,36,0.25)]"
-            : "bg-neutral-950 border-neutral-800"
-        }`}
-        style={{ height: config.twoPads ? 132 : 96 }}
-      >
-        {/* Anillo / Zona de Golpe (16% desde la izquierda) */}
+        {/* Enemigo / Jefe Voxel (Derecha) */}
         <div
-          className="absolute top-0 bottom-0 w-1 bg-violet-500/60 z-10"
-          style={{ left: "16%" }}
-        />
-
-        {/* Círculo objetivo Caja */}
-        <div
-          className={`absolute -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border-2 flex items-center justify-center z-10 transition-transform ${
-            padFlash.snare
-              ? "border-violet-300 bg-violet-500/40 scale-115"
-              : "border-violet-400/80 bg-violet-500/10"
+          className={`absolute right-3 bottom-3 z-20 flex flex-col items-center transition-transform ${
+            isBossEnraged ? "scale-110" : ""
           }`}
-          style={{ left: "16%", top: config.twoPads ? "31%" : "50%" }}
         >
-          <span className="text-[10px] font-black text-violet-200">CAJA</span>
+          {isBossEnraged && (
+            <span className="mb-1 px-1.5 py-0.5 bg-fuchsia-600 border border-black text-[10px] font-black text-white">
+              ¡FURIA!
+            </span>
+          )}
+          <VoxelEnemySprite
+            kind={config.enemyKind}
+            hurt={enemyHurt}
+            scale={isBoss ? 5.2 : 4.2}
+          />
         </div>
 
-        {/* Círculo objetivo Bombo (si son 2 pads) */}
-        {config.twoPads && (
+        {/* Carril Minecart Central entre el Héroe y el Enemigo */}
+        <div
+          className="absolute left-24 right-20 z-10"
+          style={{
+            top: config.twoPads ? 44 : 62,
+            height: config.twoPads ? 132 : 84,
+          }}
+        >
+          {/* Rieles pixelados */}
           <div
-            className={`absolute -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border-2 flex items-center justify-center z-10 transition-transform ${
-              padFlash.kick
-                ? "border-sky-300 bg-sky-500/40 scale-115"
-                : "border-sky-400/80 bg-sky-500/10"
+            className="absolute left-0 right-0 h-1 bg-zinc-500/70 border-y border-black"
+            style={{ top: config.twoPads ? "30%" : "52%" }}
+          />
+          {config.twoPads && (
+            <div
+              className="absolute left-0 right-0 h-1 bg-sky-500/60 border-y border-black"
+              style={{ top: "76%" }}
+            />
+          )}
+
+          {/* Marco cuadrado Pixel HIT ZONE (Caja) */}
+          <div
+            className={`absolute -translate-x-1/2 -translate-y-1/2 w-14 h-14 border-4 flex items-center justify-center transition-transform ${
+              padFlash.snare
+                ? "border-amber-300 bg-amber-400/35 scale-110"
+                : "border-amber-400/90 bg-black/55"
             }`}
-            style={{ left: "16%", top: "73%" }}
+            style={{ left: "10%", top: config.twoPads ? "30%" : "50%" }}
           >
-            <span className="text-[10px] font-black text-sky-200">BOMBO</span>
+            <span className="text-[10px] font-black text-amber-200">HIT</span>
+          </div>
+
+          {/* Marco cuadrado Pixel HIT ZONE (Bombo en modo 2 manos) */}
+          {config.twoPads && (
+            <div
+              className={`absolute -translate-x-1/2 -translate-y-1/2 w-14 h-14 border-4 flex items-center justify-center transition-transform ${
+                padFlash.kick
+                  ? "border-sky-300 bg-sky-400/35 scale-110"
+                  : "border-sky-400/90 bg-black/55"
+              }`}
+              style={{ left: "10%", top: "76%" }}
+            >
+              <span className="text-[10px] font-black text-sky-200">PIE</span>
+            </div>
+          )}
+
+          {/* Bloques Voxel de Nota y TNT moviéndose a 60fps */}
+          {phase === "playing" &&
+            entitiesRef.current.map((ent) => {
+              if (
+                ent.status === "perfect" ||
+                ent.status === "good" ||
+                ent.status === "dodged"
+              ) {
+                return null
+              }
+              const timeUntilHit = ent.hitTimeSec - elapsedSec
+              if (timeUntilHit > LOOKAHEAD_WINDOW_SEC || timeUntilHit < -0.2) {
+                return null
+              }
+              const leftPct = 10 + (timeUntilHit / LOOKAHEAD_WINDOW_SEC) * 90
+              const topPct = config.twoPads
+                ? ent.lane === "kick"
+                  ? "76%"
+                  : "30%"
+                : "50%"
+
+              return (
+                <div
+                  key={ent.id}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 ${
+                    ent.status === "miss" || ent.status === "exploded"
+                      ? "opacity-40 scale-90"
+                      : ""
+                  }`}
+                  style={{ left: `${leftPct}%`, top: topPct }}
+                >
+                  <VoxelTrackBlock
+                    variant={
+                      ent.kind === "tnt"
+                        ? "tnt_rest"
+                        : ent.lane === "kick"
+                          ? "kick"
+                          : "snare"
+                    }
+                    symbol={ent.symbol}
+                    subLabel={ent.subLabel}
+                  />
+                </div>
+              )
+            })}
+        </div>
+
+        {/* Juicio Pixel Flotante (¡CRÍTICO! / ¡BOOM TNT! / ¡SILENCIO RESPETADO!) */}
+        {judgment && !isCountIn && (
+          <div
+            key={judgment.id}
+            className="absolute left-1/2 -translate-x-1/2 top-9 z-30 px-3 py-1 bg-black/85 border-2 border-white text-center pointer-events-none"
+          >
+            <div
+              className={`text-xs sm:text-sm font-black ${
+                judgment.tone === "perfect"
+                  ? "text-emerald-400"
+                  : judgment.tone === "dodge"
+                    ? "text-cyan-300"
+                    : judgment.tone === "good"
+                      ? "text-amber-300"
+                      : "text-rose-400"
+              }`}
+            >
+              {judgment.label}
+            </div>
+            {judgment.sub && (
+              <div className="text-[10px] font-bold text-zinc-300">{judgment.sub}</div>
+            )}
           </div>
         )}
 
-        {/* Notas deslizándose a 60fps */}
-        {phase === "playing" &&
-          notesRef.current.map((n) => {
-            if (n.status === "perfect" || n.status === "good") return null
-            const timeUntilHit = n.hitTimeSec - elapsedSec
-            if (timeUntilHit > LOOKAHEAD_WINDOW_SEC || timeUntilHit < -0.22) return null
-
-            // Progreso horizontal: 16% cuando timeUntilHit == 0, 100% cuando timeUntilHit == LOOKAHEAD_WINDOW_SEC
-            const leftPct = 16 + (timeUntilHit / LOOKAHEAD_WINDOW_SEC) * 84
-            const topPct = config.twoPads
-              ? n.lane === "snare"
-                ? "31%"
-                : "73%"
-              : "50%"
-
-            return (
-              <div
-                key={n.id}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full font-black text-[11px] flex items-center justify-center shadow-lg border-2 ${
-                  n.status === "miss"
-                    ? "bg-rose-900/70 border-rose-400 text-rose-200 opacity-50"
-                    : n.lane === "snare"
-                      ? "bg-violet-500 border-white text-white shadow-violet-500/40"
-                      : "bg-sky-500 border-white text-white shadow-sky-500/40"
-                }`}
-                style={{ left: `${leftPct}%`, top: topPct }}
-              >
-                {n.lane === "snare" ? "●" : "B"}
-              </div>
-            )
-          })}
-
-        {/* Overlay de Cuenta Previa 1 · 2 · 3 · 4 */}
+        {/* Cuenta Previa 1 · 2 · 3 · 4 */}
         {isCountIn && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-950/70 backdrop-blur-[1px]">
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-black uppercase tracking-widest text-amber-300">
-                ¡Listo!
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/75">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs font-black text-amber-300 uppercase">
+                ¡LISTO!
               </span>
               {[1, 2, 3, 4].map((num) => (
                 <span
                   key={num}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-base font-black transition-all ${
+                  className={`w-10 h-10 border-2 border-black flex items-center justify-center text-base font-black ${
                     countInNumber === num
-                      ? "bg-amber-400 text-neutral-950 scale-115 shadow-lg"
-                      : "bg-neutral-800 text-neutral-500"
+                      ? "bg-amber-400 text-black scale-110 shadow-[0_3px_0_#78350f]"
+                      : "bg-zinc-800 text-zinc-500"
                   }`}
                 >
                   {num}
@@ -599,58 +785,48 @@ export function RhythmTapStage({
             </div>
           </div>
         )}
-
-        {/* Toast flotante de juicio (¡PERFECTO! / ¡BIEN! / DESTIEMPO) */}
-        {judgment && !isCountIn && (
-          <div
-            key={judgment.id}
-            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 text-right pointer-events-none"
-          >
-            <div
-              className={`text-base sm:text-lg font-black tracking-tight ${
-                judgment.tone === "perfect"
-                  ? "text-emerald-400"
-                  : judgment.tone === "good"
-                    ? "text-amber-300"
-                    : "text-rose-400"
-              }`}
-            >
-              {judgment.label}
-            </div>
-            {judgment.sub && (
-              <div className="text-[11px] font-bold text-neutral-300">
-                {judgment.sub}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Estado inicial antes de darle Empezar */}
-        {phase === "ready" && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-950/85 px-4 text-center">
-            <p className="text-xs sm:text-sm font-bold text-neutral-200 max-w-md">
-              {config.hint}
-            </p>
-          </div>
-        )}
       </div>
 
-      {/* Botón Empezar o Pads Gigantes Táctiles Cero-Latencia (onPointerDown) */}
+      {/* Cuadro RPG 8-bit del Sensei Arnaldo (antes de arrancar) o Pergamino de Partitura en Vivo */}
+      {phase === "ready" ? (
+        <div className="bg-[#27272a] border-4 border-black shadow-[inset_2px_2px_0_#52525b,inset_-2px_-2px_0_#09090b] p-3.5 text-white flex items-center gap-3.5">
+          <div className="bg-[#18181b] border-2 border-amber-400 p-1 flex-shrink-0">
+            <SenseiArnaldoPixelAvatar size={52} />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <span className="text-[11px] font-black uppercase text-amber-300">
+              Sensei Arnaldo · Consejo de Batalla
+            </span>
+            <p className="text-xs text-zinc-100 leading-relaxed text-pretty">
+              {config.senseiTip}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="bg-[#f5f0e1] border-4 border-[#451a03] shadow-[inset_2px_2px_0_#fef3c7] p-2.5">
+          <div className="flex items-center justify-between text-[10px] font-black text-[#78350f] px-1 mb-0.5">
+            <span>PERGAMINO RÍTMICO EN VIVO</span>
+            <span>4/4</span>
+          </div>
+          <RhythmFigureSvg
+            pattern={currentBarPattern}
+            activeStep={activeStepInBar}
+            compact
+          />
+        </div>
+      )}
+
+      {/* Botón Iniciar Batalla o Bloques Táctiles Gigantes estilo Minecraft */}
       {phase === "ready" ? (
         <button
           type="button"
           onClick={startRound}
-          className="w-full min-h-16 rounded-2xl bg-violet-600 hover:bg-violet-700 active:scale-[0.98] text-white font-black text-base flex items-center justify-center gap-2.5 shadow-lg shadow-violet-600/25 cursor-pointer transition-all"
+          className="w-full min-h-16 bg-[#22c55e] hover:bg-[#16a34a] active:translate-y-0.5 text-black border-4 border-black shadow-[inset_3px_3px_0_#86efac,inset_-3px_-3px_0_#14532d,0_4px_0_#09090b] font-black text-base uppercase tracking-wide cursor-pointer"
         >
-          <Play className="w-5 h-5 fill-current" />
-          ¡Empezar desafío! (Cuenta 1-2-3-4)
+          ▶ ¡Iniciar Combate! (Cuenta 1-2-3-4)
         </button>
       ) : (
-        <div
-          className={`grid gap-3 ${
-            config.twoPads ? "grid-cols-2" : "grid-cols-1"
-          }`}
-        >
+        <div className={`grid gap-3 ${config.twoPads ? "grid-cols-2" : "grid-cols-1"}`}>
           {config.twoPads && (
             <button
               type="button"
@@ -659,16 +835,14 @@ export function RhythmTapStage({
                 handlePadTap("kick")
               }}
               style={{ touchAction: "manipulation" }}
-              className={`min-h-36 sm:min-h-40 rounded-3xl border-b-4 font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer select-none transition-transform ${
+              className={`min-h-36 border-4 border-black font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer select-none transition-transform ${
                 padFlash.kick
-                  ? "bg-sky-400 border-sky-600 text-neutral-950 scale-[0.97]"
-                  : "bg-sky-600 hover:bg-sky-500 border-sky-800 text-white shadow-lg shadow-sky-600/20"
+                  ? "bg-sky-300 text-black translate-y-1"
+                  : "bg-[#0284c7] text-white shadow-[inset_3px_3px_0_#38bdf8,inset_-3px_-3px_0_#0c4a6e,0_5px_0_#09090b]"
               }`}
             >
-              <span className="text-2xl sm:text-3xl tracking-tight">🥁 BOMBO</span>
-              <span className="text-xs font-bold opacity-85">
-                Pulgar Izquierdo · Tecla F
-              </span>
+              <span className="text-xl sm:text-2xl uppercase">🛡️ BOMBO</span>
+              <span className="text-xs opacity-90">Pulgar Izq · Tecla F</span>
             </button>
           )}
 
@@ -679,34 +853,20 @@ export function RhythmTapStage({
               handlePadTap("snare")
             }}
             style={{ touchAction: "manipulation" }}
-            className={`min-h-36 sm:min-h-40 rounded-3xl border-b-4 font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer select-none transition-transform ${
+            className={`min-h-36 border-4 border-black font-black flex flex-col items-center justify-center gap-1.5 cursor-pointer select-none transition-transform ${
               padFlash.snare
-                ? "bg-violet-400 border-violet-600 text-neutral-950 scale-[0.97]"
-                : "bg-violet-600 hover:bg-violet-500 border-violet-800 text-white shadow-lg shadow-violet-600/25"
+                ? "bg-amber-300 text-black translate-y-1"
+                : "bg-[#d97706] text-white shadow-[inset_3px_3px_0_#fbbf24,inset_-3px_-3px_0_#78350f,0_5px_0_#09090b]"
             }`}
           >
-            <span className="text-2xl sm:text-3xl tracking-tight flex items-center gap-2">
-              <Sparkles className="w-6 h-6" />
-              {config.twoPads ? "CAJA" : "¡TAP AQUÍ!"}
+            <span className="text-xl sm:text-2xl uppercase">
+              ⚔️ {config.twoPads ? "CAJA" : "¡GOLPEAR BLOQUE!"}
             </span>
-            <span className="text-xs font-bold opacity-85">
+            <span className="text-xs opacity-95">
               {config.twoPads
-                ? "Pulgar Derecho · Tecla J o Espacio"
-                : "Toca con tu dedo al ritmo · o presiona Espacio"}
+                ? "Pulgar Der · Tecla J / Espacio"
+                : "TAP en tu celular o Barra Espaciadora"}
             </span>
-          </button>
-        </div>
-      )}
-
-      {phase === "playing" && (
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={startRound}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reiniciar intento
           </button>
         </div>
       )}

@@ -1,11 +1,12 @@
 "use client"
 
-import React, { useEffect, useMemo, useRef, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useAuth } from "@/lib/context/AuthContext"
 import {
   AVAILABLE_KITS,
   RHYTHM_WORLDS,
+  STICK_TIERS,
   TROPHIES,
   getDefaultProgress,
   getPlayerRank,
@@ -13,42 +14,24 @@ import {
   isStageUnlocked,
   loadPlayerProgress,
   playArcadeSfx,
-  previewPatternOnce,
   savePlayerProgress,
   type GameMode,
   type PlayerProgress,
-  type RhythmPattern16,
   type StageDefinition,
   type TrophyDefinition,
 } from "@/lib/rhythmGameData"
-import { RhythmFigureSvg } from "@/components/rhythm-game/RhythmFigureSvg"
 import {
   RhythmTapStage,
   type TapStageResult,
 } from "@/components/rhythm-game/RhythmTapStage"
+import { VoxelEchoDuelStage } from "@/components/rhythm-game/VoxelEchoDuelStage"
 import {
-  Award,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Crown,
-  Ear,
-  Flame,
-  Gamepad2,
-  Heart,
-  Lock,
-  Music2,
-  Play,
-  RotateCcw,
-  Settings2,
-  Sliders,
-  Sparkles,
-  Star,
-  Trophy,
-  Volume2,
-  X,
-  XCircle,
-} from "lucide-react"
+  PixelEmerald,
+  PixelStar,
+  SenseiArnaldoPixelAvatar,
+  VoxelEnemySprite,
+  VoxelHeroSprite,
+} from "@/components/rhythm-game/VoxelPixelArt"
 import { toast } from "sonner"
 
 const MAX_STARS_TOTAL = RHYTHM_WORLDS.reduce(
@@ -56,18 +39,16 @@ const MAX_STARS_TOTAL = RHYTHM_WORLDS.reduce(
   0
 )
 
-function getModeBadge(mode: GameMode) {
+function getModeLabel(mode: GameMode) {
   switch (mode) {
-    case "FIGURE_QUIZ":
-      return { label: "Figuras", icon: Music2, color: "bg-emerald-100 text-emerald-800" }
-    case "EAR_DICTATION":
-      return { label: "Oído", icon: Ear, color: "bg-sky-100 text-sky-800" }
-    case "RHYTHM_TAP_1PAD":
-      return { label: "Tap Rítmico", icon: Sparkles, color: "bg-violet-100 text-violet-800" }
-    case "RHYTHM_TAP_2PAD":
-      return { label: "Tap 2 Manos", icon: Gamepad2, color: "bg-amber-100 text-amber-800" }
-    case "BOSS_MIX":
-      return { label: "Jefe Final", icon: Crown, color: "bg-rose-100 text-rose-800" }
+    case "FIGURE_MINE":
+      return "⛏️ Mina + TNT"
+    case "ECHO_DUEL":
+      return "🦜 Duelo Eco"
+    case "VOXEL_COMBAT":
+      return "⚔️ Combate"
+    case "BOSS_BATTLE":
+      return "👑 Jefe Final"
   }
 }
 
@@ -87,67 +68,60 @@ export default function RhythmQuestPage() {
   const userId = profile?.id
 
   const [progress, setProgress] = useState<PlayerProgress>(getDefaultProgress)
-  const [activeStage, setActiveStage] = useState<StageDefinition | null>(null)
-  const [bossSubPhase, setBossSubPhase] = useState<"quiz" | "tap">("quiz")
+  const [selectedWorldId, setSelectedWorldId] = useState<number>(1)
+  const [selectedStageId, setSelectedStageId] = useState<string>("1-1")
+  const [playingStage, setPlayingStage] = useState<StageDefinition | null>(null)
 
-  // Estado del Quiz / Dictado
-  const [qIndex, setQIndex] = useState(0)
-  const [qHearts, setQHearts] = useState(3)
-  const [qCorrectCount, setQCorrectCount] = useState(0)
-  const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null)
-  const [previewStep, setPreviewStep] = useState(-1)
-  const [isPreviewPlaying, setIsPreviewPlaying] = useState(false)
-  const stopPreviewRef = useRef<(() => void) | null>(null)
-
-  // Resultado de fin de etapa y modales
   const [outcome, setOutcome] = useState<StageOutcome | null>(null)
-  const [showVault, setShowVault] = useState(false)
+  const [showInventory, setShowInventory] = useState(false)
   const [showCalibration, setShowCalibration] = useState(false)
 
   useEffect(() => {
     const loaded = loadPlayerProgress(userId)
-    // Actualizar racha diaria
     const today = new Date().toISOString().slice(0, 10)
     if (loaded.lastPlayedDate && loaded.lastPlayedDate !== today) {
       const prev = new Date(loaded.lastPlayedDate + "T00:00:00")
       const curr = new Date(today + "T00:00:00")
       const diffDays = Math.round((curr.getTime() - prev.getTime()) / 86400000)
-      if (diffDays === 1) {
-        loaded.streakDays = (loaded.streakDays || 1) + 1
-      } else if (diffDays > 1) {
-        loaded.streakDays = 1
-      }
+      if (diffDays === 1) loaded.streakDays = (loaded.streakDays || 1) + 1
+      else if (diffDays > 1) loaded.streakDays = 1
     }
     setProgress(loaded)
-  }, [userId])
 
-  useEffect(() => {
-    return () => {
-      stopPreviewRef.current?.()
+    // Posicionar automáticamente al jugador en su próxima etapa disponible
+    for (const w of RHYTHM_WORLDS) {
+      for (const st of w.stages) {
+        if (isStageUnlocked(st, loaded) && !(loaded.stageStars[st.id] >= 1)) {
+          setSelectedWorldId(w.id)
+          setSelectedStageId(st.id)
+          return
+        }
+      }
     }
-  }, [])
+  }, [userId])
 
   const totalStars = useMemo(() => getTotalStars(progress), [progress])
   const rank = useMemo(() => getPlayerRank(progress.xp), [progress.xp])
 
-  const selectedKit = useMemo(() => {
-    return (
-      AVAILABLE_KITS.find((k) => k.id === progress.selectedKitId) ||
-      AVAILABLE_KITS[0]
-    )
-  }, [progress.selectedKitId])
+  const currentWorld = useMemo(
+    () =>
+      RHYTHM_WORLDS.find((w) => w.id === selectedWorldId) || RHYTHM_WORLDS[0],
+    [selectedWorldId]
+  )
 
-  // Encontrar la próxima etapa sugerida ("¡AQUÍ!" estilo Mario)
-  const nextSuggestedStageId = useMemo(() => {
-    for (const w of RHYTHM_WORLDS) {
-      for (const st of w.stages) {
-        if (isStageUnlocked(st, progress) && !(progress.stageStars[st.id] >= 1)) {
-          return st.id
-        }
-      }
-    }
-    return null
-  }, [progress])
+  const selectedStage = useMemo(
+    () =>
+      currentWorld.stages.find((s) => s.id === selectedStageId) ||
+      currentWorld.stages[0],
+    [currentWorld, selectedStageId]
+  )
+
+  const selectedKit = useMemo(
+    () =>
+      AVAILABLE_KITS.find((k) => k.id === progress.selectedKitId) ||
+      AVAILABLE_KITS[0],
+    [progress.selectedKitId]
+  )
 
   function persistProgress(updater: (prev: PlayerProgress) => PlayerProgress) {
     setProgress((prev) => {
@@ -157,58 +131,42 @@ export default function RhythmQuestPage() {
     })
   }
 
-  function handleEnterStage(stage: StageDefinition) {
-    stopPreviewRef.current?.()
-    setActiveStage(stage)
-    setOutcome(null)
-    setQIndex(0)
-    setQHearts(3)
-    setQCorrectCount(0)
-    setSelectedAnswer(null)
-    setPreviewStep(-1)
-    setIsPreviewPlaying(false)
-    setBossSubPhase(
-      stage.questions && stage.questions.length > 0 ? "quiz" : "tap"
-    )
+  function handleSelectWorldTab(worldId: number) {
+    const w = RHYTHM_WORLDS.find((x) => x.id === worldId)
+    if (!w) return
+    playArcadeSfx("step")
+    setSelectedWorldId(worldId)
+    setSelectedStageId(w.stages[0].id)
+  }
 
-    // Si la primera pregunta es de oído, reproducir automáticamente tras 350ms
-    const firstQ = stage.questions?.[0]
-    if (firstQ && firstQ.kind === "EAR") {
-      window.setTimeout(() => {
-        triggerPreviewAudio(firstQ.targetPattern, firstQ.bpm, false)
-      }, 350)
+  function handleMapNodeClick(stage: StageDefinition) {
+    const unlocked = isStageUnlocked(stage, progress)
+    if (!unlocked) {
+      playArcadeSfx("wrong")
+      toast.info("Completa la etapa anterior para cruzar este camino.")
+      return
     }
+    if (selectedStageId === stage.id) {
+      // Segundo clic sobre la plataforma donde ya está parado el héroe -> entra directo
+      setOutcome(null)
+      setPlayingStage(stage)
+      return
+    }
+    playArcadeSfx("step")
+    setSelectedStageId(stage.id)
   }
 
-  function triggerPreviewAudio(
-    pattern: RhythmPattern16,
-    bpm: number,
-    trackVisualStep: boolean
-  ) {
-    stopPreviewRef.current?.()
-    setIsPreviewPlaying(true)
-    stopPreviewRef.current = previewPatternOnce(pattern, bpm, (step) => {
-      if (trackVisualStep) setPreviewStep(step)
-      if (step === -1) setIsPreviewPlaying(false)
-    })
-  }
+  function handleStageFinish(res: TapStageResult) {
+    if (!playingStage) return
+    const stage = playingStage
 
-  function finalizeStage(
-    stage: StageDefinition,
-    passed: boolean,
-    starsEarned: 0 | 1 | 2 | 3,
-    accuracyPct: number,
-    score: number,
-    maxCombo: number
-  ) {
-    stopPreviewRef.current?.()
-    if (!passed) {
+    if (!res.passed) {
       setOutcome({
         passed: false,
         starsEarned: 0,
-        accuracyPct,
-        score,
-        maxCombo,
+        accuracyPct: res.accuracyPct,
+        score: res.score,
+        maxCombo: res.maxCombo,
         coinsAwarded: 0,
         xpAwarded: 15,
         newTrophies: [],
@@ -223,30 +181,29 @@ export default function RhythmQuestPage() {
 
     const prevStars = progress.stageStars[stage.id] || 0
     const isFirstClear = prevStars === 0
-    const starBonusFactor = starsEarned === 3 ? 1.25 : starsEarned === 2 ? 1 : 0.8
+    const factor =
+      res.starsEarned === 3 ? 1.25 : res.starsEarned === 2 ? 1 : 0.8
     const coinsAwarded = isFirstClear
-      ? Math.round(stage.rewardCoins * starBonusFactor)
+      ? Math.round(stage.rewardCoins * factor)
       : Math.round(stage.rewardCoins * 0.25)
     const xpAwarded = isFirstClear
-      ? Math.round(stage.rewardXp * starBonusFactor)
+      ? Math.round(stage.rewardXp * factor)
       : Math.round(stage.rewardXp * 0.35)
 
     const unlockedTrophies: TrophyDefinition[] = []
     const nextTrophyIds = new Set(progress.trophies)
+    let autoEquipStick: PlayerProgress["selectedStickTier"] | null = null
 
     if (stage.unlocksTrophyId && !nextTrophyIds.has(stage.unlocksTrophyId)) {
       nextTrophyIds.add(stage.unlocksTrophyId)
       const def = TROPHIES.find((t) => t.id === stage.unlocksTrophyId)
-      if (def) unlockedTrophies.push(def)
+      if (def) {
+        unlockedTrophies.push(def)
+        if (def.stickTierUnlock) autoEquipStick = def.stickTierUnlock
+      }
     }
 
-    if (
-      starsEarned === 3 &&
-      (stage.mode === "RHYTHM_TAP_1PAD" ||
-        stage.mode === "RHYTHM_TAP_2PAD" ||
-        stage.mode === "BOSS_MIX") &&
-      !nextTrophyIds.has("trophy-perfect-star")
-    ) {
+    if (res.starsEarned === 3 && !nextTrophyIds.has("trophy-perfect-star")) {
       nextTrophyIds.add("trophy-perfect-star")
       const def = TROPHIES.find((t) => t.id === "trophy-perfect-star")
       if (def) unlockedTrophies.push(def)
@@ -258,590 +215,272 @@ export default function RhythmQuestPage() {
       xp: prev.xp + xpAwarded,
       coins: prev.coins + coinsAwarded,
       lastPlayedDate: today,
+      selectedStickTier: autoEquipStick || prev.selectedStickTier,
       stageStars: {
         ...prev.stageStars,
-        [stage.id]: Math.max(prev.stageStars[stage.id] || 0, starsEarned),
+        [stage.id]: Math.max(prev.stageStars[stage.id] || 0, res.starsEarned),
       },
       stageBestScore: {
         ...prev.stageBestScore,
-        [stage.id]: Math.max(prev.stageBestScore[stage.id] || 0, score),
+        [stage.id]: Math.max(prev.stageBestScore[stage.id] || 0, res.score),
       },
       trophies: Array.from(nextTrophyIds),
     }))
 
-    playArcadeSfx("victory")
-    window.setTimeout(() => playArcadeSfx("coin"), 420)
+    window.setTimeout(() => playArcadeSfx("coin"), 380)
 
     setOutcome({
       passed: true,
-      starsEarned,
-      accuracyPct,
-      score,
-      maxCombo,
+      starsEarned: res.starsEarned,
+      accuracyPct: res.accuracyPct,
+      score: res.score,
+      maxCombo: res.maxCombo,
       coinsAwarded,
       xpAwarded,
       newTrophies: unlockedTrophies,
     })
   }
 
-  function handleQuizAnswer(idx: number) {
-    if (!activeStage?.questions || selectedAnswer !== null) return
-    const currentQ = activeStage.questions[qIndex]
-    setSelectedAnswer(idx)
-
-    if (idx === currentQ.correctIndex) {
-      setQCorrectCount((c) => c + 1)
-      playArcadeSfx("correct")
-    } else {
-      const nextHearts = Math.max(0, qHearts - 1)
-      setQHearts(nextHearts)
-      playArcadeSfx("wrong")
-    }
-  }
-
-  function handleQuizNext() {
-    if (!activeStage?.questions) return
-    stopPreviewRef.current?.()
-    setPreviewStep(-1)
-
-    if (qHearts <= 0) {
-      finalizeStage(activeStage, false, 0, 30, qCorrectCount * 100, qCorrectCount)
-      return
-    }
-
-    const nextIdx = qIndex + 1
-    if (nextIdx < activeStage.questions.length) {
-      setQIndex(nextIdx)
-      setSelectedAnswer(null)
-      const nextQ = activeStage.questions[nextIdx]
-      if (nextQ.kind === "EAR") {
-        window.setTimeout(() => {
-          triggerPreviewAudio(nextQ.targetPattern, nextQ.bpm, false)
-        }, 260)
-      }
-      return
-    }
-
-    // Terminó las preguntas: si es BOSS_MIX pasa a la fase de Tap en vivo
-    if (activeStage.mode === "BOSS_MIX" && activeStage.tapChallenge) {
-      setBossSubPhase("tap")
-      playArcadeSfx("star")
-      return
-    }
-
-    // Calcular estrellas para etapa de Quiz / Oído
-    const totalQ = activeStage.questions.length
-    const finalCorrect = qCorrectCount
-    const acc = Math.round((finalCorrect / Math.max(1, totalQ)) * 100)
-    const passed = finalCorrect >= Math.ceil(totalQ * 0.6) && qHearts > 0
-    const stars: 0 | 1 | 2 | 3 = !passed
-      ? 0
-      : finalCorrect === totalQ
-        ? 3
-        : acc >= 70
-          ? 2
-          : 1
-
-    finalizeStage(
-      activeStage,
-      passed,
-      stars,
-      acc,
-      finalCorrect * 250 + qHearts * 50,
-      finalCorrect
-    )
-  }
-
-  function handleTapFinish(res: TapStageResult) {
-    if (!activeStage) return
-    finalizeStage(
-      activeStage,
-      res.passed,
-      res.starsEarned,
-      res.accuracyPct,
-      res.score,
-      res.maxCombo
-    )
-  }
-
   function getNextStageAfter(stage: StageDefinition): StageDefinition | null {
-    const allStages = RHYTHM_WORLDS.flatMap((w) => w.stages)
-    const idx = allStages.findIndex((s) => s.id === stage.id)
-    if (idx >= 0 && idx + 1 < allStages.length) {
-      return allStages[idx + 1]
-    }
-    return null
+    const all = RHYTHM_WORLDS.flatMap((w) => w.stages)
+    const idx = all.findIndex((s) => s.id === stage.id)
+    return idx >= 0 && idx + 1 < all.length ? all[idx + 1] : null
   }
 
   // ==========================================================================
-  // VISTA 1: JUGANDO UNA ETAPA ACTIVA
+  // PANTALLA DE COMBATE / MINA / DUELO DE ECO EN VIVO
   // ==========================================================================
-  if (activeStage) {
-    const currentQ = activeStage.questions?.[qIndex]
-    const nextStageCandidate = getNextStageAfter(activeStage)
+  if (playingStage) {
+    const stageWorld =
+      RHYTHM_WORLDS.find((w) => w.id === playingStage.worldId) ||
+      RHYTHM_WORLDS[0]
+    const nextCandidate = getNextStageAfter(playingStage)
 
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 pb-28 space-y-5">
-        {/* Top bar de regreso al mapa */}
-        <div className="flex items-center justify-between gap-3">
+      <div className="max-w-3xl mx-auto px-3 sm:px-6 pt-3 pb-28 space-y-4 font-mono">
+        {/* Barra superior retro estilo Minecraft */}
+        <div className="bg-[#27272a] border-4 border-black shadow-[inset_2px_2px_0_#52525b,inset_-2px_-2px_0_#09090b] px-3.5 py-2.5 text-white flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => {
-              stopPreviewRef.current?.()
-              setActiveStage(null)
+              setPlayingStage(null)
               setOutcome(null)
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-neutral-200 hover:bg-neutral-50 text-xs font-bold text-neutral-700 cursor-pointer"
+            className="px-3 py-1.5 bg-[#3f3f46] hover:bg-[#52525b] border-2 border-black text-xs font-black uppercase cursor-pointer"
           >
-            <ChevronLeft className="w-4 h-4" />
-            Mapa de Mundos
+            ◀ Mapa
           </button>
 
-          <div className="text-right">
-            <span className="text-[11px] font-black uppercase tracking-widest text-violet-600">
-              Etapa {activeStage.code} {activeStage.isBoss ? "· 👑 JEFE" : ""}
-            </span>
-            <h1 className="text-sm sm:text-base font-black text-neutral-900">
-              {activeStage.title}
+          <div className="text-right min-w-0">
+            <div className="text-[10px] font-black uppercase text-amber-300">
+              {stageWorld.shortName} · Etapa {playingStage.code}
+            </div>
+            <h1 className="text-xs sm:text-sm font-black truncate">
+              {playingStage.title}
             </h1>
           </div>
         </div>
 
-        {/* PANTALLA DE RESULTADO / VICTORIA ESTILO MARIO */}
+        {/* COFRE DE VICTORIA / FIN DE PARTIDA */}
         {outcome ? (
-          <div className="rounded-3xl bg-white border border-neutral-200 shadow-lg p-6 sm:p-8 text-center space-y-6">
-            <div className="space-y-2">
-              <div className="flex items-center justify-center gap-3">
-                {[1, 2, 3].map((n) => {
-                  const lit = outcome.starsEarned >= n
-                  return (
-                    <Star
-                      key={n}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 transition-all ${
-                        lit
-                          ? "text-amber-400 fill-amber-400 drop-shadow-[0_4px_12px_rgba(251,191,36,0.45)] scale-110"
-                          : "text-neutral-200 fill-neutral-100"
-                      }`}
-                    />
-                  )
-                })}
-              </div>
+          <div className="bg-[#18181b] border-4 border-black shadow-[inset_3px_3px_0_#3f3f46,inset_-3px_-3px_0_#09090b,0_6px_0_#000] p-6 text-white text-center space-y-5">
+            <div className="flex items-center justify-center gap-3">
+              {[1, 2, 3].map((n) => (
+                <PixelStar
+                  key={n}
+                  filled={outcome.starsEarned >= n}
+                  size={44}
+                />
+              ))}
+            </div>
 
-              <h2 className="text-2xl sm:text-3xl font-black text-neutral-900 text-balance pt-2">
+            <div className="space-y-1">
+              <h2 className="text-xl sm:text-2xl font-black uppercase text-amber-300">
                 {outcome.passed
                   ? outcome.starsEarned === 3
-                    ? "¡Etapa Perfecta!"
-                    : "¡Etapa Superada!"
-                  : "¡Casi lo tienes!"}
+                    ? "¡VICTORIA LEGENDARIA!"
+                    : "¡ETAPA CONQUISTADA!"
+                  : "¡CAÍSTE EN COMBATE!"}
               </h2>
-              <p className="text-sm text-neutral-500 text-pretty max-w-md mx-auto">
+              <p className="text-xs text-zinc-300">
                 {outcome.passed
-                  ? `Precisión rítmica de ${outcome.accuracyPct}% · Puntaje ${outcome.score}`
-                  : "No te preocupes: respira, siente el pulso 1-2-3-4 e inténtalo una vez más."}
+                  ? `Precisión: ${outcome.accuracyPct}% · Puntaje: ${outcome.score} · Combo máx: x${outcome.maxCombo}`
+                  : "Respira con la cuenta 1-2-3-4 y vuelve a la carga."}
               </p>
             </div>
 
-            {/* Premios obtenidos */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-w-lg mx-auto">
-              <div className="rounded-2xl bg-amber-50 border border-amber-200/80 p-3">
-                <div className="text-[11px] font-bold text-amber-700 uppercase">
-                  Monedas
+            {/* Botín ganado */}
+            <div className="grid grid-cols-2 gap-3 max-w-sm mx-auto">
+              <div className="bg-[#27272a] border-2 border-black p-3">
+                <div className="text-[10px] font-black text-emerald-400 uppercase">
+                  Esmeraldas
                 </div>
-                <div className="text-xl font-black text-amber-900">
-                  +{outcome.coinsAwarded} 🪙
+                <div className="text-lg font-black flex items-center justify-center gap-1.5 mt-0.5">
+                  <PixelEmerald size={18} />
+                  <span>+{outcome.coinsAwarded}</span>
                 </div>
               </div>
-              <div className="rounded-2xl bg-violet-50 border border-violet-200/80 p-3">
-                <div className="text-[11px] font-bold text-violet-700 uppercase">
-                  Experiencia
+              <div className="bg-[#27272a] border-2 border-black p-3">
+                <div className="text-[10px] font-black text-lime-400 uppercase">
+                  Orbes XP
                 </div>
-                <div className="text-xl font-black text-violet-900">
+                <div className="text-lg font-black text-lime-300 mt-0.5">
                   +{outcome.xpAwarded} XP
-                </div>
-              </div>
-              <div className="col-span-2 sm:col-span-1 rounded-2xl bg-neutral-100 border border-neutral-200 p-3">
-                <div className="text-[11px] font-bold text-neutral-500 uppercase">
-                  Precisión
-                </div>
-                <div className="text-xl font-black text-neutral-900">
-                  {outcome.accuracyPct}%
                 </div>
               </div>
             </div>
 
-            {/* Nuevo Trofeo Desbloqueado */}
+            {/* Nuevo Botín / Baquetas Desbloqueadas */}
             {outcome.newTrophies.length > 0 && (
-              <div className="rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 p-0.5 max-w-md mx-auto shadow-md">
-                <div className="rounded-[14px] bg-neutral-950 text-white p-4 flex items-center gap-3.5 text-left">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-400/20 flex items-center justify-center text-2xl flex-shrink-0">
-                    {outcome.newTrophies[0].icon}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">
-                      ¡Nuevo Premio Desbloqueado!
-                    </span>
-                    <p className="text-sm font-black text-white">
-                      {outcome.newTrophies[0].title}
-                    </p>
-                    <p className="text-xs text-neutral-300">
-                      {outcome.newTrophies[0].kitUnlock
-                        ? `Sonido desbloqueado: ${outcome.newTrophies[0].kitUnlock.label}`
-                        : outcome.newTrophies[0].description}
-                    </p>
-                  </div>
+              <div className="bg-[#422006] border-4 border-amber-400 p-4 max-w-md mx-auto text-left flex items-center gap-3.5">
+                <VoxelHeroSprite
+                  state="fever"
+                  stickTier={progress.selectedStickTier}
+                  scale={3}
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <span className="text-[10px] font-black uppercase text-amber-300">
+                    ¡COFRE DE JEFE ABIERTO!
+                  </span>
+                  <p className="text-sm font-black text-white">
+                    {outcome.newTrophies[0].title}
+                  </p>
+                  <p className="text-xs text-amber-100">
+                    {outcome.newTrophies[0].description}
+                  </p>
                 </div>
               </div>
             )}
 
-            {/* Acciones */}
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => handleEnterStage(activeStage)}
-                className="w-full sm:w-auto min-h-12 px-5 py-3 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => setOutcome(null)}
+                className="w-full sm:w-auto min-h-12 px-5 py-2.5 bg-[#3f3f46] hover:bg-[#52525b] border-2 border-black text-xs font-black uppercase cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" />
-                {outcome.passed ? "Mejorar estrellas" : "Reintentar ahora"}
+                ↻ Jugar de nuevo
               </button>
 
               {outcome.passed &&
-              nextStageCandidate &&
-              isStageUnlocked(nextStageCandidate, progress) ? (
+              nextCandidate &&
+              isStageUnlocked(nextCandidate, progress) ? (
                 <button
                   type="button"
-                  onClick={() => handleEnterStage(nextStageCandidate)}
-                  className="w-full sm:w-auto min-h-12 px-6 py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                  onClick={() => {
+                    setOutcome(null)
+                    setSelectedWorldId(nextCandidate.worldId)
+                    setSelectedStageId(nextCandidate.id)
+                    setPlayingStage(nextCandidate)
+                  }}
+                  className="w-full sm:w-auto min-h-12 px-6 py-2.5 bg-[#22c55e] hover:bg-[#16a34a] text-black border-2 border-black shadow-[inset_2px_2px_0_#86efac] text-xs font-black uppercase cursor-pointer"
                 >
-                  Siguiente Etapa ({nextStageCandidate.code})
-                  <ChevronRight className="w-4 h-4" />
+                  Siguiente Etapa ({nextCandidate.code}) ▶
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveStage(null)
+                    setPlayingStage(null)
                     setOutcome(null)
                   }}
-                  className="w-full sm:w-auto min-h-12 px-6 py-3 rounded-2xl bg-neutral-900 hover:bg-neutral-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full sm:w-auto min-h-12 px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-black border-2 border-black text-xs font-black uppercase cursor-pointer"
                 >
                   Volver al Mapa
                 </button>
               )}
             </div>
           </div>
-        ) : (activeStage.mode === "RHYTHM_TAP_1PAD" ||
-            activeStage.mode === "RHYTHM_TAP_2PAD" ||
-            (activeStage.mode === "BOSS_MIX" && bossSubPhase === "tap")) &&
-          activeStage.tapChallenge ? (
-          /* MODO TAP EN VIVO (1 o 2 PADS) */
-          <div className="rounded-3xl bg-white border border-neutral-200 shadow-sm p-4 sm:p-6 space-y-4">
-            {activeStage.isBoss && (
-              <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2 text-xs font-black text-rose-800">
-                <Crown className="w-4 h-4 text-rose-600" />
-                <span>FASE FINAL DEL JEFE · Demuestra tu pulso en la batería</span>
-              </div>
-            )}
-            <RhythmTapStage
-              config={activeStage.tapChallenge}
-              rightPiece={selectedKit.rightPiece}
-              leftPiece={selectedKit.leftPiece}
-              latencyOffsetMs={progress.latencyOffsetMs}
-              onFinish={handleTapFinish}
-            />
-          </div>
-        ) : currentQ ? (
-          /* MODO RECONOCIMIENTO DE FIGURAS O DICTADO DE OÍDO */
-          <div className="rounded-3xl bg-white border border-neutral-200 shadow-sm p-5 sm:p-7 space-y-5">
-            {/* Progreso de preguntas + Corazones */}
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex-1 h-2.5 rounded-full bg-neutral-100 overflow-hidden">
-                <div
-                  className="h-full bg-violet-600 rounded-full transition-all duration-300"
-                  style={{
-                    width: `${
-                      ((qIndex + (selectedAnswer !== null ? 1 : 0)) /
-                        Math.max(1, activeStage.questions?.length || 1)) *
-                      100
-                    }%`,
-                  }}
-                />
-              </div>
-              <div className="flex items-center gap-1" aria-label={`${qHearts} vidas`}>
-                {[1, 2, 3].map((h) => (
-                  <Heart
-                    key={h}
-                    className={`w-5 h-5 ${
-                      h <= qHearts
-                        ? "text-rose-500 fill-rose-500"
-                        : "text-neutral-200"
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <span className="text-[11px] font-black uppercase tracking-widest text-neutral-400">
-                Reto {qIndex + 1} de {activeStage.questions?.length || 1}
-              </span>
-              <h2 className="text-lg sm:text-xl font-black text-neutral-900 text-balance">
-                {currentQ.prompt}
-              </h2>
-            </div>
-
-            {/* Estímulo Visual (FIGURE) o Estímulo Auditivo Gretsch (EAR) */}
-            {currentQ.kind === "FIGURE" ? (
-              <div className="rounded-2xl bg-[#FCFBF8] border border-neutral-200/90 p-4 space-y-3">
-                <RhythmFigureSvg
-                  pattern={currentQ.targetPattern}
-                  activeStep={previewStep}
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerPreviewAudio(currentQ.targetPattern, currentQ.bpm, true)
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                    {isPreviewPlaying ? "Sonando…" : "Escuchar cómo suena"}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-2xl bg-neutral-950 text-white p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div
-                    className={`w-12 h-12 rounded-2xl bg-violet-600 flex items-center justify-center flex-shrink-0 ${
-                      isPreviewPlaying ? "animate-pulse scale-105" : ""
-                    }`}
-                  >
-                    <Volume2 className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-black">
-                      {isPreviewPlaying
-                        ? "Escuchando compás en la Gretsch…"
-                        : "Escucha el compás con click en 4/4"}
-                    </p>
-                    <p className="text-xs text-neutral-400">
-                      Puedes repetirlo a velocidad normal o lenta antes de responder.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerPreviewAudio(currentQ.targetPattern, currentQ.bpm, false)
-                    }
-                    className="flex-1 sm:flex-initial min-h-11 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    Escuchar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerPreviewAudio(
-                        currentQ.targetPattern,
-                        Math.round(currentQ.bpm * 0.72),
-                        false
-                      )
-                    }
-                    className="flex-1 sm:flex-initial min-h-11 px-3.5 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-neutral-200 cursor-pointer"
-                  >
-                    🐢 Lento
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Opciones de Respuesta (Texto o Partituras SVG) */}
-            {currentQ.textOptions ? (
-              <div className="space-y-2.5">
-                {currentQ.textOptions.map((opt, idx) => {
-                  const isPicked = selectedAnswer === idx
-                  const isRight = idx === currentQ.correctIndex
-                  let style =
-                    "bg-neutral-50 hover:bg-violet-50/70 border-neutral-200 text-neutral-900"
-                  if (selectedAnswer !== null) {
-                    if (isRight)
-                      style = "bg-emerald-50 border-emerald-500 text-emerald-950"
-                    else if (isPicked)
-                      style = "bg-rose-50 border-rose-400 text-rose-900"
-                    else style = "bg-neutral-50 border-neutral-200 text-neutral-400"
-                  }
-
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={selectedAnswer !== null}
-                      onClick={() => handleQuizAnswer(idx)}
-                      className={`w-full min-h-14 px-4 py-3.5 rounded-2xl border-2 text-left text-sm font-bold flex items-center justify-between gap-3 transition-all cursor-pointer ${style}`}
-                    >
-                      <span>{opt}</span>
-                      {selectedAnswer !== null && isRight && (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                      )}
-                      {selectedAnswer !== null && isPicked && !isRight && (
-                        <XCircle className="w-5 h-5 text-rose-600 flex-shrink-0" />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {currentQ.patternOptions?.map((pat, idx) => {
-                  const isPicked = selectedAnswer === idx
-                  const isRight = idx === currentQ.correctIndex
-                  let borderStyle =
-                    "border-neutral-200 hover:border-violet-400 bg-[#FCFBF8]"
-                  if (selectedAnswer !== null) {
-                    if (isRight) borderStyle = "border-emerald-500 bg-emerald-50/40"
-                    else if (isPicked) borderStyle = "border-rose-400 bg-rose-50/40"
-                    else borderStyle = "border-neutral-200 opacity-50 bg-[#FCFBF8]"
-                  }
-
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={selectedAnswer !== null}
-                      onClick={() => handleQuizAnswer(idx)}
-                      className={`w-full rounded-2xl border-2 p-3 text-left transition-all cursor-pointer ${borderStyle}`}
-                    >
-                      <div className="flex items-center justify-between mb-1 px-1">
-                        <span className="text-[11px] font-black uppercase tracking-wider text-neutral-500">
-                          Partitura {String.fromCharCode(65 + idx)}
-                        </span>
-                        {selectedAnswer !== null && isRight && (
-                          <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-700">
-                            <CheckCircle2 className="w-4 h-4" /> Correcta
-                          </span>
-                        )}
-                        {selectedAnswer !== null && isPicked && !isRight && (
-                          <span className="inline-flex items-center gap-1 text-xs font-black text-rose-600">
-                            <XCircle className="w-4 h-4" /> No coincide
-                          </span>
-                        )}
-                      </div>
-                      <RhythmFigureSvg pattern={pat} compact />
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            {/* Explicación pedagógica + Botón Continuar */}
-            {selectedAnswer !== null && (
-              <div
-                className={`rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                  selectedAnswer === currentQ.correctIndex
-                    ? "bg-emerald-50 border border-emerald-200"
-                    : "bg-amber-50 border border-amber-200"
-                }`}
-              >
-                <div className="space-y-0.5">
-                  <p
-                    className={`text-xs font-black uppercase tracking-wider ${
-                      selectedAnswer === currentQ.correctIndex
-                        ? "text-emerald-700"
-                        : "text-amber-800"
-                    }`}
-                  >
-                    {selectedAnswer === currentQ.correctIndex
-                      ? "¡Exacto!"
-                      : "Tip de lectura"}
-                  </p>
-                  <p className="text-xs sm:text-sm font-semibold text-neutral-800 text-pretty">
-                    {currentQ.explanation}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleQuizNext}
-                  className="min-h-11 px-5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-black whitespace-nowrap cursor-pointer"
-                >
-                  Continuar →
-                </button>
-              </div>
-            )}
-          </div>
+        ) : playingStage.mode === "ECHO_DUEL" && playingStage.echoConfig ? (
+          <VoxelEchoDuelStage
+            arenaImage={stageWorld.arenaImage}
+            config={playingStage.echoConfig}
+            rightPiece={selectedKit.rightPiece}
+            stickTier={progress.selectedStickTier}
+            latencyOffsetMs={progress.latencyOffsetMs}
+            onFinish={handleStageFinish}
+          />
+        ) : playingStage.actionConfig ? (
+          <RhythmTapStage
+            mode={playingStage.mode}
+            isBoss={playingStage.isBoss}
+            arenaImage={stageWorld.arenaImage}
+            config={playingStage.actionConfig}
+            rightPiece={selectedKit.rightPiece}
+            leftPiece={selectedKit.leftPiece}
+            stickTier={progress.selectedStickTier}
+            latencyOffsetMs={progress.latencyOffsetMs}
+            onFinish={handleStageFinish}
+          />
         ) : null}
       </div>
     )
   }
 
   // ==========================================================================
-  // VISTA 2: MAPA DE MUNDOS ESTILO SUPER MARIO + HUD DE GAMIFICACIÓN
+  // OVERWORLD MAP VOXEL ESTILO MINECRAFT DUNGEONS / 8-BIT
   // ==========================================================================
+  const worldUnlocked = totalStars >= currentWorld.requiredStars
+  const stageUnlocked = isStageUnlocked(selectedStage, progress)
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-28 space-y-6">
-      {/* Navegación rápida entre Drum Studio y Aventura Rítmica */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center rounded-2xl bg-neutral-200/70 p-1 text-xs font-black">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 pb-28 space-y-4 font-mono">
+      {/* Barra superior: Switch Drum Studio <-> KhoraCraft + Inventario + Audio */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="inline-flex items-center bg-[#18181b] border-2 border-black p-1 text-xs font-black">
           <Link
             href="/dashboard/practica"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-neutral-600 hover:text-neutral-900 transition-colors"
+            className="px-3 py-1.5 text-zinc-400 hover:text-white transition-colors"
           >
-            <Sliders className="w-3.5 h-3.5" />
-            Drum Studio
+            🎛️ Drum Studio
           </Link>
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-violet-700 shadow-xs">
-            <Gamepad2 className="w-3.5 h-3.5" />
-            Aventura Rítmica
+          <span className="px-3 py-1.5 bg-[#22c55e] text-black border border-black">
+            ⛏️ KhoraCraft Rítmico
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowVault(true)}
-            className="inline-flex items-center gap-1.5 min-h-10 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-black text-amber-900 cursor-pointer"
+            onClick={() => setShowInventory(true)}
+            className="min-h-10 px-3.5 py-1.5 bg-[#854d0e] hover:bg-[#a16207] text-amber-100 border-2 border-black shadow-[inset_2px_2px_0_#ca8a04] text-xs font-black uppercase cursor-pointer"
           >
-            <Trophy className="w-4 h-4 text-amber-600" />
-            Premios ({progress.trophies.length}/{TROPHIES.length})
+            🎒 Inventario ({progress.trophies.length}/{TROPHIES.length})
           </button>
           <button
             type="button"
             onClick={() => setShowCalibration(true)}
             aria-label="Calibrar audio Bluetooth"
-            className="inline-flex items-center gap-1.5 min-h-10 px-3 py-2 rounded-xl bg-white hover:bg-neutral-100 border border-neutral-200 text-xs font-bold text-neutral-700 cursor-pointer"
+            className="min-h-10 px-3 py-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-zinc-200 border-2 border-black text-xs font-black uppercase cursor-pointer"
           >
-            <Settings2 className="w-4 h-4" />
-            <span className="hidden sm:inline">Audio</span>
+            ⚙️ Audio
           </button>
         </div>
       </div>
 
-      {/* HUD Principal del Jugador */}
-      <section className="rounded-3xl bg-neutral-950 text-white p-5 sm:p-6 shadow-md relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-2 max-w-md">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-violet-500/20 border border-violet-400/30 text-[11px] font-black text-violet-300">
-              <span>NIVEL {rank.level}</span>
-              <span>·</span>
-              <span>{rank.title}</span>
+      {/* HOTBAR HUD ESTILO MINECRAFT (Nivel + Barra XP Verde + Estrellas + Esmeraldas + Racha) */}
+      <section className="bg-[#18181b] border-4 border-black shadow-[inset_3px_3px_0_#3f3f46,inset_-3px_-3px_0_#09090b,0_5px_0_#000] p-4 text-white space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="bg-[#27272a] border-2 border-black p-1.5 flex-shrink-0">
+              <VoxelHeroSprite
+                state="idle"
+                stickTier={progress.selectedStickTier}
+                scale={2.6}
+              />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-balance">
-              Khora Rhythm Quest
-            </h1>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-bold text-neutral-400">
-                <span>Progreso al Nivel {rank.level + 1}</span>
-                <span>
-                  {rank.currentLevelXp} / {rank.nextLevelXp} XP
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 bg-lime-400 text-black border border-black text-[11px] font-black">
+                  LV.{rank.level}
+                </span>
+                <span className="text-sm sm:text-base font-black uppercase tracking-tight truncate">
+                  {rank.title}
                 </span>
               </div>
-              <div className="h-2.5 rounded-full bg-neutral-800 overflow-hidden">
+              {/* Barra XP Verde Encantada estilo Minecraft */}
+              <div className="w-52 sm:w-64 h-3 bg-black border-2 border-zinc-600 p-0.5">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-violet-500 to-amber-400 transition-all duration-500"
+                  className="h-full bg-lime-400 transition-all duration-500"
                   style={{
                     width: `${Math.min(
                       100,
@@ -850,37 +489,45 @@ export default function RhythmQuestPage() {
                   }}
                 />
               </div>
+              <div className="text-[10px] text-zinc-400 font-bold">
+                XP {rank.currentLevelXp}/{rank.nextLevelXp} · Equipo:{" "}
+                {
+                  STICK_TIERS.find((s) => s.id === progress.selectedStickTier)
+                    ?.label
+                }
+              </div>
             </div>
           </div>
 
-          {/* Contadores Arcade: Estrellas, Monedas, Racha */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-2xl bg-neutral-900 border border-neutral-800 px-3.5 py-3 text-center">
-              <div className="text-lg sm:text-xl font-black text-amber-400 flex items-center justify-center gap-1">
-                <Star className="w-4 h-4 fill-amber-400" />
-                <span>{totalStars}</span>
-                <span className="text-xs text-neutral-500">/{MAX_STARS_TOTAL}</span>
+          {/* Slots de Hotbar (Estrellas, Esmeraldas, Racha) */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="bg-[#27272a] border-2 border-black shadow-[inset_2px_2px_0_#52525b] px-3 py-2 text-center">
+              <div className="flex items-center justify-center gap-1 text-sm sm:text-base font-black text-amber-300">
+                <PixelStar filled size={16} />
+                <span>
+                  {totalStars}/{MAX_STARS_TOTAL}
+                </span>
               </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              <div className="text-[10px] text-zinc-400 uppercase font-bold">
                 Estrellas
               </div>
             </div>
 
-            <div className="rounded-2xl bg-neutral-900 border border-neutral-800 px-3.5 py-3 text-center">
-              <div className="text-lg sm:text-xl font-black text-amber-300">
-                🪙 {progress.coins}
+            <div className="bg-[#27272a] border-2 border-black shadow-[inset_2px_2px_0_#52525b] px-3 py-2 text-center">
+              <div className="flex items-center justify-center gap-1 text-sm sm:text-base font-black text-emerald-400">
+                <PixelEmerald size={16} />
+                <span>{progress.coins}</span>
               </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                Monedas
+              <div className="text-[10px] text-zinc-400 uppercase font-bold">
+                Esmeraldas
               </div>
             </div>
 
-            <div className="rounded-2xl bg-neutral-900 border border-neutral-800 px-3.5 py-3 text-center">
-              <div className="text-lg sm:text-xl font-black text-orange-400 flex items-center justify-center gap-1">
-                <Flame className="w-4 h-4 fill-orange-400" />
-                <span>{progress.streakDays}d</span>
+            <div className="bg-[#27272a] border-2 border-black shadow-[inset_2px_2px_0_#52525b] px-3 py-2 text-center">
+              <div className="text-sm sm:text-base font-black text-orange-400">
+                🔥 {progress.streakDays}D
               </div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              <div className="text-[10px] text-zinc-400 uppercase font-bold">
                 Racha
               </div>
             </div>
@@ -888,216 +535,291 @@ export default function RhythmQuestPage() {
         </div>
       </section>
 
-      {/* Mapa de 4 Mundos Progresivos estilo Super Mario World */}
-      <div className="space-y-6">
-        {RHYTHM_WORLDS.map((world) => {
-          const worldUnlocked = totalStars >= world.requiredStars
-          const worldStars = world.stages.reduce(
+      {/* SELECTOR DE LOS 4 MUNDOS VOXEL (Biomas) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {RHYTHM_WORLDS.map((w) => {
+          const unlocked = totalStars >= w.requiredStars
+          const active = w.id === currentWorld.id
+          const wStars = w.stages.reduce(
             (acc, s) => acc + (progress.stageStars[s.id] || 0),
             0
           )
-          const worldMaxStars = world.stages.length * 3
-
           return (
-            <section
-              key={world.id}
-              className={`rounded-3xl border overflow-hidden transition-opacity ${
-                worldUnlocked
-                  ? "bg-white border-neutral-200/90 shadow-xs"
-                  : "bg-neutral-100/80 border-neutral-200/70 opacity-85"
+            <button
+              key={w.id}
+              type="button"
+              onClick={() => handleSelectWorldTab(w.id)}
+              className={`min-h-12 px-3 py-2 border-4 border-black text-left transition-transform cursor-pointer ${
+                active
+                  ? "bg-amber-400 text-black -translate-y-0.5 shadow-[inset_2px_2px_0_#fef08a,0_4px_0_#000]"
+                  : unlocked
+                    ? "bg-[#27272a] hover:bg-[#3f3f46] text-white shadow-[inset_2px_2px_0_#52525b]"
+                    : "bg-[#18181b] text-zinc-500"
               }`}
             >
-              {/* Banner del Mundo */}
-              <div
-                className={`bg-gradient-to-r ${world.themeGradient} text-white px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-2xl shadow-inner">
-                    {world.badgeEmoji}
-                  </span>
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-black tracking-tight">
-                      {world.name}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-white/90 font-medium">
-                      {world.subtitle}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 self-start sm:self-center">
-                  {worldUnlocked ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/25 text-xs font-black">
-                      <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
-                      {worldStars} / {worldMaxStars}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/35 text-xs font-black">
-                      <Lock className="w-3.5 h-3.5" />
-                      Requiere {world.requiredStars} ⭐
-                    </span>
-                  )}
-                </div>
+              <div className="flex items-center justify-between gap-1 text-xs font-black uppercase">
+                <span className="truncate">{w.shortName}</span>
+                <span>{unlocked ? `${wStars}/12⭐` : `🔒${w.requiredStars}⭐`}</span>
               </div>
+            </button>
+          )
+        })}
+      </div>
 
-              {/* Camino de 4 Nodos Conectados (Etapa 1 -> 2 -> 3 -> 👑 Jefe 4) */}
-              <div className="p-5 sm:p-6 relative">
-                {/* Línea punteada horizontal conectora en desktop */}
+      {/* MAPA VOXEL ISOMÉTRICO INTERACTIVO 16:9 CON PERSONAJE CAMINANDO */}
+      <section className="bg-[#18181b] border-4 border-black shadow-[0_7px_0_#000] overflow-hidden">
+        {/* Título del Mundo */}
+        <div className="px-4 py-2.5 bg-[#09090b] border-b-4 border-black flex flex-wrap items-center justify-between gap-2 text-white">
+          <div>
+            <h2 className="text-sm sm:text-base font-black uppercase tracking-wide text-amber-300">
+              {currentWorld.name}
+            </h2>
+            <p className="text-xs text-zinc-400">{currentWorld.subtitle}</p>
+          </div>
+          {!worldUnlocked && (
+            <span className="px-2.5 py-1 bg-rose-950 border-2 border-rose-500 text-rose-200 text-xs font-black">
+              🔒 Consigue {currentWorld.requiredStars} ⭐ para desbloquear este mundo
+            </span>
+          )}
+        </div>
+
+        {/* Lienzo 16:9 del Mapa Voxel con Nodos de Piedra, Jefe en el Castillo y Héroe Animado */}
+        <div
+          className="relative w-full aspect-[16/10] sm:aspect-video bg-zinc-950 overflow-hidden select-none"
+          style={{
+            backgroundImage: `url(${currentWorld.mapImage})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            imageRendering: "pixelated",
+          }}
+        >
+          {!worldUnlocked && (
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-[1px] z-10 pointer-events-none" />
+          )}
+
+          {/* Nodos de Etapa colocados exactamente sobre las 4 plataformas del mapa voxel */}
+          {currentWorld.stages.map((st) => {
+            const unlocked = isStageUnlocked(st, progress)
+            const stars = progress.stageStars[st.id] || 0
+            const isSelected = selectedStage.id === st.id
+
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => handleMapNodeClick(st)}
+                style={{
+                  left: `${st.mapPos.xPct}%`,
+                  top: `${st.mapPos.yPct}%`,
+                }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center group cursor-pointer transition-transform ${
+                  isSelected ? "scale-110 z-30" : "hover:scale-105"
+                }`}
+              >
+                {/* Jefe Pixel custodiando la entrada de la fortaleza en la etapa X-4 */}
+                {st.isBoss && (
+                  <div className="mb-1 pointer-events-none animate-bounce">
+                    <VoxelEnemySprite kind={currentWorld.bossKind} scale={2.5} />
+                  </div>
+                )}
+
+                {/* Placa de bloque estilo Minecraft */}
                 <div
-                  className="hidden lg:block absolute left-16 right-16 top-[4.25rem] h-1 border-t-4 border-dashed border-neutral-200 pointer-events-none"
-                  aria-hidden="true"
-                />
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative z-10">
-                  {world.stages.map((stage) => {
-                    const unlocked = isStageUnlocked(stage, progress)
-                    const stars = progress.stageStars[stage.id] || 0
-                    const isNextHere = nextSuggestedStageId === stage.id
-                    const badge = getModeBadge(stage.mode)
-                    const BadgeIcon = badge.icon
-
-                    return (
-                      <button
-                        key={stage.id}
-                        type="button"
-                        disabled={!unlocked}
-                        onClick={() => unlocked && handleEnterStage(stage)}
-                        className={`group relative rounded-2xl border-2 p-4 text-left flex flex-col justify-between gap-3 transition-all ${
-                          !unlocked
-                            ? "bg-neutral-50 border-neutral-200/80 text-neutral-400 cursor-not-allowed"
-                            : isNextHere
-                              ? "bg-white border-violet-500 shadow-md shadow-violet-500/10 hover:-translate-y-0.5 cursor-pointer"
-                              : stars > 0
-                                ? "bg-white border-neutral-200 hover:border-violet-400 hover:-translate-y-0.5 cursor-pointer"
-                                : "bg-white border-neutral-300 hover:border-violet-400 cursor-pointer"
+                  className={`min-w-[54px] min-h-[44px] px-2.5 py-1 border-3 border-black flex flex-col items-center justify-center font-black shadow-[0_4px_0_#000] ${
+                    !unlocked
+                      ? "bg-zinc-800/95 text-zinc-400"
+                      : st.isBoss
+                        ? "bg-rose-600 text-white shadow-[inset_2px_2px_0_#fda4af,0_4px_0_#000]"
+                        : isSelected
+                          ? "bg-amber-400 text-black shadow-[inset_2px_2px_0_#fef9c3,0_4px_0_#000]"
+                          : stars > 0
+                            ? "bg-emerald-600 text-white shadow-[inset_2px_2px_0_#86efac,0_4px_0_#000]"
+                            : "bg-violet-600 text-white"
+                  }`}
+                >
+                  <span className="text-xs leading-none">
+                    {!unlocked ? "🔒" : st.isBoss ? `👑 ${st.code}` : st.code}
+                  </span>
+                  <div className="flex items-center gap-0.5 mt-1">
+                    {[1, 2, 3].map((n) => (
+                      <span
+                        key={n}
+                        className={`text-[10px] leading-none ${
+                          stars >= n ? "text-yellow-300" : "text-black/40"
                         }`}
                       >
-                        {/* Indicador saltarín "¡JUGAR!" en la etapa actual */}
-                        {isNextHere && (
-                          <span className="absolute -top-3 right-3 px-2.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black uppercase tracking-wider shadow animate-bounce">
-                            ¡Tu turno!
-                          </span>
-                        )}
+                        ★
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </button>
+            )
+          })}
 
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            {/* Medallón circular estilo nodo de Mario */}
-                            <div
-                              className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-sm shadow-xs ${
-                                !unlocked
-                                  ? "bg-neutral-200 text-neutral-400"
-                                  : stage.isBoss
-                                    ? "bg-rose-600 text-white"
-                                    : stars === 3
-                                      ? "bg-amber-400 text-neutral-950"
-                                      : "bg-neutral-900 text-white group-hover:bg-violet-600 transition-colors"
-                              }`}
-                            >
-                              {!unlocked ? (
-                                <Lock className="w-4 h-4" />
-                              ) : stage.isBoss ? (
-                                <Crown className="w-5 h-5" />
-                              ) : (
-                                stage.code
-                              )}
-                            </div>
+          {/* AVATAR DEL HÉROE VOXEL CAMINANDO FÍSICAMENTE ENTRE PLATAFORMAS */}
+          {worldUnlocked && (
+            <div
+              className="absolute z-30 pointer-events-none transition-all duration-500 ease-out"
+              style={{
+                left: `${selectedStage.mapPos.xPct}%`,
+                top: `${Math.max(14, selectedStage.mapPos.yPct - 13)}%`,
+                transform: "translate(-50%, -50%)",
+              }}
+            >
+              <div className="animate-bounce">
+                <VoxelHeroSprite
+                  state="idle"
+                  stickTier={progress.selectedStickTier}
+                  scale={3.1}
+                />
+              </div>
+            </div>
+          )}
+        </div>
 
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black ${
-                                unlocked
-                                  ? badge.color
-                                  : "bg-neutral-200/70 text-neutral-500"
-                              }`}
-                            >
-                              <BadgeIcon className="w-3 h-3" />
-                              {badge.label}
-                            </span>
-                          </div>
+        {/* PANEL INFERIOR DE MISIÓN SELECCIONADA + BOTÓN "¡JUGAR ETAPA!" */}
+        <div className="p-4 bg-[#27272a] border-t-4 border-black text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="bg-[#18181b] border-2 border-amber-400 p-1 flex-shrink-0 hidden sm:block">
+              <SenseiArnaldoPixelAvatar size={46} />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 bg-black border border-zinc-600 text-[11px] font-black text-amber-300 uppercase">
+                  Etapa {selectedStage.code}
+                </span>
+                <span className="px-2 py-0.5 bg-violet-950 border border-violet-500 text-[11px] font-black text-violet-200 uppercase">
+                  {getModeLabel(selectedStage.mode)}
+                </span>
+                <span className="text-[11px] font-black text-emerald-400">
+                  +{selectedStage.rewardCoins} 💎
+                </span>
+              </div>
+              <h3 className="text-base font-black text-white">
+                {selectedStage.title}
+              </h3>
+              <p className="text-xs text-zinc-300 text-pretty">
+                {selectedStage.subtitle}
+              </p>
+            </div>
+          </div>
 
-                          <div>
-                            <h3 className="text-sm font-black text-neutral-900 leading-snug">
-                              {stage.title}
-                            </h3>
-                            <p className="text-xs text-neutral-500 mt-0.5 line-clamp-2">
-                              {stage.subtitle}
-                            </p>
+          <button
+            type="button"
+            disabled={!stageUnlocked}
+            onClick={() => {
+              if (!stageUnlocked) return
+              setOutcome(null)
+              setPlayingStage(selectedStage)
+            }}
+            className={`w-full sm:w-auto min-h-14 px-6 py-3 border-4 border-black font-black text-sm uppercase whitespace-nowrap transition-transform ${
+              stageUnlocked
+                ? "bg-[#22c55e] hover:bg-[#16a34a] active:translate-y-0.5 text-black shadow-[inset_3px_3px_0_#86efac,inset_-3px_-3px_0_#14532d,0_4px_0_#000] cursor-pointer"
+                : "bg-zinc-800 text-zinc-500 cursor-not-allowed"
+            }`}
+          >
+            {stageUnlocked ? "▶ ¡Entrar a Jugar!" : "🔒 Bloqueada"}
+          </button>
+        </div>
+      </section>
+
+      {/* MODAL INVENTARIO MINECRAFT: BAQUETAS VOXEL, KITS GRETSCH Y TROFEOS */}
+      {showInventory && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setShowInventory(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-[#27272a] border-4 border-black shadow-[0_10px_0_#000] text-white max-h-[86vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#18181b] border-b-4 border-black flex items-center justify-between">
+              <h2 className="text-sm sm:text-base font-black uppercase text-amber-300">
+                🎒 Cofre de Inventario y Premios
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowInventory(false)}
+                aria-label="Cerrar inventario"
+                className="px-2.5 py-1 bg-rose-600 border-2 border-black text-xs font-black cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-6">
+              {/* Baquetas equipables que cambian el sprite del jugador */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-black uppercase text-zinc-400">
+                  1. Baquetas de tu Personaje
+                </h3>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {STICK_TIERS.map((st) => {
+                    const unlocked =
+                      !st.requiredTrophy ||
+                      progress.trophies.includes(st.requiredTrophy)
+                    const active = progress.selectedStickTier === st.id
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          if (!unlocked) return
+                          persistProgress((prev) => ({
+                            ...prev,
+                            selectedStickTier: st.id,
+                          }))
+                          playArcadeSfx("coin")
+                          toast.success(`Equipado: ${st.label}`)
+                        }}
+                        className={`p-3 border-2 border-black text-left flex items-center justify-between gap-2 ${
+                          !unlocked
+                            ? "bg-zinc-900 text-zinc-600 cursor-not-allowed"
+                            : active
+                              ? "bg-amber-400 text-black cursor-pointer"
+                              : "bg-[#18181b] hover:bg-zinc-800 text-white cursor-pointer"
+                        }`}
+                      >
+                        <div>
+                          <div className="text-xs font-black">{st.label}</div>
+                          <div className="text-[10px] opacity-80">
+                            {!unlocked
+                              ? "🔒 Derrota al Jefe"
+                              : active
+                                ? "Equipado"
+                                : "Equipar"}
                           </div>
                         </div>
-
-                        {/* Estrellas ganadas de la etapa + recompensa */}
-                        <div className="pt-2 border-t border-neutral-100 flex items-center justify-between">
-                          <div className="flex items-center gap-1">
-                            {[1, 2, 3].map((n) => (
-                              <Star
-                                key={n}
-                                className={`w-4 h-4 ${
-                                  stars >= n
-                                    ? "text-amber-400 fill-amber-400"
-                                    : "text-neutral-200 fill-neutral-200"
-                                }`}
-                              />
-                            ))}
-                          </div>
-                          <span className="text-[11px] font-black text-neutral-400">
-                            +{stage.rewardCoins} 🪙
-                          </span>
-                        </div>
+                        <span
+                          className="w-4 h-4 border border-black inline-block flex-shrink-0"
+                          style={{ backgroundColor: st.colorHex }}
+                        />
                       </button>
                     )
                   })}
                 </div>
               </div>
-            </section>
-          )
-        })}
-      </div>
 
-      {/* MODAL: VITRINA DE PREMIOS Y SONIDOS DESBLOQUEABLES */}
-      {showVault && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setShowVault(false)}
-        >
-          <div
-            className="w-full max-w-xl rounded-3xl bg-white border border-neutral-200 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 bg-neutral-950 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Trophy className="w-5 h-5 text-amber-400" />
-                <h2 className="text-base font-black">
-                  Vitrina de Trofeos y Kits Gretsch
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowVault(false)}
-                aria-label="Cerrar vitrina"
-                className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-6">
-              {/* Selector de Kit de Sonido para los niveles Tap */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-widest text-neutral-400">
-                  Tu Sonido Activo para Niveles Tap
+              {/* Kits de Batería Real Gretsch */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-black uppercase text-zinc-400">
+                  2. Sonidos de Batería Gretsch
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {AVAILABLE_KITS.map((kit) => {
-                    const isUnlocked =
+                    const unlocked =
                       !kit.requiredTrophy ||
                       progress.trophies.includes(kit.requiredTrophy)
-                    const isSelected = selectedKit.id === kit.id
+                    const active = selectedKit.id === kit.id
                     return (
                       <button
                         key={kit.id}
                         type="button"
-                        disabled={!isUnlocked}
+                        disabled={!unlocked}
                         onClick={() => {
-                          if (!isUnlocked) return
+                          if (!unlocked) return
                           persistProgress((prev) => ({
                             ...prev,
                             selectedKitId: kit.id,
@@ -1105,62 +827,52 @@ export default function RhythmQuestPage() {
                           playArcadeSfx("coin")
                           toast.success(`Sonido activo: ${kit.label}`)
                         }}
-                        className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between gap-2 transition-all ${
-                          !isUnlocked
-                            ? "bg-neutral-50 border-neutral-200 text-neutral-400 cursor-not-allowed"
-                            : isSelected
-                              ? "bg-violet-50 border-violet-600 text-violet-950 cursor-pointer"
-                              : "bg-white border-neutral-200 hover:border-violet-300 cursor-pointer"
+                        className={`p-3 border-2 border-black text-left ${
+                          !unlocked
+                            ? "bg-zinc-900 text-zinc-600 cursor-not-allowed"
+                            : active
+                              ? "bg-emerald-400 text-black cursor-pointer"
+                              : "bg-[#18181b] hover:bg-zinc-800 text-white cursor-pointer"
                         }`}
                       >
-                        <div>
-                          <p className="text-xs font-black">{kit.label}</p>
-                          <p className="text-[11px] text-neutral-500">
-                            {isUnlocked
-                              ? isSelected
-                                ? "Equipado ahora"
-                                : "Toca para equipar"
-                              : "Derrota al Jefe del mundo"}
-                          </p>
+                        <div className="text-xs font-black">{kit.label}</div>
+                        <div className="text-[10px] opacity-80">
+                          {!unlocked
+                            ? "🔒 Recompensa de Jefe"
+                            : active
+                              ? "Activo ahora"
+                              : "Usar este kit"}
                         </div>
-                        {!isUnlocked ? (
-                          <Lock className="w-4 h-4 flex-shrink-0" />
-                        ) : isSelected ? (
-                          <CheckCircle2 className="w-4 h-4 text-violet-600 flex-shrink-0" />
-                        ) : null}
                       </button>
                     )
                   })}
                 </div>
               </div>
 
-              {/* Colección de Medallas y Trofeos */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-black uppercase tracking-widest text-neutral-400">
-                  Trofeos de la Aventura ({progress.trophies.length}/{TROPHIES.length})
+              {/* Trofeos de Jefes */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-black uppercase text-zinc-400">
+                  3. Reliquias y Trofeos ({progress.trophies.length}/
+                  {TROPHIES.length})
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {TROPHIES.map((tr) => {
                     const owned = progress.trophies.includes(tr.id)
                     return (
                       <div
                         key={tr.id}
-                        className={`rounded-2xl border p-3.5 flex items-start gap-3 ${
+                        className={`p-3 border-2 border-black ${
                           owned
-                            ? "bg-amber-50/60 border-amber-200"
-                            : "bg-neutral-50 border-neutral-200 opacity-60"
+                            ? "bg-[#18181b] text-white"
+                            : "bg-zinc-900/70 text-zinc-500"
                         }`}
                       >
-                        <div className="w-11 h-11 rounded-2xl bg-white border border-neutral-200 flex items-center justify-center text-xl flex-shrink-0">
-                          {owned ? tr.icon : "🔒"}
+                        <div className="text-xs font-black text-amber-300">
+                          {owned ? "🏆 " : "🔒 "}
+                          {tr.title}
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-neutral-900">
-                            {tr.title}
-                          </p>
-                          <p className="text-[11px] text-neutral-500 leading-snug mt-0.5">
-                            {tr.description}
-                          </p>
+                        <div className="text-[11px] mt-0.5 leading-snug">
+                          {tr.description}
                         </div>
                       </div>
                     )
@@ -1172,45 +884,44 @@ export default function RhythmQuestPage() {
         </div>
       )}
 
-      {/* MODAL: CALIBRACIÓN DE LATENCIA BLUETOOTH */}
+      {/* MODAL CALIBRACIÓN BLUETOOTH */}
       {showCalibration && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
           onClick={() => setShowCalibration(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl bg-white border border-neutral-200 shadow-2xl p-6 space-y-4"
+            className="w-full max-w-md bg-[#27272a] border-4 border-black shadow-[0_10px_0_#000] p-5 text-white space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-violet-600" />
-                <h2 className="text-base font-black text-neutral-900">
-                  Calibración de Audio (Audífonos)
-                </h2>
-              </div>
+              <h2 className="text-sm font-black uppercase text-amber-300">
+                ⚙️ Calibración Bluetooth
+              </h2>
               <button
                 type="button"
                 onClick={() => setShowCalibration(false)}
                 aria-label="Cerrar calibración"
-                className="w-8 h-8 rounded-lg bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center cursor-pointer"
+                className="px-2.5 py-1 bg-rose-600 border-2 border-black text-xs font-black cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                ✕
               </button>
             </div>
 
-            <p className="text-xs text-neutral-600 leading-relaxed text-pretty">
-              Si juegas con parlante del celular o audífonos con cable, déjalo en{" "}
-              <strong>0 ms</strong>. Si usas audífonos Bluetooth (como AirPods) y sientes que
-              el juego te marca &ldquo;Un pelo tarde&rdquo;, súbelo a{" "}
-              <strong>+60 ms o +100 ms</strong>.
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Con parlante del celular o audífonos con cable déjalo en{" "}
+              <strong>0 ms</strong>. Si usas AirPods / Bluetooth, súbelo a{" "}
+              <strong>+80 ms</strong> para compensar el retardo inalámbrico.
             </p>
 
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between text-xs font-black">
-                <span className="text-neutral-500">Compensación Bluetooth</span>
-                <span className="text-violet-700 tabular-nums">
-                  {progress.latencyOffsetMs > 0 ? `+${progress.latencyOffsetMs}` : progress.latencyOffsetMs} ms
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs font-black">
+                <span>Compensación</span>
+                <span className="text-lime-400">
+                  {progress.latencyOffsetMs > 0
+                    ? `+${progress.latencyOffsetMs}`
+                    : progress.latencyOffsetMs}{" "}
+                  ms
                 </span>
               </div>
               <input
@@ -1219,30 +930,32 @@ export default function RhythmQuestPage() {
                 max={180}
                 step={10}
                 value={progress.latencyOffsetMs}
-                onChange={(e) => {
-                  const val = Number(e.target.value)
-                  persistProgress((prev) => ({ ...prev, latencyOffsetMs: val }))
-                }}
-                className="w-full accent-violet-600 cursor-pointer"
+                onChange={(e) =>
+                  persistProgress((prev) => ({
+                    ...prev,
+                    latencyOffsetMs: Number(e.target.value),
+                  }))
+                }
+                className="w-full accent-lime-400 cursor-pointer"
               />
-              <div className="flex justify-between text-[11px] font-bold text-neutral-400">
+              <div className="flex justify-between text-[11px] font-black text-zinc-400">
                 <button
                   type="button"
                   onClick={() =>
                     persistProgress((prev) => ({ ...prev, latencyOffsetMs: 0 }))
                   }
-                  className="hover:text-neutral-900 cursor-pointer"
+                  className="hover:text-white cursor-pointer"
                 >
-                  0 ms (Parlante / Cable)
+                  [ 0 ms Cable / Parlante ]
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     persistProgress((prev) => ({ ...prev, latencyOffsetMs: 85 }))
                   }
-                  className="hover:text-violet-700 cursor-pointer"
+                  className="hover:text-lime-300 cursor-pointer"
                 >
-                  +85 ms (AirPods / Bluetooth)
+                  [ +85 ms Bluetooth ]
                 </button>
               </div>
             </div>
