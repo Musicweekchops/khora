@@ -39,17 +39,15 @@ const MAX_STARS_TOTAL = RHYTHM_WORLDS.reduce(
   0
 )
 
-function getModeLabel(mode: GameMode) {
-  switch (mode) {
-    case "FIGURE_MINE":
-      return "⛏️ Mina + TNT"
-    case "ECHO_DUEL":
-      return "🦜 Duelo Eco"
-    case "VOXEL_COMBAT":
-      return "⚔️ Combate"
-    case "BOSS_BATTLE":
-      return "👑 Jefe Final"
-  }
+function getModeLabel(stage: StageDefinition) {
+  if (stage.mode === "ECHO_DUEL") return "🦜 Duelo Eco"
+  const lanes = stage.actionConfig?.threePads
+    ? "3 Carriles"
+    : stage.actionConfig?.twoPads
+      ? "2 Carriles"
+      : "1 Carril"
+  if (stage.isBoss) return `👑 Jefe · ${lanes}`
+  return `🎸 Guitar Hero · ${lanes}`
 }
 
 interface StageOutcome {
@@ -690,7 +688,7 @@ export default function RhythmQuestPage() {
                   Etapa {selectedStage.code}
                 </span>
                 <span className="px-2 py-0.5 bg-violet-950 border border-violet-500 text-[11px] font-black text-violet-200 uppercase">
-                  {getModeLabel(selectedStage.mode)}
+                  {getModeLabel(selectedStage)}
                 </span>
                 <span className="text-[11px] font-black text-emerald-400">
                   +{selectedStage.rewardCoins} 💎
