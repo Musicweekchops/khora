@@ -1097,17 +1097,40 @@ export function RhythmTapStage({
         )}
       </div>
 
-      {/* 4. Consejo del Sensei (en espera) o Botones Guitar Hero alineados 1:1 bajo cada carril */}
+      {/* 4. Guía 1-2-3 + Consejo del Sensei (en espera) o Botones Guitar Hero alineados 1:1 */}
       {phase === "ready" ? (
         <div className="space-y-2.5">
-          <div className="bg-[#27272a] border-4 border-black p-3 text-white flex items-center gap-3">
-            <div className="bg-[#18181b] border-2 border-amber-400 p-1 flex-shrink-0">
-              <SenseiArnaldoPixelAvatar size={46} />
+          <div className="bg-[#18181b] border-4 border-black p-3 text-white space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div className="bg-[#27272a] border-2 border-black p-2.5">
+                <div className="text-amber-300 font-black">1️⃣ MIRA ARRIBA</div>
+                <p className="text-zinc-300 mt-0.5">
+                  La partitura avanza continua (puedes escucharla antes con 🔊).
+                </p>
+              </div>
+              <div className="bg-[#27272a] border-2 border-black p-2.5">
+                <div className="text-cyan-300 font-black">2️⃣ TOCA EN EL ANILLO</div>
+                <p className="text-zinc-300 mt-0.5">
+                  Golpea el carril del mismo color justo cuando la gema entre abajo.
+                </p>
+              </div>
+              <div className="bg-[#27272a] border-2 border-black p-2.5">
+                <div className="text-rose-400 font-black">3️⃣ ESQUIVA EL TNT</div>
+                <p className="text-zinc-300 mt-0.5">
+                  Si baja un bloque rojo <strong>TNT 𝄽</strong> es silencio: ¡no toques!
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-zinc-100 leading-relaxed text-pretty">
-              <strong className="text-amber-300">Sensei Arnaldo:</strong>{" "}
-              {config.senseiTip}
-            </p>
+
+            <div className="bg-[#27272a] border-2 border-amber-400/60 p-2.5 flex items-center gap-3">
+              <div className="bg-[#18181b] border-2 border-amber-400 p-1 flex-shrink-0">
+                <SenseiArnaldoPixelAvatar size={42} />
+              </div>
+              <p className="text-xs text-zinc-100 leading-relaxed text-pretty">
+                <strong className="text-amber-300">Sensei Arnaldo:</strong>{" "}
+                {config.senseiTip}
+              </p>
+            </div>
           </div>
 
           <button

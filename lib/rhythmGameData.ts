@@ -3,20 +3,36 @@
 import { drumAudioEngine, type DrumPiece } from "@/lib/drumAudioEngine"
 import type { VoxelEnemyKind } from "@/components/rhythm-game/VoxelPixelArt"
 
+/**
+ * ESTRUCTURA PEDAGÓGICA CLARA DE 4 PASOS EN CADA MUNDO:
+ * - Paso 1 (X-1): EAR_QUEST -> Escucha el ritmo y elige la partitura escrita correcta (3 pergaminos)
+ * - Paso 2 (X-2): ECHO_DUEL -> Línea visual de 8 tiempos (Escucha 4 tiempos rojos -> Repite 4 tiempos verdes)
+ * - Paso 3 (X-3): GUITAR_HERO -> Pista 3D Guitar Hero con cinta de partitura continua arriba
+ * - Paso 4 (X-4): BOSS_BATTLE -> Rompe el escudo a oído + Duelo Guitar Hero -> ¡Abre el Portal al siguiente Mundo!
+ */
 export type GameMode =
-  | "FIGURE_MINE"
+  | "EAR_QUEST"
   | "ECHO_DUEL"
-  | "VOXEL_COMBAT"
+  | "GUITAR_HERO"
   | "BOSS_BATTLE"
 
 export interface RhythmPattern16 {
-  snare: number[] // 16 pasos: Carril Caja (Ámbar/Rojo)
-  kick?: number[] // 16 pasos: Carril Bombo (Azul)
-  tom?: number[] // 16 pasos: Carril Tom/Plato (Verde en modo 3 carriles Guitar Hero)
-  hihat?: number[] // 16 pasos: acompañamiento
-  /** Pasos (0..15) con Mina TNT en silencio (¡no tocar!) */
+  snare: number[]
+  kick?: number[]
+  tom?: number[]
+  hihat?: number[]
   tntRests?: number[]
   sticking?: string[]
+}
+
+export interface EarQuestQuestion {
+  id: string
+  prompt: string
+  bpm: number
+  targetPattern: RhythmPattern16
+  options: [RhythmPattern16, RhythmPattern16, RhythmPattern16]
+  correctIndex: 0 | 1 | 2
+  explanation: string
 }
 
 export interface ActionStageConfig {
@@ -42,8 +58,9 @@ export interface EchoDuelConfig {
 export interface StageDefinition {
   id: string
   worldId: number
-  stageNum: number
+  stageNum: number // 1, 2, 3, 4
   code: string
+  stepLabel: string // ej: "Paso 1 · Oído"
   title: string
   subtitle: string
   mode: GameMode
@@ -52,8 +69,14 @@ export interface StageDefinition {
   rewardCoins: number
   rewardXp: number
   unlocksTrophyId?: string
-  actionConfig?: ActionStageConfig
+  earConfig?: {
+    enemyKind: VoxelEnemyKind
+    enemyName: string
+    senseiTip: string
+    questions: EarQuestQuestion[]
+  }
   echoConfig?: EchoDuelConfig
+  actionConfig?: ActionStageConfig
 }
 
 export interface WorldDefinition {
@@ -65,7 +88,8 @@ export interface WorldDefinition {
   arenaImage: string
   borderHex: string
   accentHex: string
-  requiredStars: number
+  /** Si es > 1, se desbloquea automáticamente apenas vences al Jefe del mundo anterior */
+  unlockAfterBossStageId: string | null
   bossKind: VoxelEnemyKind
   stages: StageDefinition[]
 }
@@ -100,14 +124,14 @@ export interface PlayerProgress {
 export const TROPHIES: TrophyDefinition[] = [
   {
     id: "trophy-first-beat",
-    title: "Minero del Pulso",
-    description: "Superaste tu primera pista Guitar Hero respetando los silencios TNT.",
+    title: "Oído de Bronce",
+    description: "Completaste tu primer desafío auditivo reconociendo partituras reales.",
     worldId: 1,
   },
   {
     id: "trophy-world-1",
     title: "Núcleo de Redstone",
-    description: "Derrotaste al Golem de Redstone. ¡Desbloquea Baquetas de Hierro y Tom Gretsch!",
+    description: "Derrotaste al Golem del Mundo 1. ¡Desbloquea Mundo 2, Baquetas de Hierro y Tom Gretsch!",
     worldId: 1,
     stickTierUnlock: "iron",
     kitUnlock: {
@@ -120,7 +144,7 @@ export const TROPHIES: TrophyDefinition[] = [
   {
     id: "trophy-world-2",
     title: "Tridente del Contratiempo",
-    description: "Venciste al Guardián Abisal dominando los golpes sincopados en el '&'.",
+    description: "Venciste al Guardián Abisal del Mundo 2. ¡Desbloquea Mundo 3 y Ride Gretsch!",
     worldId: 2,
     kitUnlock: {
       id: "ride-kick",
@@ -132,7 +156,7 @@ export const TROPHIES: TrophyDefinition[] = [
   {
     id: "trophy-world-3",
     title: "Llama de Diamante",
-    description: "Derrotaste al Rey Blaze con semicorcheas y galopas. ¡Desbloquea Baquetas de Diamante!",
+    description: "Derrotaste al Rey Blaze del Mundo 3. ¡Desbloquea Mundo 4 y Baquetas de Diamante!",
     worldId: 3,
     stickTierUnlock: "diamond",
     kitUnlock: {
@@ -145,14 +169,14 @@ export const TROPHIES: TrophyDefinition[] = [
   {
     id: "trophy-world-4",
     title: "Corona Ender Gretsch",
-    description: "Conquistaste los 3 carriles Guitar Hero del Dragón del Groove. ¡Baquetas Netherite!",
+    description: "Conquistaste los 4 Mundos de KhoraCraft. ¡Desbloquea Baquetas Netherite!",
     worldId: 4,
     stickTierUnlock: "netherite",
   },
   {
     id: "trophy-perfect-star",
     title: "Encantamiento Perfecto",
-    description: "Lograste 3 estrellas doradas perfectas en una pista.",
+    description: "Lograste 3 estrellas doradas perfectas en una etapa.",
     worldId: 1,
   },
 ]
@@ -250,22 +274,23 @@ function p16(activeIndices: number[]): number[] {
 }
 
 // ============================================================================
-// LECTURAS AUDITADAS PEDAGÓGICAMENTE: PROGRESIÓN FLUIDA EN LOS 4 MUNDOS
+// 4 MUNDOS CON LA MISMA RUTA INTUITIVA DE 4 PASOS:
+// 1. Oído (Elige partitura) -> 2. Duelo Eco -> 3. Guitar Hero -> 4. Jefe Final
 // ============================================================================
 export const RHYTHM_WORLDS: WorldDefinition[] = [
   // --------------------------------------------------------------------------
-  // MUNDO 1: BOSQUE DEL PULSO (Negras, Silencios de Negra y Pares de Corcheas)
+  // MUNDO 1: BOSQUE DEL PULSO (Negras, Silencios y Corcheas)
   // --------------------------------------------------------------------------
   {
     id: 1,
     name: "Mundo 1 · Bosque del Pulso",
-    shortName: "1 · Bosque",
-    subtitle: "Negras (♩), Silencios TNT (𝄽) y Corcheas (♫)",
+    shortName: "Mundo 1 · Bosque",
+    subtitle: "Negras (♩), Silencios de negra (𝄽) y Pares de Corcheas (♫)",
     mapImage: "/images/game/world1-forest.jpg",
     arenaImage: "/images/game/world1-forest.jpg",
     borderHex: "#22c55e",
     accentHex: "#4ade80",
-    requiredStars: 0,
+    unlockAfterBossStageId: null,
     bossKind: "golem",
     stages: [
       {
@@ -273,26 +298,59 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 1,
         stageNum: 1,
         code: "1-1",
-        title: "Pista del Pulso y TNT",
-        subtitle: "1 Carril Guitar Hero: Toca las negras (♩) y NO toques en los silencios TNT (𝄽)",
-        mode: "FIGURE_MINE",
+        stepLabel: "Paso 1 · Oído",
+        title: "Reconoce la Partitura",
+        subtitle: "Escucha 1 compás en la Gretsch y selecciona cuál de las 3 partituras sonó",
+        mode: "EAR_QUEST",
         mapPos: { xPct: 17, yPct: 50 },
         rewardCoins: 45,
         rewardXp: 90,
         unlocksTrophyId: "trophy-first-beat",
-        actionConfig: {
-          bpm: 70,
-          backingHihat: true,
-          backingKick: true,
+        earConfig: {
           enemyKind: "slime",
           enemyName: "Slime del Bosque",
           senseiTip:
-            "Arriba tienes los 4 compases en cinta continua (nunca cambia de golpe). Toca las gemas doradas al llegar abajo y deja pasar sin tocar las minas TNT de silencio (𝄽).",
-          bars: [
-            { snare: p16([0, 4, 8, 12]) }, // 1 2 3 4
-            { snare: p16([0, 4, 12]), tntRests: [8] }, // 1 2 (𝄽) 4
-            { snare: p16([0, 8, 12]), tntRests: [4] }, // 1 (𝄽) 3 4
-            { snare: p16([0, 4, 8, 10]), tntRests: [12] }, // 1 2 3& (𝄽)
+            "Cuenta los 4 tiempos (1-2-3-4) mientras escuchas. Fíjate en qué tiempo hay silencio (𝄽) o dónde suenan 2 corcheas juntas (♫).",
+          questions: [
+            {
+              id: "ear-1-1-a",
+              prompt: "Escucha dónde queda el silencio de negra (𝄽). ¿Qué pergamino sonó?",
+              bpm: 74,
+              targetPattern: { snare: p16([0, 4, 12]) },
+              options: [
+                { snare: p16([0, 4, 8, 12]) },
+                { snare: p16([0, 4, 12]) },
+                { snare: p16([0, 8, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "El tiempo 3 quedó en silencio: sonó 1, 2, (silencio), 4.",
+            },
+            {
+              id: "ear-1-1-b",
+              prompt: "Ahora aparecen dos corcheas rápidas (♫). ¿En qué tiempo suenan?",
+              bpm: 74,
+              targetPattern: { snare: p16([0, 4, 8, 10, 12]) },
+              options: [
+                { snare: p16([0, 2, 4, 8, 12]) },
+                { snare: p16([0, 4, 6, 8, 12]) },
+                { snare: p16([0, 4, 8, 10, 12]) },
+              ],
+              correctIndex: 2,
+              explanation: "Las dos corcheas unidas por una barra sonaron en el tiempo 3 ('3 &').",
+            },
+            {
+              id: "ear-1-1-c",
+              prompt: "Último pergamino: combina silencio y corcheas:",
+              bpm: 74,
+              targetPattern: { snare: p16([0, 2, 8, 12]) },
+              options: [
+                { snare: p16([0, 2, 8, 12]) },
+                { snare: p16([0, 4, 8, 10]) },
+                { snare: p16([0, 2, 4, 12]) },
+              ],
+              correctIndex: 0,
+              explanation: "Sonó '1 &' al inicio, silencio de negra en el tiempo 2, y negras en 3 y 4.",
+            },
           ],
         },
       },
@@ -301,8 +359,9 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 1,
         stageNum: 2,
         code: "1-2",
-        title: "Duelo de Eco: El Slime",
-        subtitle: "Escucha el compás del Slime y repítelo con TAP en el compás siguiente",
+        stepLabel: "Paso 2 · Eco",
+        title: "Duelo de Eco Rítmico",
+        subtitle: "Escucha los 4 tiempos rojos del Slime y repítelos al entrar al 1! verde",
         mode: "ECHO_DUEL",
         mapPos: { xPct: 42, yPct: 48 },
         rewardCoins: 55,
@@ -312,7 +371,7 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "slime",
           enemyName: "Slime Rítmico",
           senseiTip:
-            "Escucha los 4 tiempos del Slime mirando encenderse las lámparas 1-2-3-4. ¡Apenas termine, entra tú al tiro y devuélvele el mismo ritmo!",
+            "Mira el semáforo de 8 casillas: deja que el Slime toque sus 4 casillas rojas y entra tú justo cuando se encienda la casilla verde '1!'.",
           rounds: [
             { snare: p16([0, 4, 8, 12]) },
             { snare: p16([0, 4, 12]) },
@@ -325,26 +384,27 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 1,
         stageNum: 3,
         code: "1-3",
-        title: "Guitar Hero: Bombo y Caja",
-        subtitle: "2 Carriles: Azul = Bombo (1 y 3) · Ámbar = Caja (2 y 4) con corcheas",
-        mode: "VOXEL_COMBAT",
+        stepLabel: "Paso 3 · Guitar Hero",
+        title: "Pista Guitar Hero: Bombo y Caja",
+        subtitle: "Lee la cinta continua arriba y toca Azul (Bombo) + Ámbar (Caja)",
+        mode: "GUITAR_HERO",
         mapPos: { xPct: 62, yPct: 69 },
         rewardCoins: 70,
         rewardXp: 130,
         actionConfig: {
-          bpm: 72,
+          bpm: 70,
           twoPads: true,
           backingHihat: true,
           backingKick: false,
           enemyKind: "slime",
           enemyName: "Doble Slime",
           senseiTip:
-            "¡Tu primer groove real estilo Guitar Hero! Carril Azul (Izquierda / F) = Bombo. Carril Ámbar (Derecha / J) = Caja.",
+            "Lee tranquilo los 4 compases antes de partir. Carril Azul (Izquierda / F) = Bombo en 1 y 3. Carril Ámbar (Derecha / J) = Caja en 2 y 4.",
           bars: [
-            { kick: p16([0, 8]), snare: p16([4, 12]) }, // 1 2 3 4 básico
-            { kick: p16([0, 2, 8]), snare: p16([4, 12]) }, // 1& 2 3 4
-            { kick: p16([0, 8, 10]), snare: p16([4, 12]) }, // 1 2 3& 4
-            { kick: p16([0, 8]), snare: p16([4, 12, 14]) }, // 1 2 3 4&
+            { kick: p16([0, 8]), snare: p16([4, 12]) },
+            { kick: p16([0, 2, 8]), snare: p16([4, 12]) },
+            { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
+            { kick: p16([0, 8]), snare: p16([4, 12, 14]) },
           ],
         },
       },
@@ -353,23 +413,45 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 1,
         stageNum: 4,
         code: "1-4",
+        stepLabel: "Paso 4 · Jefe",
         title: "Jefe: Golem de Redstone",
-        subtitle: "2 Carriles Guitar Hero: Grooves en corcheas + pausas TNT del Golem",
+        subtitle: "Rompe su escudo a oído y véncelo en Guitar Hero para abrir el Mundo 2",
         mode: "BOSS_BATTLE",
         isBoss: true,
         mapPos: { xPct: 77, yPct: 44 },
         rewardCoins: 130,
         rewardXp: 210,
         unlocksTrophyId: "trophy-world-1",
+        earConfig: {
+          enemyKind: "golem",
+          enemyName: "Golem de Redstone",
+          senseiTip:
+            "Acierta este pergamino para romper el escudo de hierro del Golem y pasar a la pista Guitar Hero.",
+          questions: [
+            {
+              id: "boss-ear-1",
+              prompt: "Escucha el groove completo del Golem (Bombo abajo, Caja arriba). ¿Cuál es?",
+              bpm: 74,
+              targetPattern: { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
+              options: [
+                { kick: p16([0, 8]), snare: p16([4, 12]) },
+                { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
+                { kick: p16([0, 2, 8]), snare: p16([4, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "Bombo en 1, Caja en 2, doble Bombo en '3 &' y Caja en 4. ¡Escudo roto!",
+            },
+          ],
+        },
         actionConfig: {
-          bpm: 76,
+          bpm: 74,
           twoPads: true,
           backingHihat: true,
           backingKick: false,
           enemyKind: "golem",
           enemyName: "Golem de Redstone",
           senseiTip:
-            "Revisa la cinta arriba antes de partir: en los compases 2 y 3 el Golem deja un silencio TNT en el tiempo 3. ¡Frena tus manos ahí!",
+            "¡Ahora remátalo en Guitar Hero! Ojo en los compases 2 y 3: deja pasar sin tocar las minas rojas TNT del tiempo 3.",
           bars: [
             { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
             { kick: p16([0, 2]), snare: p16([4, 12]), tntRests: [8] },
@@ -382,18 +464,18 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
   },
 
   // --------------------------------------------------------------------------
-  // MUNDO 2: BAHÍA CONTRATIEMPO (Silencio de Corchea a Tierra + Golpe en '&')
+  // MUNDO 2: BAHÍA CONTRATIEMPO (Silencios de Corchea y Golpes en '&')
   // --------------------------------------------------------------------------
   {
     id: 2,
     name: "Mundo 2 · Bahía Contratiempo",
-    shortName: "2 · Océano",
+    shortName: "Mundo 2 · Océano",
     subtitle: "Silencios de corchea (𝄾) y golpes sincopados en el '&'",
     mapImage: "/images/game/world2-ocean.jpg",
     arenaImage: "/images/game/world2-ocean.jpg",
     borderHex: "#06b6d4",
     accentHex: "#22d3ee",
-    requiredStars: 6,
+    unlockAfterBossStageId: "1-4",
     bossKind: "guardian",
     stages: [
       {
@@ -401,25 +483,58 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 2,
         stageNum: 1,
         code: "2-1",
-        title: "El Secreto del '&'",
-        subtitle: "1 Carril: Lee el silencio de corchea (𝄾) y golpea justo en el '&'",
-        mode: "FIGURE_MINE",
+        stepLabel: "Paso 1 · Oído",
+        title: "Detecta el Contratiempo '&'",
+        subtitle: "Escucha cuándo un golpe cae a tierra y cuándo entra después de un silencio (𝄾)",
+        mode: "EAR_QUEST",
         mapPos: { xPct: 18, yPct: 65 },
         rewardCoins: 65,
         rewardXp: 120,
-        actionConfig: {
-          bpm: 70,
-          backingHihat: true,
-          backingKick: true,
+        earConfig: {
           enemyKind: "drowned",
           enemyName: "Centinela Coral",
           senseiTip:
-            "Mira la partitura: cuando ves el ganchito de silencio de corchea (𝄾) al inicio de un pulso, dejas pasar el click y golpeas arriba en el '&'.",
-          bars: [
-            { snare: p16([0, 4, 10, 12]) }, // 1, 2, (& del 3), 4
-            { snare: p16([0, 6, 8, 12]) }, // 1, (& del 2), 3, 4
-            { snare: p16([0, 6, 10, 12]) }, // 1, (& del 2), (& del 3), 4
-            { snare: p16([0, 2, 6, 12]), tntRests: [8] }, // 1&, (& del 2), TNT en 3, 4
+            "Cuando el golpe suena ENTRE dos clicks del pulso, se escribe con un silencio de corchea (𝄾) seguido de una corchea con corchete en el '&'.",
+          questions: [
+            {
+              id: "ear-2-1-a",
+              prompt: "Escucha el tiempo 3: ¿cae a tierra o entra en el contratiempo '&'?",
+              bpm: 72,
+              targetPattern: { snare: p16([0, 4, 10, 12]) },
+              options: [
+                { snare: p16([0, 4, 8, 12]) },
+                { snare: p16([0, 4, 10, 12]) },
+                { snare: p16([0, 6, 8, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "El pulso 3 sonó vacío y la caja contestó arriba en el '&' del 3.",
+            },
+            {
+              id: "ear-2-1-b",
+              prompt: "Ahora hay dos contratiempos seguidos. ¿Qué pergamino los escribe bien?",
+              bpm: 72,
+              targetPattern: { snare: p16([0, 6, 10, 12]) },
+              options: [
+                { snare: p16([0, 6, 10, 12]) },
+                { snare: p16([0, 4, 8, 14]) },
+                { snare: p16([2, 6, 8, 12]) },
+              ],
+              correctIndex: 0,
+              explanation: "Golpe en 1, luego '&' del 2, '&' del 3 y cierra firme a tierra en el 4.",
+            },
+            {
+              id: "ear-2-1-c",
+              prompt: "Escucha este groove de Bombo + Caja sin bombo en el tiempo 3:",
+              bpm: 74,
+              targetPattern: { kick: p16([0, 6, 10]), snare: p16([4, 12]) },
+              options: [
+                { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
+                { kick: p16([0, 6, 10]), snare: p16([4, 12]) },
+                { kick: p16([0, 2, 8]), snare: p16([4, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "Tal como en la Etapa 2 del curso: el bombo evita el 3 a tierra y toca en los '&' de 2 y 3.",
+            },
           ],
         },
       },
@@ -428,8 +543,9 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 2,
         stageNum: 2,
         code: "2-2",
+        stepLabel: "Paso 2 · Eco",
         title: "Duelo de Eco Abisal",
-        subtitle: "Escucha los contratiempos del Centinela y repítelos de oído",
+        subtitle: "Sigue las 8 casillas y devuelve los contratiempos del Centinela",
         mode: "ECHO_DUEL",
         mapPos: { xPct: 40, yPct: 48 },
         rewardCoins: 75,
@@ -439,7 +555,7 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "drowned",
           enemyName: "Centinela Coral",
           senseiTip:
-            "Apóyate en los 4 destellos del pulso para sentir qué nota cae a tierra y cuál entra en el '&'.",
+            "No te apures cuando haya silencio a tierra: deja caer el pulso y toca justo a mitad de camino ('&').",
           rounds: [
             { snare: p16([0, 4, 10, 12]) },
             { snare: p16([0, 6, 8, 12]) },
@@ -452,9 +568,10 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 2,
         stageNum: 3,
         code: "2-3",
-        title: "Bombo en Contratiempo",
-        subtitle: "2 Carriles Guitar Hero: Caja firme en 2 y 4 mientras el Bombo entra en '&'",
-        mode: "VOXEL_COMBAT",
+        stepLabel: "Paso 3 · Guitar Hero",
+        title: "Pista Guitar Hero: Contratiempos",
+        subtitle: "2 Carriles: Caja firme en 2 y 4 mientras tu Bombo entra en los '&'",
+        mode: "GUITAR_HERO",
         mapPos: { xPct: 58, yPct: 64 },
         rewardCoins: 85,
         rewardXp: 150,
@@ -466,12 +583,12 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "drowned",
           enemyName: "Escuadrón Abisal",
           senseiTip:
-            "Tal como en la Etapa 2 del curso: eliminamos el bombo a tierra en el tiempo 3 y lo metemos en el '&' del 2 o del 3.",
+            "Tu mano derecha cae siempre firme en 2 y 4; tu mano izquierda hace bailar al Bombo en los '&'.",
           bars: [
             { kick: p16([0, 8]), snare: p16([4, 12]) },
-            { kick: p16([0, 6, 8]), snare: p16([4, 12]) }, // & del 2 -> 3
-            { kick: p16([0, 10]), snare: p16([4, 12]) }, // sin 3, entra en & del 3
-            { kick: p16([0, 6, 10]), snare: p16([4, 12]) }, // & del 2 y & del 3
+            { kick: p16([0, 6, 8]), snare: p16([4, 12]) },
+            { kick: p16([0, 10]), snare: p16([4, 12]) },
+            { kick: p16([0, 6, 10]), snare: p16([4, 12]) },
           ],
         },
       },
@@ -480,23 +597,45 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 2,
         stageNum: 4,
         code: "2-4",
+        stepLabel: "Paso 4 · Jefe",
         title: "Jefe: Guardián Abisal",
-        subtitle: "Domina grooves sincopados de 2 carriles y esquiva las minas TNT",
+        subtitle: "Vence al Guardián para abrir el Portal al Mundo 3 (Volcán)",
         mode: "BOSS_BATTLE",
         isBoss: true,
         mapPos: { xPct: 77, yPct: 47 },
         rewardCoins: 160,
         rewardXp: 250,
         unlocksTrophyId: "trophy-world-2",
+        earConfig: {
+          enemyKind: "guardian",
+          enemyName: "Guardián Abisal",
+          senseiTip:
+            "Identifica la partitura sincopada del Guardián para desactivar su escudo acuático.",
+          questions: [
+            {
+              id: "boss-ear-2",
+              prompt: "Escucha el patrón del Guardián. ¿Cuál de las 3 partituras sonó?",
+              bpm: 74,
+              targetPattern: { kick: p16([0, 6, 8]), snare: p16([4, 12, 14]) },
+              options: [
+                { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
+                { kick: p16([0, 6, 8]), snare: p16([4, 12, 14]) },
+                { kick: p16([0, 10]), snare: p16([4, 6, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "Bombo en 1 y '& 3', más Caja cerrando con '4 &'. ¡A la pista Guitar Hero!",
+            },
+          ],
+        },
         actionConfig: {
-          bpm: 76,
+          bpm: 74,
           twoPads: true,
           backingHihat: true,
           backingKick: false,
           enemyKind: "guardian",
           enemyName: "Guardián Abisal",
           senseiTip:
-            "¡Jefe del Océano! Mantén tu mano derecha clavada en 2 y 4 mientras tu pulgar izquierdo baila en los '&' del bombo.",
+            "¡Duelo final del Océano! Cuidado con la mina TNT del compás 3.",
           bars: [
             { kick: p16([0, 6, 8]), snare: p16([4, 12]) },
             { kick: p16([0, 10]), snare: p16([4, 12]) },
@@ -509,18 +648,18 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
   },
 
   // --------------------------------------------------------------------------
-  // MUNDO 3: VOLCÁN SEMICORCHEA (Cuartinas 1 e & a y Galopas 1 & a / 1 e &)
+  // MUNDO 3: VOLCÁN SEMICORCHEA (Cuartinas 1 e & a y Galopas)
   // --------------------------------------------------------------------------
   {
     id: 3,
     name: "Mundo 3 · Volcán Semicorchea",
-    shortName: "3 · Volcán",
-    subtitle: "Cuartinas (1 e & a), Galopas (1 & a) y Fills a velocidad cómoda",
+    shortName: "Mundo 3 · Volcán",
+    subtitle: "Cuartinas (1 e & a), Galopas (1 & a) y Galopas Inversas (1 e &)",
     mapImage: "/images/game/world3-volcano.jpg",
     arenaImage: "/images/game/world3-volcano.jpg",
     borderHex: "#f97316",
     accentHex: "#fb923c",
-    requiredStars: 14,
+    unlockAfterBossStageId: "2-4",
     bossKind: "blaze",
     stages: [
       {
@@ -528,25 +667,58 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 3,
         stageNum: 1,
         code: "3-1",
-        title: "Forja de Cuartinas",
-        subtitle: "Lee negras seguidas de 1 cuartina clara (4 e & a) por compás",
-        mode: "FIGURE_MINE",
+        stepLabel: "Paso 1 · Oído",
+        title: "Reconoce Cuartinas y Galopas",
+        subtitle: "Distingue a oído 4 semicorcheas (♬♬) vs Galopa (♪♬) vs Galopa Inversa (♬♪)",
+        mode: "EAR_QUEST",
         mapPos: { xPct: 13, yPct: 48 },
         rewardCoins: 85,
         rewardXp: 155,
-        actionConfig: {
-          bpm: 64,
-          backingHihat: true,
-          backingKick: true,
+        earConfig: {
           enemyKind: "magma",
           enemyName: "Cubo de Magma",
           senseiTip:
-            "A 64 BPM tienes tiempo de sobra para leer la doble barra de las 4 semicorcheas ('4 e & a'). Alterna dos dedos sobre el botón para que suene parejito.",
-          bars: [
-            { snare: p16([0, 4, 8, 12, 13, 14, 15]) }, // 1, 2, 3, 4e&a
-            { snare: p16([0, 4, 8, 9, 10, 11, 12]) }, // 1, 2, 3e&a, 4
-            { snare: p16([0, 8, 12, 13, 14, 15]), tntRests: [4] }, // 1, TNT, 3, 4e&a
-            { snare: p16([0, 4, 8, 10, 12, 13, 14, 15]) }, // 1, 2, 3&, 4e&a
+            "Cuartina = 4 golpes parejos ('e & a'). Galopa (♪♬) = espera y remata ('1 & a'). Galopa inversa (♬♪) = arranca rápido y frena ('1 e &').",
+          questions: [
+            {
+              id: "ear-3-1-a",
+              prompt: "¿En qué tiempo estalla la cuartina de 4 semicorcheas?",
+              bpm: 66,
+              targetPattern: { snare: p16([0, 4, 8, 9, 10, 11, 12]) },
+              options: [
+                { snare: p16([0, 4, 5, 6, 7, 8, 12]) },
+                { snare: p16([0, 4, 8, 9, 10, 11, 12]) },
+                { snare: p16([0, 4, 8, 12, 13, 14, 15]) },
+              ],
+              correctIndex: 1,
+              explanation: "Negras en 1 y 2, cuartina '3 e & a' en el tiempo 3 y negra final en 4.",
+            },
+            {
+              id: "ear-3-1-b",
+              prompt: "Escucha los tiempos 1 y 3: ¿es Galopa ('1 & a') o Galopa Inversa ('1 e &')?",
+              bpm: 66,
+              targetPattern: { snare: p16([0, 2, 3, 4, 8, 10, 11, 12]) },
+              options: [
+                { snare: p16([0, 1, 2, 4, 8, 9, 10, 12]) },
+                { snare: p16([0, 2, 3, 4, 8, 10, 11, 12]) },
+                { snare: p16([0, 2, 4, 8, 10, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "Es Galopa clásica (♪♬): media barra a la derecha ('1 & a · 2 · 3 & a · 4').",
+            },
+            {
+              id: "ear-3-1-c",
+              prompt: "Ahora escucha este fill de cierre de compás:",
+              bpm: 68,
+              targetPattern: { snare: p16([0, 4, 8, 10, 12, 13, 14, 15]) },
+              options: [
+                { snare: p16([0, 4, 8, 10, 12, 13, 14, 15]) },
+                { snare: p16([0, 4, 8, 9, 10, 11, 12, 14]) },
+                { snare: p16([0, 4, 8, 12, 13, 14, 15]) },
+              ],
+              correctIndex: 0,
+              explanation: "Dos corcheas en el 3 ('3 &') preparando la cuartina completa en el 4 ('4 e & a').",
+            },
           ],
         },
       },
@@ -555,8 +727,9 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 3,
         stageNum: 2,
         code: "3-2",
+        stepLabel: "Paso 2 · Eco",
         title: "Duelo de Fills en Lava",
-        subtitle: "Escucha dónde cae la cuartina o galopa del Magma y devuélvesela",
+        subtitle: "Escucha las ráfagas del Señor del Magma y devuélvelas en tu turno verde",
         mode: "ECHO_DUEL",
         mapPos: { xPct: 40, yPct: 50 },
         rewardCoins: 95,
@@ -566,7 +739,7 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "magma",
           enemyName: "Señor del Magma",
           senseiTip:
-            "Escucha la diferencia entre 4 notas parejas ('4 e & a') y la Galopa de 3 notas ('3 & a').",
+            "En el celular puedes usar dos dedos sobre el botón verde para que las 4 semicorcheas salgan rápidas y relajadas.",
           rounds: [
             { snare: p16([0, 4, 8, 12, 13, 14, 15]) },
             { snare: p16([0, 4, 8, 10, 11, 12]) },
@@ -579,25 +752,26 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 3,
         stageNum: 3,
         code: "3-3",
-        title: "Galopas en el Puente",
-        subtitle: "Domina la Galopa (1 & a) y la Galopa Inversa (1 e &) en Guitar Hero",
-        mode: "VOXEL_COMBAT",
+        stepLabel: "Paso 3 · Guitar Hero",
+        title: "Pista Guitar Hero: Galopas y Cuartinas",
+        subtitle: "Lee la cinta continua y encadena galopas con cuartinas",
+        mode: "GUITAR_HERO",
         mapPos: { xPct: 60, yPct: 69 },
         rewardCoins: 110,
         rewardXp: 190,
         actionConfig: {
-          bpm: 66,
+          bpm: 65,
           backingHihat: true,
           backingKick: true,
           enemyKind: "magma",
           enemyName: "Horda Volcánica",
           senseiTip:
-            "Fíjate en la media barra secundaria: a la derecha (♪♬) se lee '1 & a'; a la izquierda (♬♪) se lee '1 e &'.",
+            "Recuerda que puedes activar 🐢 Práctica arriba antes de empezar si quieres leer las galopas aún más lento.",
           bars: [
-            { snare: p16([0, 2, 3, 4, 8, 10, 11, 12]) }, // 1&a 2 3&a 4
-            { snare: p16([0, 1, 2, 4, 8, 9, 10, 12]) }, // 1e& 2 3e& 4
-            { snare: p16([0, 2, 3, 4, 8, 12, 13, 14, 15]) }, // 1&a 2 3 4e&a
-            { snare: p16([0, 1, 2, 4, 8, 10, 12, 13, 14, 15]) }, // 1e& 2 3& 4e&a
+            { snare: p16([0, 2, 3, 4, 8, 10, 11, 12]) },
+            { snare: p16([0, 1, 2, 4, 8, 9, 10, 12]) },
+            { snare: p16([0, 2, 3, 4, 8, 12, 13, 14, 15]) },
+            { snare: p16([0, 1, 2, 4, 8, 10, 12, 13, 14, 15]) },
           ],
         },
       },
@@ -606,14 +780,36 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 3,
         stageNum: 4,
         code: "3-4",
+        stepLabel: "Paso 4 · Jefe",
         title: "Jefe: Rey Blaze Cuartina",
-        subtitle: "2 Carriles Guitar Hero: Grooves de Bombo/Caja rematando con Fills de semicorchea",
+        subtitle: "Gana las Baquetas de Diamante y abre el Portal al Mundo 4 Final",
         mode: "BOSS_BATTLE",
         isBoss: true,
         mapPos: { xPct: 79, yPct: 51 },
         rewardCoins: 200,
         rewardXp: 290,
         unlocksTrophyId: "trophy-world-3",
+        earConfig: {
+          enemyKind: "blaze",
+          enemyName: "Rey Blaze Cuartina",
+          senseiTip:
+            "Rompe el escudo de fuego del Rey Blaze reconociendo su combinación de groove y fill.",
+          questions: [
+            {
+              id: "boss-ear-3",
+              prompt: "Escucha el groove + fill del Rey Blaze. ¿Qué pergamino es exacto?",
+              bpm: 68,
+              targetPattern: { kick: p16([0, 8]), snare: p16([4, 12, 13, 14, 15]) },
+              options: [
+                { kick: p16([0, 8]), snare: p16([4, 12, 14]) },
+                { kick: p16([0, 8]), snare: p16([4, 12, 13, 14, 15]) },
+                { kick: p16([0]), snare: p16([4, 8, 9, 10, 11, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "Groove firme en 1, 2 y 3 cerrando con cuartina de Caja en '4 e & a'.",
+            },
+          ],
+        },
         actionConfig: {
           bpm: 68,
           twoPads: true,
@@ -622,7 +818,7 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "blaze",
           enemyName: "Rey Blaze Cuartina",
           senseiTip:
-            "¡Groove + Fill real! Lleva el ritmo con Bombo y Caja en los primeros tiempos y desata el fill en Caja al final del compás.",
+            "¡Combina Bombo (Izquierda) y Caja (Derecha) rematando los fills del tiempo 4!",
           bars: [
             { kick: p16([0, 8]), snare: p16([4, 12, 13, 14, 15]) },
             { kick: p16([0, 8, 10]), snare: p16([4, 12, 14]) },
@@ -635,18 +831,18 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
   },
 
   // --------------------------------------------------------------------------
-  // MUNDO 4: CIUDADELA END GRETSCH (3 Carriles Guitar Hero Pro: Bombo + Caja + Tom)
+  // MUNDO 4: CIUDADELA END GRETSCH (Grooves Desplazados y 3 Carriles Guitar Hero)
   // --------------------------------------------------------------------------
   {
     id: 4,
     name: "Mundo 4 · Ciudadela End Gretsch",
-    shortName: "4 · Ciudadela",
-    subtitle: "3 Carriles Guitar Hero Pro: Bombo (Azul) · Caja (Ámbar) · Tom (Verde)",
+    shortName: "Mundo 4 · Ciudadela",
+    subtitle: "Desplazamiento de Bombo y 3 Carriles Guitar Hero (Bombo · Caja · Tom)",
     mapImage: "/images/game/world4-citadel.jpg",
     arenaImage: "/images/game/world4-citadel.jpg",
     borderHex: "#a855f7",
     accentHex: "#c084fc",
-    requiredStars: 24,
+    unlockAfterBossStageId: "3-4",
     bossKind: "dragon",
     stages: [
       {
@@ -654,26 +850,45 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 4,
         stageNum: 1,
         code: "4-1",
-        title: "Estreno de 3 Carriles",
-        subtitle: "Azul = Bombo [F] · Ámbar = Caja [J] · Verde = Tom [K] en Fills limpios",
-        mode: "FIGURE_MINE",
+        stepLabel: "Paso 1 · Oído",
+        title: "Oído de Estudio: Bombo Desplazado",
+        subtitle: "Reconoce grooves con bombo en semicorchea ('a' del 2) y fills en Toms",
+        mode: "EAR_QUEST",
         mapPos: { xPct: 14, yPct: 63 },
         rewardCoins: 110,
         rewardXp: 190,
-        actionConfig: {
-          bpm: 68,
-          threePads: true,
-          backingHihat: true,
-          backingKick: false,
+        earConfig: {
           enemyKind: "enderman",
           enemyName: "Espectro del Vacío",
           senseiTip:
-            "¡Modo Rock Band / Guitar Hero Pro de 3 carriles! Toca el groove en Azul (Bombo) y Ámbar (Caja), y baja al carril Verde (Tom) en los fills.",
-          bars: [
-            { kick: p16([0, 8]), snare: p16([4, 12]) },
-            { kick: p16([0]), snare: p16([4, 8, 10]), tom: p16([12, 14]) },
-            { kick: p16([0, 8, 10]), snare: p16([4]), tntRests: [12] },
-            { kick: p16([0]), snare: p16([4, 8, 9, 10, 11]), tom: p16([12, 14]) },
+            "En la Etapa 5 del curso desplazamos el bombo a la última semicorchea del tiempo 2 ('a'), escrito como corchea con puntillo + semicorchea (2 . . a).",
+          questions: [
+            {
+              id: "ear-4-1-a",
+              prompt: "Escucha cómo el bombo empuja justo antes del tiempo 3 ('a' del 2 -> 3):",
+              bpm: 68,
+              targetPattern: { kick: p16([0, 7, 8]), snare: p16([4, 12]) },
+              options: [
+                { kick: p16([0, 6, 8]), snare: p16([4, 12]) },
+                { kick: p16([0, 7, 8]), snare: p16([4, 12]) },
+                { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
+              ],
+              correctIndex: 1,
+              explanation: "El puntillo en el tiempo 2 espera hasta la 'a' para conectar pegadito al tiempo 3.",
+            },
+            {
+              id: "ear-4-1-b",
+              prompt: "Escucha este fill que baja de Caja (negro) a Tom (verde):",
+              bpm: 68,
+              targetPattern: { kick: p16([0]), snare: p16([4, 8, 10]), tom: p16([12, 14]) },
+              options: [
+                { kick: p16([0]), snare: p16([4, 8, 10, 12, 14]) },
+                { kick: p16([0]), snare: p16([4, 8, 10]), tom: p16([12, 14]) },
+                { kick: p16([0, 8]), snare: p16([4]), tom: p16([12]) },
+              ],
+              correctIndex: 1,
+              explanation: "Caja toca '3 &' y luego el Tom responde más grave en '4 &'.",
+            },
           ],
         },
       },
@@ -682,8 +897,9 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 4,
         stageNum: 2,
         code: "4-2",
+        stepLabel: "Paso 2 · Eco",
         title: "Eco del Vacío",
-        subtitle: "Duelo auditivo de frases con galopas y síncopas",
+        subtitle: "Memoriza y repite frases mixtas de síncopa y cuartina",
         mode: "ECHO_DUEL",
         mapPos: { xPct: 34, yPct: 48 },
         rewardCoins: 120,
@@ -693,7 +909,7 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "enderman",
           enemyName: "Espectro Ender",
           senseiTip:
-            "Escucha la frase completa del Espectro y cántala mentalmente antes de tocarla.",
+            "Sigue la cuenta roja 1-2-3-4 y entra con decisión en el 1! verde.",
           rounds: [
             { snare: p16([0, 6, 8, 12, 14]) },
             { snare: p16([0, 4, 10, 12, 13, 14, 15]) },
@@ -706,9 +922,10 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 4,
         stageNum: 3,
         code: "4-3",
-        title: "Desplazamiento del Bombo",
-        subtitle: "3 Carriles: Bombo en la 'a' del tiempo 2 + Fill de Caja a Tom",
-        mode: "VOXEL_COMBAT",
+        stepLabel: "Paso 3 · Guitar Hero",
+        title: "Guitar Hero Pro: 3 Carriles",
+        subtitle: "Azul = Bombo [F] · Ámbar = Caja [J] · Verde = Tom [K]",
+        mode: "GUITAR_HERO",
         mapPos: { xPct: 57, yPct: 66 },
         rewardCoins: 140,
         rewardXp: 235,
@@ -720,11 +937,11 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
           enemyKind: "enderman",
           enemyName: "Guardia Real Ender",
           senseiTip:
-            "En el compás 3 aparece el puntillo (2 . . a): tocas Caja en el 2 y el Bombo empuja justo en la 'a' antes del 3.",
+            "¡3 carriles como Rock Band Pro! Toca los grooves en Azul + Ámbar y baja al carril Verde para rematar el fill en Tom.",
           bars: [
             { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
             { kick: p16([0, 6, 8]), snare: p16([4, 12]) },
-            { kick: p16([0, 7, 8]), snare: p16([4, 12]) }, // 2..(a) -> 3!
+            { kick: p16([0, 7, 8]), snare: p16([4, 12]) },
             { kick: p16([0]), snare: p16([4, 8, 9, 10, 11]), tom: p16([12, 13, 14, 15]) },
           ],
         },
@@ -734,23 +951,45 @@ export const RHYTHM_WORLDS: WorldDefinition[] = [
         worldId: 4,
         stageNum: 4,
         code: "4-4",
+        stepLabel: "Paso 4 · Jefe Final",
         title: "Jefe Final: Dragón del Groove",
-        subtitle: "El concierto supremo Guitar Hero en 3 carriles con tu batería Gretsch",
+        subtitle: "Supera el examen supremo de oído y Guitar Hero en 3 carriles",
         mode: "BOSS_BATTLE",
         isBoss: true,
         mapPos: { xPct: 82, yPct: 40 },
         rewardCoins: 300,
         rewardXp: 400,
         unlocksTrophyId: "trophy-world-4",
+        earConfig: {
+          enemyKind: "dragon",
+          enemyName: "Dragón Ender del Groove",
+          senseiTip:
+            "Último escudo de todo KhoraCraft: identifica el groove desplazado del Dragón.",
+          questions: [
+            {
+              id: "boss-ear-4",
+              prompt: "Escucha el groove real del Dragón. ¿Qué partitura es exacta?",
+              bpm: 70,
+              targetPattern: { kick: p16([0, 7, 8, 10]), snare: p16([4, 12]) },
+              options: [
+                { kick: p16([0, 6, 8, 10]), snare: p16([4, 12]) },
+                { kick: p16([0, 7, 8, 10]), snare: p16([4, 12]) },
+                { kick: p16([0, 8, 10]), snare: p16([4, 12, 14]) },
+              ],
+              correctIndex: 1,
+              explanation: "Empuje en la 'a' del 2 conectando directo con doble bombo '3 &'. ¡A la batalla final!",
+            },
+          ],
+        },
         actionConfig: {
-          bpm: 72,
+          bpm: 70,
           threePads: true,
           backingHihat: true,
           backingKick: false,
           enemyKind: "dragon",
           enemyName: "Dragón Ender del Groove",
           senseiTip:
-            "¡Gran Final! Grooves desplazados en los primeros 3 compases y fill completo bajando de Caja a Tom en el compás 4.",
+            "¡El Gran Concierto Final! Grooves desplazados y fill épico de Caja a Tom para ganar las Baquetas Netherite.",
           bars: [
             { kick: p16([0, 8, 10]), snare: p16([4, 12]) },
             { kick: p16([0, 6, 10]), snare: p16([4, 12]) },
@@ -814,17 +1053,23 @@ export function getTotalStars(progress: PlayerProgress): number {
   return Object.values(progress.stageStars).reduce((acc, s) => acc + (s || 0), 0)
 }
 
+/** Un mundo se desbloquea de forma natural apenas vences al Jefe (X-4) del mundo anterior */
+export function isWorldUnlocked(world: WorldDefinition, progress: PlayerProgress): boolean {
+  if (!world.unlockAfterBossStageId) return true
+  return (progress.stageStars[world.unlockAfterBossStageId] || 0) >= 1
+}
+
 export function isStageUnlocked(stage: StageDefinition, progress: PlayerProgress): boolean {
   const world = RHYTHM_WORLDS.find((w) => w.id === stage.worldId)
   if (!world) return false
-  if (getTotalStars(progress) < world.requiredStars) return false
+  if (!isWorldUnlocked(world, progress)) return false
   if (stage.stageNum === 1) return true
   const prevId = `${stage.worldId}-${stage.stageNum - 1}`
   return (progress.stageStars[prevId] || 0) >= 1
 }
 
 export function playArcadeSfx(
-  type: "coin" | "correct" | "wrong" | "explosion" | "star" | "victory" | "combo" | "step"
+  type: "coin" | "correct" | "wrong" | "explosion" | "star" | "victory" | "combo" | "step" | "portal"
 ) {
   try {
     const ctx = drumAudioEngine.ensureContext()
@@ -852,6 +1097,11 @@ export function playArcadeSfx(
     if (type === "step") {
       tone(330, 0, 0.045, "square", 0.06)
       tone(440, 0.045, 0.055, "square", 0.06)
+    } else if (type === "portal") {
+      tone(440, 0, 0.09, "sine", 0.11)
+      tone(554.37, 0.08, 0.09, "sine", 0.11)
+      tone(659.25, 0.16, 0.09, "sine", 0.11)
+      tone(880, 0.24, 0.28, "triangle", 0.13)
     } else if (type === "coin") {
       tone(987.77, 0, 0.075, "square", 0.08)
       tone(1318.51, 0.075, 0.25, "square", 0.08)
@@ -890,7 +1140,6 @@ export function playArcadeSfx(
   }
 }
 
-/** Reproduce todos los compases de una etapa para escuchar la lectura antes de jugar */
 export function previewMultiBarSequence(
   bars: RhythmPattern16[],
   bpm: number,
