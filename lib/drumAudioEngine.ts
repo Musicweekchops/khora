@@ -17,8 +17,10 @@ export interface DrumExercise {
   page?: number
   title: string
   bpm: number
-  /** 16 pasos = 1 compás de 4/4 en semicorcheas (0..15). Valor: 0 = silencio, 1 = golpe normal/suave, 2 = acento */
+  /** 16 pasos (1 compás) o 32 pasos (2 compases) en semicorcheas. Valor: 0 = silencio, 1 = suave/ghost, 2 = fuerte/acento */
   steps: Partial<Record<DrumPiece, number[]>>
+  /** Total de pasos (16 = 1 compás, 32 = 2 compases). Por defecto 16 */
+  totalSteps?: 16 | 32
   /** Digitación opcional por paso (ej. "R", "L", "") */
   sticking?: string[]
   notes?: string
@@ -62,12 +64,15 @@ class DrumAudioEngine {
   // Scheduler state (precisión de reloj de estudio con lookahead)
   private isPlaying = false
   private currentStep = 0
+  private countInRemaining = 0
   private nextNoteTime = 0
   private schedulerId: number | null = null
   private bpm = 80
   private metronome = true
+  private mutedPieces = new Set<DrumPiece>()
   private activeExercise: DrumExercise | null = null
-  private onStepCallback: ((step: number) => void) | null = null
+  private onStepCallback: ((step: number, countInBeat?: number) => void) | null = null
+  private onLoopCompleteCallback: (() => void) | null = null
 
   ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -132,14 +137,27 @@ class DrumAudioEngine {
     this.activeExercise = ex
   }
 
-  start(ex: DrumExercise, bpm: number, metronome: boolean, onStep: (step: number) => void) {
+  setMutedPieces(muted: Set<DrumPiece>) {
+    this.mutedPieces = new Set(muted)
+  }
+
+  start(
+    ex: DrumExercise,
+    bpm: number,
+    metronome: boolean,
+    onStep: (step: number, countInBeat?: number) => void,
+    options?: { countIn?: boolean; muted?: Set<DrumPiece>; onLoopComplete?: () => void }
+  ) {
     const ctx = this.ensureContext()
     this.activeExercise = ex
     this.bpm = Math.max(40, Math.min(180, Math.round(bpm)))
     this.metronome = metronome
+    this.mutedPieces = new Set(options?.muted || [])
     this.onStepCallback = onStep
+    this.onLoopCompleteCallback = options?.onLoopComplete || null
     this.currentStep = 0
-    this.nextNoteTime = ctx.currentTime + 0.04
+    this.countInRemaining = options?.countIn ? 4 : 0
+    this.nextNoteTime = ctx.currentTime + 0.05
     this.isPlaying = true
 
     if (this.schedulerId !== null) window.clearInterval(this.schedulerId)
@@ -148,21 +166,46 @@ class DrumAudioEngine {
 
   stop() {
     this.isPlaying = false
+    this.countInRemaining = 0
     if (this.schedulerId !== null) {
       window.clearInterval(this.schedulerId)
       this.schedulerId = null
     }
-    this.onStepCallback?.(-1)
+    this.onStepCallback?.(-1, 0)
   }
 
   private scheduler() {
     if (!this.isPlaying || !this.ctx || !this.activeExercise) return
     const lookaheadSec = 0.1
+    const totalSteps = this.activeExercise.totalSteps === 32 ? 32 : 16
+
     while (this.nextNoteTime < this.ctx.currentTime + lookaheadSec) {
-      this.scheduleStep(this.currentStep, this.nextNoteTime)
+      if (this.countInRemaining > 0) {
+        const beatNum = 5 - this.countInRemaining // 1, 2, 3, 4
+        const time = this.nextNoteTime
+        this.playClick(time, beatNum === 1)
+        const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000)
+        window.setTimeout(() => {
+          if (this.isPlaying) this.onStepCallback?.(-1, beatNum)
+        }, delayMs)
+        this.nextNoteTime += 60 / this.bpm
+        this.countInRemaining--
+        continue
+      }
+
+      const step = this.currentStep
+      this.scheduleStep(step, this.nextNoteTime)
       const secondsPer16th = 60 / this.bpm / 4
       this.nextNoteTime += secondsPer16th
-      this.currentStep = (this.currentStep + 1) % 16
+      this.currentStep = (this.currentStep + 1) % totalSteps
+
+      if (this.currentStep === 0 && this.onLoopCompleteCallback) {
+        const delayMs = Math.max(0, (this.nextNoteTime - this.ctx.currentTime) * 1000)
+        const cb = this.onLoopCompleteCallback
+        window.setTimeout(() => {
+          if (this.isPlaying) cb()
+        }, delayMs)
+      }
     }
   }
 
@@ -172,19 +215,20 @@ class DrumAudioEngine {
     // Sincronizar UI visual justo en el instante exacto del golpe
     const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000)
     window.setTimeout(() => {
-      if (this.isPlaying) this.onStepCallback?.(step)
+      if (this.isPlaying) this.onStepCallback?.(step, 0)
     }, delayMs)
 
     if (this.metronome && step % 4 === 0) {
-      this.playClick(time, step === 0)
+      this.playClick(time, step % 16 === 0)
     }
 
     const steps = this.activeExercise.steps || {}
     for (const meta of DRUM_PIECES_META) {
+      if (this.mutedPieces.has(meta.key)) continue
       const row = steps[meta.key]
       const vel = row?.[step] || 0
       if (vel > 0) {
-        this.triggerPiece(meta.key, time, vel >= 2 ? 1.0 : 0.72)
+        this.triggerPiece(meta.key, time, vel >= 2 ? 1.0 : 0.65)
       }
     }
   }
