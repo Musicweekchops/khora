@@ -89,7 +89,7 @@ Devuelve ÚNICAMENTE un JSON válido:
   "sticking": ["","","","","","","","", "R","L","R","R","L","R","L","L"]
 }`
 
-    // Priorizar gemini-2.5-pro para lectura visual musical de alta precisión, con fallback a 2.5-flash
+    // Priorizar gemini-2.5-pro con razonamiento visual profundo (thinkingBudget), con fallback a 2.5-flash (también con thinking)
     const models = ["gemini-2.5-pro", "gemini-2.5-flash"]
     let lastError = ""
 
@@ -109,8 +109,11 @@ Devuelve ÚNICAMENTE un JSON válido:
             },
           ],
           generationConfig: {
-            temperature: 0.05,
+            temperature: 0.1,
             responseMimeType: "application/json",
+            thinkingConfig: {
+              thinkingBudget: 4096,
+            },
           },
         }),
       })
@@ -121,7 +124,10 @@ Devuelve ÚNICAMENTE un JSON válido:
       }
 
       const json = await res.json()
-      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || ""
+      // En modelos con thinking, parts puede incluir un bloque thought=true; tomar el último part de texto real
+      const parts = json?.candidates?.[0]?.content?.parts || []
+      const textPart = [...parts].reverse().find((p: any) => !p.thought && typeof p.text === "string")
+      const rawText = textPart?.text || parts[0]?.text || ""
       const cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim()
       const parsed = JSON.parse(cleaned)
 

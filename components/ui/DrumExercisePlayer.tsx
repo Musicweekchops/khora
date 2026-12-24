@@ -59,13 +59,20 @@ async function ensurePdfJs(): Promise<any> {
   return lib
 }
 
-/** Renderiza SOLO 1 página específica del PDF a un canvas de alta resolución (2.4x) para recorte nítido */
+/** Renderiza SOLO 1 página específica del PDF a alta resolución (3x) con fuentes estándar de pdf.js */
 async function renderPdfPageToDataUrl(
   pdfUrl: string,
   pageNumber: number
 ): Promise<{ dataUrl: string; width: number; height: number; totalPages: number }> {
   const pdfjs = await ensurePdfJs()
-  const loadingTask = pdfjs.getDocument({ url: pdfUrl, disableAutoFetch: true, disableStream: true })
+  const loadingTask = pdfjs.getDocument({
+    url: pdfUrl,
+    disableAutoFetch: true,
+    disableStream: true,
+    cMapUrl: `${PDFJS_CDN}/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${PDFJS_CDN}/standard_fonts/`,
+  })
   const pdf = await loadingTask.promise
   try {
     if (pageNumber > pdf.numPages) {
@@ -74,7 +81,7 @@ async function renderPdfPageToDataUrl(
     const safePage = Math.max(1, Math.min(pageNumber, pdf.numPages))
     const page = await pdf.getPage(safePage)
     const rawVp = page.getViewport({ scale: 1 })
-    const targetScale = Math.min(2.6, 2000 / Math.max(1, rawVp.width))
+    const targetScale = Math.min(3.0, 2400 / Math.max(1, rawVp.width))
     const viewport = page.getViewport({ scale: targetScale })
     const canvas = document.createElement("canvas")
     canvas.width = Math.floor(viewport.width)
@@ -383,6 +390,17 @@ export default function DrumExercisePlayer({
         return
       }
 
+      const beatSummary = parsed.beat_analysis
+        ? [
+            parsed.beat_analysis.beat1 ? `T1: ${parsed.beat_analysis.beat1}` : "",
+            parsed.beat_analysis.beat2 ? `T2: ${parsed.beat_analysis.beat2}` : "",
+            parsed.beat_analysis.beat3 ? `T3: ${parsed.beat_analysis.beat3}` : "",
+            parsed.beat_analysis.beat4 ? `T4: ${parsed.beat_analysis.beat4}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : ""
+
       const newExercise: DrumExercise = {
         id: `p${targetPage}-e${targetNum}-${Date.now()}`,
         number: targetNum,
@@ -391,6 +409,9 @@ export default function DrumExercisePlayer({
         bpm: Number(parsed.bpm) || 80,
         steps: parsed.steps,
         sticking: Array.isArray(parsed.sticking) ? parsed.sticking.slice(0, 16) : Array(16).fill(""),
+        notes: beatSummary
+          ? `${parsed.modelUsed ? `[${parsed.modelUsed}] ` : ""}${beatSummary}`
+          : undefined,
       }
 
       const nextList = [
@@ -695,6 +716,12 @@ export default function DrumExercisePlayer({
                     )}
                 </div>
               </div>
+
+              {editable && currentExercise.notes && (
+                <p className="text-[11px] text-neutral-500 bg-neutral-50 border border-neutral-200/70 rounded-lg px-3 py-2 leading-relaxed">
+                  {currentExercise.notes}
+                </p>
+              )}
             </>
           )}
         </>
