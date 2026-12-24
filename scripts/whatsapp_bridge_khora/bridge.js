@@ -65,6 +65,53 @@ const CONFIG_PATH = path.join(__dirname, "bot_config.json")
 const SYNC_PATH = path.join(__dirname, "sync_data.json")
 const AUTH_PATH = path.join(__dirname, ".wwebjs_auth_khora")
 const NEWSLETTER_WELCOMED_PATH = path.join(__dirname, "newsletter_welcomed.json")
+const SCHEDULED_MESSAGES_PATH = path.join(__dirname, "scheduled_messages.json")
+
+function cargarMensajesProgramados() {
+  try {
+    if (fs.existsSync(SCHEDULED_MESSAGES_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(SCHEDULED_MESSAGES_PATH, "utf-8"))
+      return Array.isArray(parsed) ? parsed : []
+    }
+  } catch {
+    // ignore
+  }
+  return []
+}
+
+function guardarMensajesProgramados(lista) {
+  try {
+    fs.writeFileSync(SCHEDULED_MESSAGES_PATH, JSON.stringify(lista, null, 2), "utf-8")
+  } catch (err) {
+    console.warn("[Mensajes Programados] Error guardando:", err?.message || err)
+  }
+}
+
+function santiagoFechaHoraAMs(fechaStr, horaStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fechaStr || ""))) return null
+  const cleanH = String(horaStr || "09:00").trim().slice(0, 5)
+  if (!/^\d{2}:\d{2}$/.test(cleanH)) return null
+  try {
+    const probe = new Date(`${fechaStr}T${cleanH}:00Z`)
+    const tzPart =
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Santiago",
+        timeZoneName: "shortOffset",
+      })
+        .formatToParts(probe)
+        .find((p) => p.type === "timeZoneName")?.value || "GMT-3"
+    const m = tzPart.match(/GMT([+-]\d{1,2})(?::?(\d{2}))?/i)
+    if (m) {
+      const sign = m[1].startsWith("-") ? "-" : "+"
+      const hh = String(Math.abs(Number(m[1]))).padStart(2, "0")
+      const mm = m[2] || "00"
+      return new Date(`${fechaStr}T${cleanH}:00${sign}${hh}:${mm}`).getTime()
+    }
+  } catch {
+    // fallback -03:00
+  }
+  return new Date(`${fechaStr}T${cleanH}:00-03:00`).getTime()
+}
 
 function cargarNewsletterWelcomed() {
   try {
@@ -923,6 +970,38 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
       })
       if (resInt.ok) {
         console.log(`📌 [Intención Horario] Guardado en ScheduleWaitingList: ${nameInt || phoneInt} · día=${resInt.dayOfWeek}`)
+      }
+    } else if (acc.tipo === "PROGRAMAR_MENSAJE" && acc.payload) {
+      const fecha = String(acc.payload.fecha || "").trim()
+      const hora = String(acc.payload.hora || "").trim().slice(0, 5)
+      const mensajeProg = String(acc.payload.mensaje || "").trim()
+      const sendAtMs = santiagoFechaHoraAMs(fecha, hora)
+      if (sendAtMs && mensajeProg) {
+        const lista = cargarMensajesProgramados().filter(
+          (item) => !(item.convId === convId && item.status === "pending")
+        )
+        const nombreProg = contextoAlumno?.name || syncData.conversaciones[convId]?.name || convId
+        lista.push({
+          id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          convId,
+          name: nombreProg,
+          fecha,
+          hora,
+          sendAtMs,
+          mensaje: mensajeProg,
+          createdAt: Date.now(),
+          status: "pending",
+        })
+        guardarMensajesProgramados(lista)
+        console.log(`⏰ [Mensaje Programado] Para ${nombreProg} el ${fecha} a las ${hora}: "${mensajeProg.slice(0, 70)}"`)
+        await enviarAlertaAdminPush({
+          supabaseUrl: SUPABASE_URL,
+          supabaseKey: SUPABASE_KEY,
+          studentName: nombreProg,
+          titulo: `⏰ Mensaje programado · ${nombreProg}`,
+          mensaje: `Se enviará el ${fecha} a las ${hora}: "${mensajeProg.slice(0, 90)}"`,
+          url: "/dashboard/whatsapp",
+        }).catch(() => {})
       }
     } else if (acc.tipo === "NOTIFICAR_ADMIN") {
       const motivo = acc.payload?.motivo || acc.payload?.raw || "Consulta requiere atención humana"
@@ -2532,6 +2611,65 @@ server.listen(PORT, async () => {
   }
   setInterval(revisarGiftCardsPagadasParaPdfWhatsApp, 60_000)
   setTimeout(revisarGiftCardsPagadasParaPdfWhatsApp, 25_000)
+
+  // Poller cada 30 segundos para enviar mensajes programados a la fecha/hora exacta acordada
+  let procesandoProgramados = false
+  async function procesarMensajesProgramados() {
+    if (procesandoProgramados || connectionStatus !== "ready" || !botConfig.enabled) return
+    procesandoProgramados = true
+    try {
+      const lista = cargarMensajesProgramados()
+      const now = Date.now()
+      let cambio = false
+
+      for (const item of lista) {
+        if (item.status !== "pending") continue
+        if (item.sendAtMs > now) continue
+
+        // Si el cliente o Arnaldo ya escribieron después de agendar el recordatorio, cancelar para no duplicar
+        const conv = syncData.conversaciones[item.convId]
+        const huboActividadPosterior = (conv?.mensajes || []).some(
+          (m) => (m.timestamp || 0) > (item.createdAt || 0) + 15_000 && (!m.fromMe || m.isBot === false)
+        )
+        if (huboActividadPosterior) {
+          item.status = "cancelled_by_activity"
+          item.processedAt = now
+          cambio = true
+          console.log(`⏰ [Mensaje Programado] Cancelado para ${item.name} porque ya hubo actividad posterior.`)
+          continue
+        }
+
+        if (estaSilenciadoTemporalmente(item.convId)) continue
+
+        try {
+          await enviarRespuestaConSeguridad(item.convId, item.mensaje)
+          item.status = "sent"
+          item.sentAt = Date.now()
+          cambio = true
+          console.log(`✅ [Mensaje Programado] Enviado a ${item.name} (${item.fecha} ${item.hora}): "${item.mensaje.slice(0, 80)}"`)
+          await enviarAlertaAdminPush({
+            supabaseUrl: SUPABASE_URL,
+            supabaseKey: SUPABASE_KEY,
+            studentName: item.name,
+            titulo: `⏰ Mensaje programado enviado · ${item.name}`,
+            mensaje: item.mensaje.slice(0, 110),
+            url: "/dashboard/whatsapp",
+          }).catch(() => {})
+        } catch (sendErr) {
+          console.warn(`[Mensaje Programado] Error enviando a ${item.name}:`, sendErr?.message || sendErr)
+        }
+      }
+
+      if (cambio) {
+        // Mantener solo los últimos 100 registros
+        guardarMensajesProgramados(lista.slice(-100))
+      }
+    } finally {
+      procesandoProgramados = false
+    }
+  }
+  setInterval(procesarMensajesProgramados, 30_000)
+  setTimeout(procesarMensajesProgramados, 15_000)
 
   console.log("======================================================")
   console.log("🥁  KHORA WHATSAPP COPILOT BRIDGE (CHROME LOCAL)")
