@@ -114,11 +114,16 @@ export interface PlayerProgress {
   streakDays: number
   lastPlayedDate: string | null
   stageStars: Record<string, number>
+  /** Coronas de Dominio estilo Duolingo por etapa (0..3) */
+  stageCrowns: Record<string, number>
   stageBestScore: Record<string, number>
   trophies: string[]
   selectedKitId: string
   selectedStickTier: "wood" | "iron" | "diamond" | "netherite"
   latencyOffsetMs: number
+  /** Segundos reales practicados hoy para la Meta Diaria (ej. 600s = 10 min) */
+  dailyPracticeSec: number
+  dailyPracticeDate: string | null
 }
 
 export const TROPHIES: TrophyDefinition[] = [
@@ -1011,11 +1016,14 @@ export function getDefaultProgress(): PlayerProgress {
     streakDays: 1,
     lastPlayedDate: null,
     stageStars: {},
+    stageCrowns: {},
     stageBestScore: {},
     trophies: [],
     selectedKitId: "default-gretsch",
     selectedStickTier: "wood",
     latencyOffsetMs: 0,
+    dailyPracticeSec: 0,
+    dailyPracticeDate: null,
   }
 }
 
@@ -1029,6 +1037,7 @@ export function loadPlayerProgress(userId?: string): PlayerProgress {
       ...getDefaultProgress(),
       ...parsed,
       stageStars: parsed.stageStars || {},
+      stageCrowns: parsed.stageCrowns || {},
       stageBestScore: parsed.stageBestScore || {},
       trophies: Array.isArray(parsed.trophies) ? parsed.trophies : [],
     }

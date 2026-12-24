@@ -174,6 +174,7 @@ export default function Sidebar({ user }: SidebarProps) {
   const [academyBrand, setAcademyBrand] = useState<{ name: string; logo_url: string | null } | null>(null)
   const [pendingBookings, setPendingBookings] = useState(0)
   const [studentHasCourse, setStudentHasCourse] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   useEffect(() => {
     const targetAcademyId = profile?.academyId || profile?.academyProfileId
     if (targetAcademyId) {
@@ -421,65 +422,147 @@ export default function Sidebar({ user }: SidebarProps) {
         </div>
       </aside>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (Incluye acceso directo a Juego en alumnos y profesores + Menú completo) */}
       <nav 
-        className="lg:hidden fixed left-4 right-4 z-50 backdrop-blur-md border shadow-[0_8px_32px_rgba(0,0,0,0.08)] py-3 px-2 rounded-2xl animate-in slide-in-from-bottom duration-300 bg-white/95 border-neutral-200/60"
-        style={{ bottom: 'calc(env(safe-area-inset-bottom, 16px) + 12px)' }}
+        className="lg:hidden fixed left-3 right-3 z-50 backdrop-blur-md border shadow-[0_8px_32px_rgba(0,0,0,0.1)] py-2.5 px-1.5 rounded-2xl animate-in slide-in-from-bottom duration-300 bg-white/95 border-neutral-200/70"
+        style={{ bottom: 'calc(env(safe-area-inset-bottom, 12px) + 8px)' }}
       >
         <div className="flex items-center justify-around">
-          {navItems
-            .filter(item => !(isStudent && item.href === "/dashboard/ajustes"))
-            .slice(0, isStudent ? 4 : 3)
-            .map(item => {
-            const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(item.href))
-            return (
-              <Link key={item.name} href={item.href} className="flex-1">
-                <div className={`flex flex-col items-center justify-center gap-1 transition-all duration-200 ${
-                  isActive 
-                    ? "text-violet-600 scale-110"
-                    : "text-neutral-400"
-                }`}>
-                  <span className="mb-0.5">{item.icon}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-tighter truncate max-w-[68px]">
-                    {item.href === "/dashboard/agendar" ? "Agendar" : item.href === "/dashboard/revisiones" ? "Revisión" : item.name}
-                  </span>
-                </div>
-              </Link>
-            )
-          })}
-          
-          {/* Mobile Onboarding Trigger (solo profesores/academias para dejar espacio a Juego en alumnos) */}
-          {!isStudent && (
-            <button
-              onClick={() => window.dispatchEvent(new CustomEvent("khora-trigger-onboarding"))}
-              className="flex-1 flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-violet-600"
-            >
-              <span className="mb-0.5">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-tighter">Ayuda</span>
-            </button>
-          )}
+          {(() => {
+            const gameItem = navItems.find(i => i.href === "/dashboard/juego")
+            const baseItems = navItems
+              .filter(i => i.href !== "/dashboard/ajustes" && i.href !== "/dashboard/juego")
+              .slice(0, gameItem ? 3 : 4)
+            const mobilePrimary = gameItem ? [...baseItems, gameItem] : baseItems
+            return mobilePrimary.map(item => {
+              const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(item.href))
+              const shortLabel =
+                item.href === "/dashboard/agendar"
+                  ? "Agendar"
+                  : item.href === "/dashboard/revisiones"
+                    ? "Revisión"
+                    : item.href === "/dashboard/roadmap"
+                      ? "Programa"
+                      : item.href === "/dashboard/tareas"
+                        ? "Tareas"
+                        : item.name
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex-1 min-w-0"
+                >
+                  <div className={`flex flex-col items-center justify-center gap-1 py-0.5 transition-all duration-200 ${
+                    isActive 
+                      ? "text-violet-600 scale-105"
+                      : "text-neutral-500"
+                  }`}>
+                    <span className="mb-0.5">{item.icon}</span>
+                    <span className="text-[10px] font-bold uppercase tracking-tighter truncate max-w-[66px]">
+                      {shortLabel}
+                    </span>
+                  </div>
+                </Link>
+              )
+            })
+          })()}
 
-          {/* Mobile Profile/Menu Trigger */}
-          <Link href="/dashboard/ajustes" className="flex-1">
-             <div className={`flex flex-col items-center justify-center gap-1 ${pathname === '/dashboard/ajustes' ? "text-violet-600" : "text-neutral-400"}`}>
-                <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border ${
-                  pathname === '/dashboard/ajustes' 
-                    ? "border-violet-600 bg-violet-50" 
-                    : "border-neutral-300"
-                }`}>
-                  {user.name.charAt(0).toUpperCase()}
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-tighter">Perfil</span>
-             </div>
-          </Link>
+          {/* Botón Menú Completo Mobile (abre todas las secciones de Khora en celular) */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(v => !v)}
+            className={`flex-1 flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer ${
+              mobileMenuOpen ? "text-violet-600" : "text-neutral-500"
+            }`}
+          >
+            <span className="mb-0.5">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-tighter">Menú</span>
+          </button>
         </div>
       </nav>
+
+      {/* Gaveta / Menú Mobile con todas las secciones del usuario */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-3xl bg-white border-t border-neutral-200 p-5 pb-10 max-h-[82vh] overflow-y-auto space-y-4 animate-in slide-in-from-bottom duration-200"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+              <div className="flex items-center gap-2.5">
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${user.role === 'TEACHER' ? 'bg-violet-100 text-violet-700' : 'bg-neutral-200 text-neutral-700'}`}>
+                  {user.name.charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-neutral-900">{user.name}</p>
+                  <p className="text-[11px] text-neutral-400">Menú Khora Mobile</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Cerrar menú"
+                className="w-8 h-8 rounded-full bg-neutral-100 flex items-center justify-center text-neutral-600 text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {navItems.map(item => {
+                const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname?.startsWith(item.href))
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-bold transition-colors ${
+                      isActive
+                        ? "bg-violet-50 border-violet-300 text-violet-800"
+                        : "bg-neutral-50 border-neutral-200/80 text-neutral-700"
+                    }`}
+                  >
+                    <span className={isActive ? "text-violet-600" : "text-neutral-500"}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.name}</span>
+                  </Link>
+                )
+              })}
+            </div>
+
+            <div className="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  window.dispatchEvent(new CustomEvent("khora-trigger-onboarding"))
+                }}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-neutral-100 text-neutral-700 text-xs font-bold"
+              >
+                Guía Rápida
+              </button>
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold"
+              >
+                Cerrar Sesión
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

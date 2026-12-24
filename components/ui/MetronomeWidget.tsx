@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useRef } from "react"
+import { usePathname } from "next/navigation"
 import { useMetronome, Subdivision, SubdivisionMode, SoundType } from "@/lib/hooks/useMetronome"
 import {
   Play,
@@ -38,6 +39,7 @@ const DENOMINATORS = [
 ]
 
 export default function MetronomeWidget() {
+  const pathname = usePathname()
   const [isOpen, setIsOpen] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
@@ -202,6 +204,16 @@ export default function MetronomeWidget() {
   const matchingPreset = COMMON_TIME_SIGNATURES.find(
     p => p.beats === beatsPerMeasure && p.unit === beatUnit
   )
+
+  const hideFloatingPill =
+    !isOpen &&
+    !isPlaying &&
+    Boolean(
+      pathname?.startsWith("/dashboard/juego") ||
+        pathname?.startsWith("/dashboard/practica")
+    )
+
+  if (hideFloatingPill) return null
 
   return (
     <>
