@@ -5,8 +5,6 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import { ClipboardList, CheckCircle2, Circle, X, ExternalLink } from "lucide-react"
 import { RichText } from "@/components/ui/RichText"
-import DrumExercisePlayer from "@/components/ui/DrumExercisePlayer"
-import type { DrumExercise } from "@/lib/drumAudioEngine"
 import { motion, AnimatePresence } from "framer-motion"
 
 import Link from "next/link"
@@ -25,7 +23,6 @@ interface Task {
     title: string
     url: string | null
     type: string
-    drum_exercises?: DrumExercise[] | null
   } | null
   LibraryPlaylist?: {
     id: string
@@ -62,8 +59,7 @@ export default function TareasPage() {
           id,
           title,
           url,
-          type,
-          drum_exercises
+          type
         ),
         LibraryPlaylist (
           id,
@@ -300,40 +296,17 @@ export default function TareasPage() {
                       (selectedTask.LibraryContent.type?.toLowerCase() === "pdf" ||
                         selectedTask.LibraryContent.type?.toLowerCase() === "image" ||
                         selectedTask.LibraryContent.url.toLowerCase().includes(".pdf")) && (
-                        <DrumExercisePlayer
-                          exercises={
-                            Array.isArray(selectedTask.LibraryContent.drum_exercises)
-                              ? selectedTask.LibraryContent.drum_exercises
-                              : []
-                          }
-                          editable={false}
-                          pdfUrl={selectedTask.LibraryContent.url}
-                          isImage={selectedTask.LibraryContent.type?.toLowerCase() === "image"}
-                          onCacheSingleExercise={async (exercise) => {
-                            const contentId = selectedTask.LibraryContent?.id || selectedTask.content_id
-                            if (!contentId) return
-                            const { data: updatedList } = await supabase.rpc(
-                              "cache_library_drum_exercise",
-                              {
-                                p_content_id: contentId,
-                                p_exercise: exercise,
-                              }
-                            )
-                            if (Array.isArray(updatedList)) {
-                              setSelectedTask((prev) =>
-                                prev && prev.LibraryContent
-                                  ? {
-                                      ...prev,
-                                      LibraryContent: {
-                                        ...prev.LibraryContent,
-                                        drum_exercises: updatedList as DrumExercise[],
-                                      },
-                                    }
-                                  : prev
-                              )
-                            }
-                          }}
-                        />
+                        <div className="rounded-2xl bg-violet-50/70 border border-violet-200/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                          <p className="text-xs font-semibold text-violet-900">
+                            ¿Dudas de cómo suena un ejercicio?
+                          </p>
+                          <Link
+                            href="/dashboard/practica"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                          >
+                            Escribirlo en Práctica →
+                          </Link>
+                        </div>
                       )}
 
                     {selectedTask.LibraryPlaylist && (

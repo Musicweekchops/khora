@@ -5,8 +5,7 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/context/AuthContext"
 import { toast } from "sonner"
 import { uploadToStorageWithProgress, formatBytes, formatEta, type UploadProgress } from "@/lib/uploadWithProgress"
-import DrumExercisePlayer from "@/components/ui/DrumExercisePlayer"
-import type { DrumExercise } from "@/lib/drumAudioEngine"
+import Link from "next/link"
 import { 
   Plus, 
   Search, 
@@ -43,7 +42,6 @@ interface Content {
   category: string
   playlist_id: string | null
   order_index: number
-  drum_exercises?: DrumExercise[] | null
   created_at: string
 }
 
@@ -1364,45 +1362,17 @@ export default function BibliotecaPage() {
               )}
 
               {(selectedMaterial.type === "pdf" || selectedMaterial.type === "image") && (
-                <DrumExercisePlayer
-                  exercises={Array.isArray(selectedMaterial.drum_exercises) ? selectedMaterial.drum_exercises : []}
-                  editable={profile?.role === "TEACHER"}
-                  pdfUrl={selectedMaterial.url}
-                  isImage={selectedMaterial.type === "image"}
-                  onCacheSingleExercise={async (exercise) => {
-                    const { data: updatedList } = await supabase.rpc("cache_library_drum_exercise", {
-                      p_content_id: selectedMaterial.id,
-                      p_exercise: exercise,
-                    })
-                    if (Array.isArray(updatedList)) {
-                      setSelectedMaterial((prev) =>
-                        prev ? { ...prev, drum_exercises: updatedList as DrumExercise[] } : prev
-                      )
-                      setItems((prev) =>
-                        prev.map((c) =>
-                          c.id === selectedMaterial.id
-                            ? { ...c, drum_exercises: updatedList as DrumExercise[] }
-                            : c
-                        )
-                      )
-                    }
-                  }}
-                  onSaveExercises={async (nextExercises) => {
-                    const { error } = await supabase
-                      .from("LibraryContent")
-                      .update({ drum_exercises: nextExercises })
-                      .eq("id", selectedMaterial.id)
-                    if (error) throw new Error(error.message)
-                    setSelectedMaterial((prev) =>
-                      prev ? { ...prev, drum_exercises: nextExercises } : prev
-                    )
-                    setItems((prev) =>
-                      prev.map((c) =>
-                        c.id === selectedMaterial.id ? { ...c, drum_exercises: nextExercises } : c
-                      )
-                    )
-                  }}
-                />
+                <div className="rounded-2xl bg-violet-50/70 border border-violet-200/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                  <p className="text-xs font-semibold text-violet-900">
+                    ¿Tienes dudas de cómo suena un ejercicio de esta partitura?
+                  </p>
+                  <Link
+                    href="/dashboard/practica"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                  >
+                    Escribirlo en Práctica →
+                  </Link>
+                </div>
               )}
 
               {/* Description & metadata details */}
