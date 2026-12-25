@@ -21,6 +21,7 @@ import {
   playStageClearFanfare,
   playTicClick,
 } from "@/lib/pulseTourAudio"
+import { PulsePrologueIntro } from "@/components/rhythm-game/PulsePrologueIntro"
 import {
   Award,
   CheckCircle2,
@@ -111,6 +112,7 @@ interface PulseTourStageProps {
 
 export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps) {
   const [save, setSave] = useState<PulseTourSave>(getDefaultPulseSave)
+  const [showIntro, setShowIntro] = useState(false)
   const [activeLevel, setActiveLevel] = useState<PulseLevel | null>(null)
   const [phase, setPhase] = useState<RunnerPhase>("intro")
   const [dialogueIdx, setDialogueIdx] = useState(0)
@@ -137,8 +139,23 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const activeCountInRef = useRef(4)
 
   useEffect(() => {
-    setSave(loadPulseSave(userId))
+    const loaded = loadPulseSave(userId)
+    setSave(loaded)
+    if (!loaded.seenIntro) {
+      setShowIntro(true)
+    }
   }, [userId])
+
+  const completeIntro = () => {
+    setShowIntro(false)
+    setSave((prev) => {
+      const next = { ...prev, seenIntro: true }
+      savePulseSave(next, userId)
+      return next
+    })
+    // Open Level 1.0 immediately so beginners start with zero friction!
+    openLevel(WORLD_1_LEVELS[0])
+  }
 
   const totalStarsW1 = useMemo(
     () => WORLD_1_LEVELS.reduce((acc, l) => acc + (save.levels[l.id]?.stars || 0), 0),
@@ -197,7 +214,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         exactCount + goodCount * 0.78 + Math.max(0, restEvents.length - restPenalties) * 0.5
       const accuracy = Math.max(0, Math.min(100, Math.round((weightedHit / totalCheck) * 100)))
 
-      const passed = accuracy >= 70
+      const passed = activeLevel?.gentleMode ? accuracy >= 50 : accuracy >= 70
       const stars: 0 | 1 | 2 | 3 = !passed
         ? 0
         : accuracy >= 92 && restPenalties === 0
@@ -345,8 +362,10 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             ) {
               judgedNotesRef.current.set(ev.globalIndex, "miss")
               setEventStates((prev) => ({ ...prev, [ev.globalIndex]: "miss" }))
-              setDesfaseMeter((d) => Math.min(100, d + 12))
-              setLastVerdict({ text: "DESFASE", tone: "text-rose-400" })
+              if (!activeLevel.gentleMode) {
+                setDesfaseMeter((d) => Math.min(100, d + 12))
+                setLastVerdict({ text: "DESFASE", tone: "text-rose-400" })
+              }
             }
             if (
               ev.type === "rest" &&
@@ -491,6 +510,17 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   }
 
   // =========================================================================
+  // PRÓLOGO ANIMADO (Primera vez o botón "Ver intro")
+  // =========================================================================
+  if (showIntro && !activeLevel) {
+    return (
+      <div className="max-w-4xl mx-auto pb-12">
+        <PulsePrologueIntro onComplete={completeIntro} />
+      </div>
+    )
+  }
+
+  // =========================================================================
   // VISTA DE JUEGO ACTIVO (Intro → Demo → Play → Result)
   // =========================================================================
   if (activeLevel && timeline) {
@@ -579,9 +609,25 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             )}
           </div>
 
-          {/* PHASE 1: INTRO NARRATIVA */}
+          {/* PHASE 1: INTRO NARRATIVA + TARJETA "QUÉ VAS A APRENDER" */}
           {phase === "intro" && (
-            <div className="relative z-10 p-5 sm:p-7 flex flex-col items-center justify-center gap-5 my-auto">
+            <div className="relative z-10 p-5 sm:p-7 flex flex-col items-center justify-center gap-4 my-auto">
+              {activeLevel.lessonCard && (
+                <div className="w-full max-w-xl rounded-2xl bg-amber-500/12 border border-amber-400/40 px-4 py-3 flex items-center gap-4">
+                  <div className="px-3 py-2 rounded-xl bg-black/50 border border-amber-300/30 text-amber-300 font-black text-base sm:text-lg whitespace-nowrap">
+                    {activeLevel.lessonCard.symbol}
+                  </div>
+                  <div className="min-w-0 text-left">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                      Qué vas a aprender · {activeLevel.lessonCard.durationText}
+                    </p>
+                    <p className="text-xs sm:text-sm font-bold text-white leading-snug mt-0.5">
+                      {activeLevel.lessonCard.meaning}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="w-full max-w-xl bg-neutral-950/90 border border-white/15 rounded-2xl p-4 sm:p-5 flex items-start gap-4 shadow-xl">
                 <div
                   className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 shrink-0 bg-neutral-900 flex items-center justify-center"
@@ -727,8 +773,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                         }}
                       >
                         <span className="text-2xl sm:text-3xl leading-none font-bold">{ev.label}</span>
-                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-85">
-                          {isRest ? "Silencio" : ev.requireHold ? `Sostén ${ev.duration}t` : `${ev.duration}t`}
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-90">
+                          {isRest ? "PAUSA" : ev.requireHold ? `SOSTÉN ${ev.duration}` : "TOCA"}
                         </span>
                       </div>
                     )
@@ -909,6 +955,13 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             <Flame className="w-3.5 h-3.5" />
             {save.streakDays}d
           </div>
+          <button
+            type="button"
+            onClick={() => setShowIntro(true)}
+            className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-black text-amber-800 cursor-pointer"
+          >
+            🎬 Ver intro
+          </button>
           {onSwitchToArcade && (
             <button
               type="button"

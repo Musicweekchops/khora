@@ -83,6 +83,13 @@ export interface StoryLine {
   line: string
 }
 
+export interface LessonCard {
+  symbol: string
+  name: string
+  meaning: string
+  durationText: string
+}
+
 export interface PulseLevel {
   id: string
   worldId: number
@@ -93,6 +100,10 @@ export interface PulseLevel {
   hasTic: boolean
   isConcert?: boolean
   holdTutorial?: boolean
+  /** Nivel ultra-suave sin penalizaciones para principiantes absolutos */
+  gentleMode?: boolean
+  /** Tarjeta visual simple antes de tocar: explica el símbolo desde cero */
+  lessonCard?: LessonCard
   storyIntro: StoryLine[]
   storyOutro: string
   measures: PulseMeasure[]
@@ -125,6 +136,7 @@ export interface PulseTourSave {
   xp: number
   streakDays: number
   lastPlayedDate: string | null
+  seenIntro?: boolean
   levels: Record<string, PulseLevelProgress>
 }
 
@@ -280,34 +292,99 @@ export const PULSE_WORLDS: PulseWorld[] = [
 ]
 
 // =============================================================================
-// MUNDO 1 COMPLETO (6 niveles jugables, ejercicios 100% originales Khora)
+// MUNDO 1 COMPLETO (7 niveles: parte desde CERO absoluto en 1.0 → 1.6)
 // =============================================================================
 export const WORLD_1_LEVELS: PulseLevel[] = [
   {
-    id: "1.1",
+    id: "1.0",
     worldId: 1,
     stageId: 1,
-    title: "El cuaderno",
-    rhythmicFocus: "Negra y silencio",
-    bpm: 72,
+    title: "¿Qué es el pulso?",
+    rhythmicFocus: "Tu primer contacto con el tiempo (cero teoría)",
+    bpm: 64,
     hasTic: true,
+    gentleMode: true,
+    lessonCard: {
+      symbol: "1 · 2 · 3 · 4",
+      name: "El pulso",
+      meaning: "Es el latido parejo de una canción, igual que el segundero de un reloj. Toca cada vez que escuches a Tic.",
+      durationText: "Sin silencios · Sin apuro",
+    },
     storyIntro: [
       {
         speaker: "tic",
-        line: "¿Sabes leer eso? Toca la primera negra. Sin adivinar.",
+        line: "No necesitas saber nada de música todavía. Solo escucha mi latido: 1, 2, 3, 4.",
       },
       {
-        speaker: "player",
-        line: "Un pulso por nota… y en los silencios no toco nada.",
+        speaker: "tic",
+        line: "Aprieta el botón justo cuando la barra dorada pase por cada número. Nada más.",
       },
     ],
-    storyOutro: "El reloj de la pared dio un salto. Un pulso real, por fin.",
+    storyOutro: "¡Eso es el pulso! Acabas de dar el primer paso real como músico.",
     measures: [
       {
         numerator: 4,
         denominator: 4,
         events: [
-          { beat: 0, duration: 1, type: "note", label: "♩" },
+          { beat: 0, duration: 1, type: "note", label: "●", accent: true },
+          { beat: 1, duration: 1, type: "note", label: "●" },
+          { beat: 2, duration: 1, type: "note", label: "●" },
+          { beat: 3, duration: 1, type: "note", label: "●" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "●", accent: true },
+          { beat: 1, duration: 1, type: "note", label: "●" },
+          { beat: 2, duration: 1, type: "note", label: "●" },
+          { beat: 3, duration: 1, type: "note", label: "●" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "1.1",
+    worldId: 1,
+    stageId: 1,
+    title: "El cuaderno",
+    rhythmicFocus: "Negra y tu primer silencio",
+    bpm: 66,
+    hasTic: true,
+    lessonCard: {
+      symbol: "♩  /  𝄽",
+      name: "Negra y silencio",
+      meaning: "La negra (♩) vale 1 pulso: TOCAS. El silencio (𝄽) también vale 1 pulso: NO TOCAS, pero sigues contando.",
+      durationText: "1 pulso cada una",
+    },
+    storyIntro: [
+      {
+        speaker: "tic",
+        line: "Primero vamos solo con negras (♩). Un toque parejo en cada pulso.",
+      },
+      {
+        speaker: "player",
+        line: "Y cuando aparezca el silencio (𝄽), suelto la mano y lo dejo pasar…",
+      },
+    ],
+    storyOutro: "El reloj de la pared dio un salto. Ya leíste tu primera hoja real.",
+    measures: [
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 1, type: "note", label: "♩" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+          { beat: 3, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
           { beat: 1, duration: 1, type: "note", label: "♩" },
           { beat: 2, duration: 1, type: "note", label: "♩" },
           { beat: 3, duration: 1, type: "rest", label: "𝄽" },
@@ -317,30 +394,10 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
         numerator: 4,
         denominator: 4,
         events: [
-          { beat: 0, duration: 1, type: "note", label: "♩" },
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
           { beat: 1, duration: 1, type: "rest", label: "𝄽" },
           { beat: 2, duration: 1, type: "note", label: "♩" },
           { beat: 3, duration: 1, type: "rest", label: "𝄽" },
-        ],
-      },
-      {
-        numerator: 4,
-        denominator: 4,
-        events: [
-          { beat: 0, duration: 1, type: "note", label: "♩" },
-          { beat: 1, duration: 1, type: "note", label: "♩" },
-          { beat: 2, duration: 1, type: "rest", label: "𝄽" },
-          { beat: 3, duration: 1, type: "note", label: "♩" },
-        ],
-      },
-      {
-        numerator: 4,
-        denominator: 4,
-        events: [
-          { beat: 0, duration: 1, type: "rest", label: "𝄽" },
-          { beat: 1, duration: 1, type: "note", label: "♩" },
-          { beat: 2, duration: 1, type: "note", label: "♩" },
-          { beat: 3, duration: 1, type: "note", label: "♩" },
         ],
       },
     ],
@@ -350,10 +407,16 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     worldId: 1,
     stageId: 1,
     title: "La luz",
-    rhythmicFocus: "Blanca y silencio",
-    bpm: 72,
+    rhythmicFocus: "Blanca (dura 2 pulsos)",
+    bpm: 68,
     hasTic: true,
     holdTutorial: true,
+    lessonCard: {
+      symbol: "𝅗𝅥",
+      name: "Blanca",
+      meaning: "Ocupa DOS cajas seguidas. Tocas en el inicio y mantienes presionado hasta que termine el segundo pulso.",
+      durationText: "2 pulsos seguidos",
+    },
     storyIntro: [
       {
         speaker: "tic",
@@ -406,9 +469,15 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     worldId: 1,
     stageId: 1,
     title: "El silencio",
-    rhythmicFocus: "Redonda y silencio",
-    bpm: 74,
+    rhythmicFocus: "Redonda (dura 4 pulsos)",
+    bpm: 70,
     hasTic: true,
+    lessonCard: {
+      symbol: "𝅝  /  𝄻",
+      name: "Redonda y silencio entero",
+      meaning: "Llena todo el compás de 4 pulsos. Toca en el 1 y sostén hasta el final del 4. En el compás vacío, espera en calma.",
+      durationText: "4 pulsos seguidos",
+    },
     storyIntro: [
       {
         speaker: "clave",
@@ -453,8 +522,14 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     stageId: 1,
     title: "El póster",
     rhythmicFocus: "Blanca con punto (3 pulsos)",
-    bpm: 74,
+    bpm: 72,
     hasTic: true,
+    lessonCard: {
+      symbol: "𝅗𝅥.",
+      name: "Blanca con punto",
+      meaning: "El puntito le suma la mitad de su valor (2 + 1). Toca y sostén durante 3 pulsos seguidos.",
+      durationText: "3 pulsos seguidos",
+    },
     storyIntro: [
       {
         speaker: "tic",
@@ -507,8 +582,14 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     stageId: 1,
     title: "La puerta",
     rhythmicFocus: "Cambios de 3/4 y 2/4",
-    bpm: 76,
+    bpm: 72,
     hasTic: true,
+    lessonCard: {
+      symbol: "3/4  ↔  2/4",
+      name: "Cambiar la cuenta",
+      meaning: "El número de arriba dice cuántos pulsos caben en cada compás. Cuenta fuerte el 1 cuando cambie.",
+      durationText: "3 cajas o 2 cajas",
+    },
     storyIntro: [
       {
         speaker: "tic",
@@ -564,9 +645,15 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     stageId: 1,
     title: "Concierto: Primer ensayo",
     rhythmicFocus: "Repaso completo del Mundo 1",
-    bpm: 78,
+    bpm: 74,
     hasTic: true,
     isConcert: true,
+    lessonCard: {
+      symbol: "♩ · 𝅗𝅥 · 𝅝 · 𝄽",
+      name: "Concierto del barrio",
+      meaning: "Todo lo aprendido en una sola pasada continua. Lee el símbolo antes de que llegue la barra.",
+      durationText: "Sin ayuda extra",
+    },
     storyIntro: [
       {
         speaker: "clave",
@@ -627,6 +714,7 @@ export function getDefaultPulseSave(): PulseTourSave {
     xp: 0,
     streakDays: 1,
     lastPlayedDate: null,
+    seenIntro: false,
     levels: {},
   }
 }
@@ -645,6 +733,7 @@ export function loadPulseSave(userId?: string | null): PulseTourSave {
       xp: Number(parsed.xp) || 0,
       streakDays: Number(parsed.streakDays) || 1,
       lastPlayedDate: parsed.lastPlayedDate || null,
+      seenIntro: Boolean(parsed.seenIntro),
       levels: parsed.levels || {},
     }
   } catch {
