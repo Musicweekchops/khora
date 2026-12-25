@@ -305,6 +305,11 @@ export default function Sidebar({ user }: SidebarProps) {
     }
   }
 
+  // Mientras el juego está en desarrollo, solo el admin lo ve en el menú
+  if (!user.is_admin && !isArnaldo) {
+    navItems = navItems.filter(item => item.href !== "/dashboard/juego")
+  }
+
   const themeColor = user.role === 'ACADEMY' ? 'emerald' : user.role === 'TEACHER' ? 'violet' : 'neutral'
   const isStudent = profile?.role === 'STUDENT'
 
