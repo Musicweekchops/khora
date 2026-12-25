@@ -259,8 +259,8 @@ function detectStaffsInColumn(img, xStart, xEnd, yMin, yMax) {
 // ----------------------------- Notehead Vector Scanner -----------------------------
 const PIECE_COLORS = {
   crash: [168, 85, 247],        // Violet
-  hihat_closed: [192, 132, 252],// Soft Purple
-  ride: [249, 115, 22],         // Orange
+  hihat_closed: [20, 184, 166], // Teal (× above Line 5)
+  ride: [249, 115, 22],         // Orange (× on Line 5)
   tom1: [234, 179, 8],          // Yellow
   tom2: [132, 204, 22],         // Lime
   snare: [239, 68, 68],         // Red (anchor vector!)
@@ -388,15 +388,14 @@ function scanMeasureHits(img, staff) {
     if (best) detected.push(best)
   }
 
-  // Second horizontal vector pass: sweep Line 5 (yRide = ySnare - 3 * halfStep)
-  // to find Ride (×) noteheads whose short stems stop at the top line.
-  // Skip X positions already occupied by a solid drumhead.
+  // Second horizontal vector pass (multi-voice!): sweep Line 5 (yRide = ySnare - 3 * halfStep)
+  // to find Ride (×) noteheads across the full measure (not just after groove),
+  // skipping only X columns already occupied by a solid drumhead or another ride.
   const yRide = ySnare - 3 * halfStep
-  const lastGrooveX = detected.length >= 4 ? detected[3].x : scanX0
-  const rideStart = Math.round(Math.max(scanX0, lastGrooveX + avgGap * 1.2))
-  for (let x = rideStart; x <= scanX1; x += 2) {
-    // Skip any X column within 0.85 * avgGap of an already-detected solid note or ride
-    if (detected.some((d) => Math.abs(d.x - x) < avgGap * 0.9)) continue
+  for (let x = scanX0; x <= scanX1; x += 2) {
+    // Skip any X column within 0.85 * avgGap of an already-detected ride or tom1/snare/floor right on this line
+    if (detected.some((d) => d.piece === "ride" && Math.abs(d.x - x) < avgGap * 0.9)) continue
+    if (detected.some((d) => d.piece === "tom1" && Math.abs(d.x - x) < avgGap * 0.7)) continue
 
     // Check dark cross-arms strictly inside the X bounding box above/below Line 5
     const halfBox = Math.round(avgGap * 0.45)
@@ -595,6 +594,73 @@ function scanMeasureHits(img, staff) {
       if (stemToStaff) {
         detected.push({ piece: "hihat_pedal", x: peakX, y: yPedal, stepOffset: 6, density: peakScore / 2, score: peakScore })
         x = peakX + Math.round(avgGap * 1.1)
+      }
+    }
+  }
+
+  // Fifth horizontal vector pass (multi-voice!): HI-HAT / CYMBAL (×) resting in the space above Line 5
+  // Sits at yHH = lines[0] - halfStep (offset -4 half-spaces from ySnare).
+  // Does NOT overwrite kick/snare below it, and skips columns with a Crash (×) directly above.
+  const yHH = lines[0] - halfStep
+  for (let x = scanX0; x <= scanX1; x += 2) {
+    if (detected.some((d) => (d.piece === "hihat_closed" || d.piece === "crash") && Math.abs(d.x - x) < avgGap * 1.0)) continue
+    if (detected.some((d) => d.piece === "ride" && Math.abs(d.x - x) < avgGap * 0.65)) continue
+    const halfBox = Math.round(avgGap * 0.44)
+    let uDark = 0, uTotal = 0, lDark = 0, lTotal = 0
+    for (let dy = -halfBox; dy <= halfBox; dy++) {
+      const yy = Math.round(yHH + dy)
+      if (yy < 0 || yy >= height) continue
+      if (Math.abs(yy - lines[0]) <= 1.2) continue // exclude top staff line itself
+      for (let dx = -halfBox; dx <= halfBox; dx++) {
+        const xx = x + dx
+        if (xx < 0 || xx >= width) continue
+        const isDark = lum(pixels, width, xx, yy) < 155
+        if (dy < 0) {
+          uTotal++
+          if (isDark) uDark++
+        } else {
+          lTotal++
+          if (isDark) lDark++
+        }
+      }
+    }
+    const uRatio = uTotal ? uDark / uTotal : 0
+    const lRatio = lTotal ? lDark / lTotal : 0
+    if (uRatio >= 0.16 && uRatio <= 0.55 && lRatio >= 0.16 && lRatio <= 0.55) {
+      let peakX = x
+      let peakScore = uRatio + lRatio
+      for (let kx = x + 1; kx <= Math.min(scanX1, x + Math.round(avgGap * 0.65)); kx++) {
+        if (detected.some((d) => (d.piece === "hihat_closed" || d.piece === "crash") && Math.abs(d.x - kx) < avgGap * 1.0)) break
+        let ku = 0, kl = 0
+        for (let dy = -halfBox; dy <= halfBox; dy++) {
+          const yy = Math.round(yHH + dy)
+          if (yy < 0 || yy >= height || Math.abs(yy - lines[0]) <= 1.2) continue
+          for (let dx = -halfBox; dx <= halfBox; dx++) {
+            const xx = kx + dx
+            if (xx >= 0 && xx < width && lum(pixels, width, xx, yy) < 155) {
+              if (dy < 0) ku++
+              else kl++
+            }
+          }
+        }
+        const s = (uTotal ? ku / uTotal : 0) + (lTotal ? kl / lTotal : 0)
+        if (s > peakScore) {
+          peakScore = s
+          peakX = kx
+        }
+      }
+      // Require vertical stem going up into the beam above (rejects stray ink)
+      let stemUp = false
+      const stemCheckY = Math.round(lines[0] - avgGap * 1.05)
+      for (let sx = peakX - 2; sx <= peakX + Math.round(avgGap * 0.65); sx++) {
+        if (sx >= 0 && sx < width && stemCheckY >= 0 && lum(pixels, width, sx, stemCheckY) < 135) {
+          stemUp = true
+          break
+        }
+      }
+      if (stemUp) {
+        detected.push({ piece: "hihat_closed", x: peakX, y: yHH, stepOffset: -4, density: peakScore / 2, score: peakScore })
+        x = peakX + Math.round(avgGap * 0.95)
       }
     }
   }
