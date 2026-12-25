@@ -6,6 +6,8 @@ import { useAuth } from "@/lib/context/AuthContext"
 import { toast } from "sonner"
 import { uploadToStorageWithProgress, formatBytes, formatEta, type UploadProgress } from "@/lib/uploadWithProgress"
 import Link from "next/link"
+import DrumExercisePlayer from "@/components/ui/DrumExercisePlayer"
+import type { DrumExercise } from "@/lib/drumAudioEngine"
 import { 
   Plus, 
   Search, 
@@ -43,6 +45,7 @@ interface Content {
   playlist_id: string | null
   order_index: number
   created_at: string
+  drum_exercises?: DrumExercise[] | null
 }
 
 interface Taxonomy {
@@ -1276,7 +1279,11 @@ export default function BibliotecaPage() {
         <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div 
             onClick={e => e.stopPropagation()}
-            className="bg-white border border-neutral-200 rounded-[32px] shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-300 relative"
+            className={`bg-white border border-neutral-200 rounded-[32px] shadow-2xl w-full ${
+              selectedMaterial.type === "pdf" || selectedMaterial.type === "image"
+                ? "max-w-3xl"
+                : "max-w-xl"
+            } max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-300 relative`}
           >
             {/* Modal header details */}
             <div className="p-6 border-b border-neutral-100 bg-neutral-50/50 flex items-start justify-between relative z-10 shrink-0">
@@ -1361,17 +1368,50 @@ export default function BibliotecaPage() {
                 </div>
               )}
 
-              {(selectedMaterial.type === "pdf" || selectedMaterial.type === "image") && (
-                <div className="rounded-2xl bg-violet-50/70 border border-violet-200/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-                  <p className="text-xs font-semibold text-violet-900">
-                    ¿Tienes dudas de cómo suena un ejercicio de esta partitura?
-                  </p>
-                  <Link
-                    href="/dashboard/practica"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
-                  >
-                    Escribirlo en Práctica →
-                  </Link>
+              {(selectedMaterial.type === "pdf" || selectedMaterial.type === "image") && selectedMaterial.url && (
+                <div className="space-y-3">
+                  <DrumExercisePlayer
+                    key={selectedMaterial.id}
+                    exercises={Array.isArray(selectedMaterial.drum_exercises) ? selectedMaterial.drum_exercises : []}
+                    editable={profile?.role === "TEACHER"}
+                    pdfUrl={selectedMaterial.url}
+                    isImage={selectedMaterial.type === "image"}
+                    onSaveExercises={async (next) => {
+                      const { error } = await supabase
+                        .from("LibraryContent")
+                        .update({ drum_exercises: next })
+                        .eq("id", selectedMaterial.id)
+                      if (error) throw error
+                      setSelectedMaterial((prev) => (prev ? { ...prev, drum_exercises: next } : prev))
+                      setItems((prev) =>
+                        prev.map((c) => (c.id === selectedMaterial.id ? { ...c, drum_exercises: next } : c))
+                      )
+                    }}
+                    onCacheSingleExercise={async (exercise) => {
+                      const { data, error } = await supabase.rpc("cache_library_drum_exercise", {
+                        p_content_id: selectedMaterial.id,
+                        p_exercise: exercise,
+                      })
+                      if (error) throw error
+                      const nextList = Array.isArray(data) ? (data as DrumExercise[]) : [exercise]
+                      setSelectedMaterial((prev) => (prev ? { ...prev, drum_exercises: nextList } : prev))
+                      setItems((prev) =>
+                        prev.map((c) => (c.id === selectedMaterial.id ? { ...c, drum_exercises: nextList } : c))
+                      )
+                      return nextList
+                    }}
+                  />
+                  <div className="rounded-2xl bg-violet-50/70 border border-violet-200/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <p className="text-xs font-semibold text-violet-900">
+                      ¿Prefieres editarlo a mano o mandarlo como tarea?
+                    </p>
+                    <Link
+                      href="/dashboard/practica"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                    >
+                      Abrir en Práctica →
+                    </Link>
+                  </div>
                 </div>
               )}
 
