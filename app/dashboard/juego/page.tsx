@@ -24,6 +24,7 @@ import {
 } from "@/lib/rhythmGameData"
 import { buildExtendedGuitarHeroBars } from "@/lib/drummerlingoPool"
 import { DrummerlingoSession } from "@/components/rhythm-game/DrummerlingoSession"
+import { PulseTourStage } from "@/components/rhythm-game/PulseTourStage"
 import {
   RhythmTapStage,
   type TapStageResult,
@@ -74,6 +75,7 @@ export default function RhythmQuestPage() {
   const userId = profile?.id
 
   const [progress, setProgress] = useState<PlayerProgress>(getDefaultProgress)
+  const [hubMode, setHubMode] = useState<"story" | "arcade">("story")
   const [selectedWorldId, setSelectedWorldId] = useState<number>(1)
   const [selectedStageId, setSelectedStageId] = useState<string>("1-1")
   const [playingStage, setPlayingStage] = useState<StageDefinition | null>(null)
@@ -577,9 +579,20 @@ export default function RhythmQuestPage() {
   )
   const selectedCrown = progress.stageCrowns[selectedStage.id] || 0
 
+  if (hubMode === "story") {
+    return (
+      <div className="max-w-5xl mx-auto px-1 sm:px-4 pt-1 sm:pt-4 pb-20 space-y-4">
+        <PulseTourStage
+          userId={userId}
+          onSwitchToArcade={() => setHubMode("arcade")}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="max-w-5xl mx-auto px-1 sm:px-4 pt-1 sm:pt-4 pb-28 space-y-3.5 font-mono">
-      {/* Barra superior compacta mobile: Switch Drum Studio <-> Drummerlingo + Inventario + Audio */}
+      {/* Barra superior compacta mobile: Switch Drum Studio <-> Modo Historia <-> Drummerlingo */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center bg-[#18181b] border-2 border-black p-1 text-[11px] sm:text-xs font-black">
           <Link
@@ -588,6 +601,13 @@ export default function RhythmQuestPage() {
           >
             🎛️ Studio
           </Link>
+          <button
+            type="button"
+            onClick={() => setHubMode("story")}
+            className="px-2.5 py-1.5 text-amber-300 hover:text-white transition-colors cursor-pointer"
+          >
+            📖 Historia
+          </button>
           <span className="px-2.5 py-1.5 bg-[#22c55e] text-black border border-black">
             🥁 Drummerlingo
           </span>

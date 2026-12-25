@@ -1,0 +1,1077 @@
+"use client"
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  CHARACTERS,
+  GAME_WORKING_TITLE,
+  PULSE_WORLDS,
+  WORLD_1_LEVELS,
+  getDefaultPulseSave,
+  isPulseLevelUnlocked,
+  loadPulseSave,
+  savePulseSave,
+  type PulseEvent,
+  type PulseLevel,
+  type PulseTourSave,
+} from "@/lib/pulseTourData"
+import {
+  getPulseAudioCtx,
+  playDesfaseGlitch,
+  playNoteTone,
+  playStageClearFanfare,
+  playTicClick,
+} from "@/lib/pulseTourAudio"
+import {
+  Award,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Flame,
+  Lock,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Star,
+  Volume2,
+  X,
+} from "lucide-react"
+
+interface FlattenedEvent extends PulseEvent {
+  globalIndex: number
+  measureIndex: number
+  numerator: number
+  denominator: 2 | 4 | 8
+  globalBeat: number
+  beatEnd: number
+  timeSec: number
+  endTimeSec: number
+}
+
+function flattenLevel(level: PulseLevel, bpm: number) {
+  const secPerBeat = 60 / bpm
+  const events: FlattenedEvent[] = []
+  const measureStarts: Array<{ measureIndex: number; startBeat: number; numerator: number; denominator: 2 | 4 | 8 }> = []
+  let cursorBeat = 0
+  let idx = 0
+
+  level.measures.forEach((m, mi) => {
+    measureStarts.push({
+      measureIndex: mi,
+      startBeat: cursorBeat,
+      numerator: m.numerator,
+      denominator: m.denominator,
+    })
+    m.events.forEach((ev) => {
+      const globalBeat = cursorBeat + ev.beat
+      const beatEnd = globalBeat + ev.duration
+      events.push({
+        ...ev,
+        globalIndex: idx++,
+        measureIndex: mi,
+        numerator: m.numerator,
+        denominator: m.denominator,
+        globalBeat,
+        beatEnd,
+        timeSec: globalBeat * secPerBeat,
+        endTimeSec: beatEnd * secPerBeat,
+      })
+    })
+    cursorBeat += m.numerator
+  })
+
+  return {
+    events,
+    measureStarts,
+    totalBeats: cursorBeat,
+    secPerBeat,
+    totalSec: cursorBeat * secPerBeat,
+  }
+}
+
+type RunnerPhase = "intro" | "demo" | "play" | "result"
+type HitVerdict = "EXACTO" | "BIEN" | "DESFASE" | "SILENCIO!" | "SOSTENIDO!" | "CORTO"
+
+interface LevelResult {
+  passed: boolean
+  stars: 0 | 1 | 2 | 3
+  accuracy: number
+  score: number
+  xpGained: number
+  exactCount: number
+  goodCount: number
+  missCount: number
+  restPenalties: number
+  holdBonus: number
+}
+
+interface PulseTourStageProps {
+  userId?: string | null
+  onSwitchToArcade?: () => void
+}
+
+export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps) {
+  const [save, setSave] = useState<PulseTourSave>(getDefaultPulseSave)
+  const [activeLevel, setActiveLevel] = useState<PulseLevel | null>(null)
+  const [phase, setPhase] = useState<RunnerPhase>("intro")
+  const [dialogueIdx, setDialogueIdx] = useState(0)
+  const [tempoOffset, setTempoOffset] = useState(0)
+
+  // Runtime state during demo / play
+  const [currentBeat, setCurrentBeat] = useState(-4)
+  const [currentMeasureIdx, setCurrentMeasureIdx] = useState(0)
+  const [isHolding, setIsHolding] = useState(false)
+  const [holdFillPct, setHoldFillPct] = useState(0)
+  const [desfaseMeter, setDesfaseMeter] = useState(0)
+  const [lastVerdict, setLastVerdict] = useState<{ text: HitVerdict; tone: string } | null>(null)
+  const [eventStates, setEventStates] = useState<Record<number, "exact" | "good" | "miss" | "rest_ok" | "rest_fail">>({})
+  const [result, setResult] = useState<LevelResult | null>(null)
+
+  const rafRef = useRef<number | null>(null)
+  const startTimeRef = useRef<number>(0)
+  const lastClickBeatRef = useRef<number>(-999)
+  const demoPlayedRef = useRef<Set<number>>(new Set())
+  const judgedNotesRef = useRef<Map<number, "exact" | "good" | "miss">>(new Map())
+  const restFailRef = useRef<Set<number>>(new Set())
+  const holdStartRef = useRef<{ eventIdx: number; downSec: number; minHoldSec: number } | null>(null)
+  const holdOkRef = useRef<Set<number>>(new Set())
+  const activeCountInRef = useRef(4)
+
+  useEffect(() => {
+    setSave(loadPulseSave(userId))
+  }, [userId])
+
+  const totalStarsW1 = useMemo(
+    () => WORLD_1_LEVELS.reduce((acc, l) => acc + (save.levels[l.id]?.stars || 0), 0),
+    [save.levels]
+  )
+  const world1ClearedCount = useMemo(
+    () => WORLD_1_LEVELS.filter((l) => (save.levels[l.id]?.stars || 0) >= 1).length,
+    [save.levels]
+  )
+  const clockAwake = world1ClearedCount >= 1
+  const bulbsLit = Math.min(6, world1ClearedCount)
+
+  const effectiveBpm = useMemo(() => {
+    if (!activeLevel) return 72
+    return Math.max(52, activeLevel.bpm + tempoOffset)
+  }, [activeLevel, tempoOffset])
+
+  const timeline = useMemo(() => {
+    if (!activeLevel) return null
+    return flattenLevel(activeLevel, effectiveBpm)
+  }, [activeLevel, effectiveBpm])
+
+  const stopLoop = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+  }, [])
+
+  useEffect(() => () => stopLoop(), [stopLoop])
+
+  const finishPlay = useCallback(
+    (level: PulseLevel, tl: ReturnType<typeof flattenLevel>) => {
+      stopLoop()
+      const noteEvents = tl.events.filter((e) => e.type === "note")
+      const restEvents = tl.events.filter((e) => e.type === "rest")
+      let exactCount = 0
+      let goodCount = 0
+      let missCount = 0
+
+      noteEvents.forEach((ev) => {
+        const j = judgedNotesRef.current.get(ev.globalIndex)
+        if (j === "exact") exactCount++
+        else if (j === "good") goodCount++
+        else missCount++
+      })
+
+      const restPenalties = restFailRef.current.size
+      const holdBonus = holdOkRef.current.size * 50
+      const basePts = exactCount * 100 + goodCount * 65 + holdBonus
+      const penaltyPts = restPenalties * 60
+      const score = Math.max(0, basePts - penaltyPts)
+
+      const totalCheck = Math.max(1, noteEvents.length + restEvents.length * 0.5)
+      const weightedHit =
+        exactCount + goodCount * 0.78 + Math.max(0, restEvents.length - restPenalties) * 0.5
+      const accuracy = Math.max(0, Math.min(100, Math.round((weightedHit / totalCheck) * 100)))
+
+      const passed = accuracy >= 70
+      const stars: 0 | 1 | 2 | 3 = !passed
+        ? 0
+        : accuracy >= 92 && restPenalties === 0
+          ? 3
+          : accuracy >= 82
+            ? 2
+            : 1
+
+      const xpGained = passed ? 40 + stars * 25 : 10
+
+      setResult({
+        passed,
+        stars,
+        accuracy,
+        score,
+        xpGained,
+        exactCount,
+        goodCount,
+        missCount,
+        restPenalties,
+        holdBonus,
+      })
+
+      if (passed) playStageClearFanfare(stars)
+      else playDesfaseGlitch()
+
+      // Save progress
+      setSave((prev) => {
+        const old = prev.levels[level.id]
+        const today = new Date().toISOString().slice(0, 10)
+        const next: PulseTourSave = {
+          xp: prev.xp + xpGained,
+          streakDays: prev.lastPlayedDate === today ? prev.streakDays : prev.streakDays + 1,
+          lastPlayedDate: today,
+          levels: {
+            ...prev.levels,
+            [level.id]: {
+              stars: Math.max(old?.stars || 0, stars) as 0 | 1 | 2 | 3,
+              bestAccuracy: Math.max(old?.bestAccuracy || 0, accuracy),
+              bestScore: Math.max(old?.bestScore || 0, score),
+              attempts: (old?.attempts || 0) + 1,
+              completedAt: passed ? old?.completedAt || new Date().toISOString() : old?.completedAt,
+            },
+          },
+        }
+        savePulseSave(next, userId)
+        return next
+      })
+
+      setPhase("result")
+    },
+    [stopLoop, userId]
+  )
+
+  const startRunner = useCallback(
+    (mode: "demo" | "play") => {
+      if (!activeLevel || !timeline) return
+      stopLoop()
+      getPulseAudioCtx()
+
+      const countIn = activeLevel.measures[0]?.numerator || 4
+      activeCountInRef.current = countIn
+      lastClickBeatRef.current = -999
+      demoPlayedRef.current = new Set()
+      judgedNotesRef.current = new Map()
+      restFailRef.current = new Set()
+      holdStartRef.current = null
+      holdOkRef.current = new Set()
+
+      setEventStates({})
+      setLastVerdict(null)
+      setDesfaseMeter(0)
+      setHoldFillPct(0)
+      setIsHolding(false)
+      setCurrentBeat(-countIn)
+      setCurrentMeasureIdx(0)
+      setPhase(mode)
+
+      startTimeRef.current = performance.now()
+
+      const tick = () => {
+        const elapsedSec = (performance.now() - startTimeRef.current) / 1000
+        const beatFloat = elapsedSec / timeline.secPerBeat - countIn
+        setCurrentBeat(beatFloat)
+
+        // Update active measure index
+        let mi = 0
+        for (let i = 0; i < timeline.measureStarts.length; i++) {
+          if (beatFloat >= timeline.measureStarts[i].startBeat - 0.05) mi = i
+        }
+        setCurrentMeasureIdx(mi)
+
+        // Metronome clicks (Tic!)
+        const intBeat = Math.floor(beatFloat)
+        if (
+          intBeat > lastClickBeatRef.current &&
+          intBeat >= -countIn &&
+          intBeat < timeline.totalBeats
+        ) {
+          lastClickBeatRef.current = intBeat
+          if (activeLevel.hasTic || intBeat < 0) {
+            const mStart = timeline.measureStarts[mi]?.startBeat ?? 0
+            const isBeat1 = intBeat < 0 ? intBeat === -countIn : Math.abs(intBeat - mStart) < 0.01
+            playTicClick(isBeat1)
+          }
+        }
+
+        // Demo playback
+        if (mode === "demo") {
+          timeline.events.forEach((ev) => {
+            if (
+              ev.type === "note" &&
+              beatFloat >= ev.globalBeat &&
+              !demoPlayedRef.current.has(ev.globalIndex)
+            ) {
+              demoPlayedRef.current.add(ev.globalIndex)
+              playNoteTone(Math.min(2.2, ev.duration * timeline.secPerBeat * 0.85), Boolean(ev.accent), false)
+              setEventStates((prev) => ({ ...prev, [ev.globalIndex]: "exact" }))
+            }
+          })
+          if (beatFloat >= timeline.totalBeats + 0.6) {
+            stopLoop()
+            startRunner("play")
+            return
+          }
+        } else {
+          // Hold bar progress
+          if (holdStartRef.current) {
+            const elapsedHold = performance.now() / 1000 - holdStartRef.current.downSec
+            const pct = Math.min(100, Math.round((elapsedHold / holdStartRef.current.minHoldSec) * 100))
+            setHoldFillPct(pct)
+            if (pct >= 100 && !holdOkRef.current.has(holdStartRef.current.eventIdx)) {
+              holdOkRef.current.add(holdStartRef.current.eventIdx)
+              setLastVerdict({ text: "SOSTENIDO!", tone: "text-emerald-300" })
+            }
+          }
+
+          // Mark missed notes once > 0.2s late
+          const relSec = beatFloat * timeline.secPerBeat
+          timeline.events.forEach((ev) => {
+            if (
+              ev.type === "note" &&
+              !judgedNotesRef.current.has(ev.globalIndex) &&
+              relSec > ev.timeSec + 0.2
+            ) {
+              judgedNotesRef.current.set(ev.globalIndex, "miss")
+              setEventStates((prev) => ({ ...prev, [ev.globalIndex]: "miss" }))
+              setDesfaseMeter((d) => Math.min(100, d + 12))
+              setLastVerdict({ text: "DESFASE", tone: "text-rose-400" })
+            }
+            if (
+              ev.type === "rest" &&
+              beatFloat > ev.beatEnd &&
+              !restFailRef.current.has(ev.globalIndex)
+            ) {
+              setEventStates((prev) =>
+                prev[ev.globalIndex] ? prev : { ...prev, [ev.globalIndex]: "rest_ok" }
+              )
+            }
+          })
+
+          if (beatFloat >= timeline.totalBeats + 0.85) {
+            finishPlay(activeLevel, timeline)
+            return
+          }
+        }
+
+        rafRef.current = requestAnimationFrame(tick)
+      }
+
+      rafRef.current = requestAnimationFrame(tick)
+    },
+    [activeLevel, timeline, stopLoop, finishPlay]
+  )
+
+  const handleTapDown = useCallback(() => {
+    if (phase !== "play" || !timeline || !activeLevel) return
+    const nowSec = (performance.now() - startTimeRef.current) / 1000
+    const countIn = activeCountInRef.current
+    const beatFloat = nowSec / timeline.secPerBeat - countIn
+    const relSec = beatFloat * timeline.secPerBeat
+
+    setIsHolding(true)
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      try { navigator.vibrate(14) } catch {}
+    }
+
+    // Check if tapping inside a REST!
+    const insideRest = timeline.events.find(
+      (ev) => ev.type === "rest" && beatFloat >= ev.globalBeat + 0.08 && beatFloat <= ev.beatEnd - 0.1
+    )
+
+    // Find closest unjudged note within ±0.22s
+    let closest: FlattenedEvent | null = null
+    let bestDiff = Infinity
+    for (const ev of timeline.events) {
+      if (ev.type !== "note" || judgedNotesRef.current.has(ev.globalIndex)) continue
+      const diff = Math.abs(relSec - ev.timeSec)
+      if (diff < bestDiff && diff <= 0.22) {
+        bestDiff = diff
+        closest = ev
+      }
+    }
+
+    if (closest) {
+      const verdict: "exact" | "good" = bestDiff <= 0.08 ? "exact" : "good"
+      judgedNotesRef.current.set(closest.globalIndex, verdict)
+      setEventStates((prev) => ({ ...prev, [closest!.globalIndex]: verdict }))
+      playNoteTone(
+        closest.requireHold ? Math.min(2.2, closest.duration * timeline.secPerBeat * 0.85) : 0.22,
+        Boolean(closest.accent),
+        true
+      )
+      setLastVerdict(
+        verdict === "exact"
+          ? { text: "EXACTO", tone: "text-emerald-300" }
+          : { text: "BIEN", tone: "text-amber-300" }
+      )
+      setDesfaseMeter((d) => Math.max(0, d - 6))
+
+      if (closest.requireHold) {
+        holdStartRef.current = {
+          eventIdx: closest.globalIndex,
+          downSec: performance.now() / 1000,
+          minHoldSec: closest.duration * timeline.secPerBeat * 0.62,
+        }
+        setHoldFillPct(0)
+      }
+    } else if (insideRest) {
+      restFailRef.current.add(insideRest.globalIndex)
+      setEventStates((prev) => ({ ...prev, [insideRest.globalIndex]: "rest_fail" }))
+      playDesfaseGlitch()
+      setDesfaseMeter((d) => Math.min(100, d + 20))
+      setLastVerdict({ text: "SILENCIO!", tone: "text-purple-300" })
+    } else {
+      playNoteTone(0.14, false, true)
+      if (beatFloat >= -0.1) {
+        setDesfaseMeter((d) => Math.min(100, d + 10))
+        setLastVerdict({ text: "DESFASE", tone: "text-rose-400" })
+      }
+    }
+  }, [phase, timeline, activeLevel])
+
+  const handleTapUp = useCallback(() => {
+    setIsHolding(false)
+    if (holdStartRef.current) {
+      const held = performance.now() / 1000 - holdStartRef.current.downSec
+      if (held < holdStartRef.current.minHoldSec && !holdOkRef.current.has(holdStartRef.current.eventIdx)) {
+        setLastVerdict({ text: "CORTO", tone: "text-amber-300" })
+      }
+      holdStartRef.current = null
+      setHoldFillPct(0)
+    }
+  }, [])
+
+  // Spacebar / Enter support for PC players
+  useEffect(() => {
+    if (phase !== "play") return
+    const onDown = (e: KeyboardEvent) => {
+      if ((e.code === "Space" || e.code === "KeyJ" || e.code === "KeyK") && !e.repeat) {
+        e.preventDefault()
+        handleTapDown()
+      }
+    }
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === "Space" || e.code === "KeyJ" || e.code === "KeyK") {
+        e.preventDefault()
+        handleTapUp()
+      }
+    }
+    window.addEventListener("keydown", onDown)
+    window.addEventListener("keyup", onUp)
+    return () => {
+      window.removeEventListener("keydown", onDown)
+      window.removeEventListener("keyup", onUp)
+    }
+  }, [phase, handleTapDown, handleTapUp])
+
+  const openLevel = (level: PulseLevel) => {
+    stopLoop()
+    setActiveLevel(level)
+    setTempoOffset(0)
+    setDialogueIdx(0)
+    setResult(null)
+    setPhase("intro")
+  }
+
+  const closeLevel = () => {
+    stopLoop()
+    setActiveLevel(null)
+  }
+
+  // =========================================================================
+  // VISTA DE JUEGO ACTIVO (Intro → Demo → Play → Result)
+  // =========================================================================
+  if (activeLevel && timeline) {
+    const activeLine = activeLevel.storyIntro[dialogueIdx] || activeLevel.storyIntro[0]
+    const speaker = CHARACTERS[activeLine.speaker]
+    const currentMeasure = activeLevel.measures[currentMeasureIdx] || activeLevel.measures[0]
+    const activeEvents = timeline.events.filter((e) => e.measureIndex === currentMeasureIdx)
+    const activeMeasureStart = timeline.measureStarts[currentMeasureIdx]?.startBeat ?? 0
+    const countIn = activeCountInRef.current
+    const isCountIn = currentBeat < 0
+    const countInNumber = Math.max(1, Math.min(countIn, Math.ceil(currentBeat + countIn + 0.001)))
+
+    const nextIdx = WORLD_1_LEVELS.findIndex((l) => l.id === activeLevel.id) + 1
+    const nextLevel = nextIdx < WORLD_1_LEVELS.length ? WORLD_1_LEVELS[nextIdx] : null
+
+    return (
+      <div className="max-w-3xl mx-auto space-y-4 pb-12">
+        {/* Top bar */}
+        <div className="flex items-center justify-between gap-3 bg-neutral-950 text-white rounded-2xl px-4 py-3 border border-neutral-800">
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+              Mundo 1 · Nivel {activeLevel.id} {activeLevel.isConcert ? "· Concierto" : ""}
+            </p>
+            <h2 className="text-sm sm:text-base font-black truncate">
+              {activeLevel.title} — <span className="text-neutral-400 font-semibold">{activeLevel.rhythmicFocus}</span>
+            </h2>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-xs font-black text-amber-300">
+              {effectiveBpm} BPM
+            </span>
+            <button
+              type="button"
+              onClick={closeLevel}
+              className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center cursor-pointer"
+              aria-label="Cerrar nivel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Diorama backdrop */}
+        <div className="relative rounded-3xl overflow-hidden border border-neutral-800 bg-neutral-950 text-white min-h-[380px] flex flex-col justify-between shadow-2xl">
+          <img
+            src="/images/pulse-tour/world1-rehearsal.jpg"
+            alt="Sala de ensayo"
+            className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+          />
+          <div
+            className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+            style={{
+              background:
+                desfaseMeter > 25
+                  ? `radial-gradient(circle at center, rgba(168,85,247,${Math.min(0.45, desfaseMeter / 180)}), rgba(10,10,14,0.92))`
+                  : "linear-gradient(180deg, rgba(12,12,16,0.72) 0%, rgba(12,12,16,0.88) 100%)",
+            }}
+          />
+
+          {/* HUD strip */}
+          <div className="relative z-10 flex items-center justify-between gap-3 px-5 pt-4">
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-black text-amber-300">
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {currentMeasure.numerator}/{currentMeasure.denominator}
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-bold text-neutral-300">
+                Compás {Math.min(activeLevel.measures.length, currentMeasureIdx + 1)} / {activeLevel.measures.length}
+              </span>
+            </div>
+
+            {phase === "play" && (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">
+                  Desfase
+                </span>
+                <div className="w-20 h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 to-purple-500 transition-all duration-150"
+                    style={{ width: `${desfaseMeter}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* PHASE 1: INTRO NARRATIVA */}
+          {phase === "intro" && (
+            <div className="relative z-10 p-5 sm:p-7 flex flex-col items-center justify-center gap-5 my-auto">
+              <div className="w-full max-w-xl bg-neutral-950/90 border border-white/15 rounded-2xl p-4 sm:p-5 flex items-start gap-4 shadow-xl">
+                <div
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 shrink-0 bg-neutral-900 flex items-center justify-center"
+                  style={{ borderColor: speaker.accent }}
+                >
+                  {speaker.avatar ? (
+                    <img
+                      src={speaker.avatar}
+                      alt={speaker.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-2xl font-black" style={{ color: speaker.accent }}>
+                      {speaker.name[0]}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-1.5 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black uppercase tracking-wider" style={{ color: speaker.accent }}>
+                      {speaker.name}
+                    </span>
+                    <span className="text-[10px] text-neutral-500 font-bold">{speaker.role}</span>
+                  </div>
+                  <p className="text-sm sm:text-base text-neutral-100 leading-relaxed font-medium">
+                    “{activeLine.line}”
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {dialogueIdx < activeLevel.storyIntro.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setDialogueIdx((d) => d + 1)}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-sm cursor-pointer transition-colors"
+                  >
+                    Continuar <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => startRunner("demo")}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-sm cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                      Escuchar demo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startRunner("play")}
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-sm cursor-pointer shadow-lg shadow-amber-500/20"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      ¡Tocar!
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* PHASE 2 & 3: DEMO / PLAY */}
+          {(phase === "demo" || phase === "play") && (
+            <div className="relative z-10 px-4 sm:px-6 py-5 space-y-5 my-auto">
+              {/* Count-in or judgment display */}
+              <div className="h-9 flex items-center justify-center">
+                {isCountIn ? (
+                  <span className="px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-sm font-black tracking-widest">
+                    {phase === "demo" ? "DEMO · " : "LISTO · "} {countInNumber}
+                  </span>
+                ) : lastVerdict ? (
+                  <span className={`text-lg font-black tracking-wider ${lastVerdict.tone}`}>
+                    {lastVerdict.text}
+                  </span>
+                ) : (
+                  <span className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                    {phase === "demo" ? "Escucha y mira el pulso…" : "Toca cada figura · Respeta los silencios"}
+                  </span>
+                )}
+              </div>
+
+              {/* Universal Measure Ribbon (scales to any time signature!) */}
+              <div className="relative rounded-2xl bg-black/65 border border-white/15 p-3 sm:p-4 overflow-hidden">
+                {/* Beat grid background */}
+                <div
+                  className="grid gap-1.5 relative"
+                  style={{ gridTemplateColumns: `repeat(${currentMeasure.numerator}, minmax(0, 1fr))` }}
+                >
+                  {Array.from({ length: currentMeasure.numerator }).map((_, bi) => {
+                    const isActiveBeat =
+                      !isCountIn &&
+                      currentBeat >= activeMeasureStart + bi &&
+                      currentBeat < activeMeasureStart + bi + 1
+                    return (
+                      <div
+                        key={bi}
+                        className={`h-24 sm:h-28 rounded-xl border transition-colors flex flex-col justify-between p-2 ${
+                          isActiveBeat
+                            ? "bg-amber-500/15 border-amber-400/60"
+                            : "bg-white/[0.03] border-white/10"
+                        }`}
+                      >
+                        <span
+                          className={`text-[10px] font-black ${
+                            isActiveBeat ? "text-amber-300" : "text-neutral-500"
+                          }`}
+                        >
+                          {bi + 1}
+                        </span>
+                      </div>
+                    )
+                  })}
+
+                  {/* Overlay events with EXACT beat/duration proportions */}
+                  {activeEvents.map((ev) => {
+                    const leftPct = (ev.beat / currentMeasure.numerator) * 100
+                    const widthPct = (ev.duration / currentMeasure.numerator) * 100
+                    const st = eventStates[ev.globalIndex]
+                    const isRest = ev.type === "rest"
+
+                    const blockClass =
+                      st === "exact"
+                        ? "bg-emerald-500/85 border-emerald-300 text-neutral-950"
+                        : st === "good"
+                          ? "bg-amber-400/85 border-amber-200 text-neutral-950"
+                          : st === "miss" || st === "rest_fail"
+                            ? "bg-rose-500/80 border-rose-300 text-white"
+                            : isRest
+                              ? "bg-neutral-900/90 border-dashed border-neutral-600 text-neutral-400"
+                              : ev.requireHold
+                                ? "bg-sky-500/35 border-sky-300 text-white"
+                                : "bg-amber-500/40 border-amber-300 text-white"
+
+                    return (
+                      <div
+                        key={ev.globalIndex}
+                        className={`absolute top-7 bottom-2 rounded-xl border-2 flex flex-col items-center justify-center transition-all ${blockClass}`}
+                        style={{
+                          left: `calc(${leftPct}% + 3px)`,
+                          width: `calc(${widthPct}% - 6px)`,
+                        }}
+                      >
+                        <span className="text-2xl sm:text-3xl leading-none font-bold">{ev.label}</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-85">
+                          {isRest ? "Silencio" : ev.requireHold ? `Sostén ${ev.duration}t` : `${ev.duration}t`}
+                        </span>
+                      </div>
+                    )
+                  })}
+
+                  {/* Live playhead */}
+                  {!isCountIn &&
+                    currentBeat >= activeMeasureStart &&
+                    currentBeat <= activeMeasureStart + currentMeasure.numerator && (
+                      <div
+                        className="absolute top-0 bottom-0 w-1 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.9)] pointer-events-none"
+                        style={{
+                          left: `${((currentBeat - activeMeasureStart) / currentMeasure.numerator) * 100}%`,
+                        }}
+                      />
+                    )}
+                </div>
+              </div>
+
+              {/* Hold bar */}
+              {activeLevel.measures.some((m) => m.events.some((e) => e.requireHold)) && (
+                <div className="max-w-sm mx-auto space-y-1">
+                  <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-75"
+                      style={{ width: `${holdFillPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Big TAP / HOLD pad */}
+              <div className="flex flex-col items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={phase === "demo"}
+                  onPointerDown={handleTapDown}
+                  onPointerUp={handleTapUp}
+                  onPointerCancel={handleTapUp}
+                  onPointerLeave={handleTapUp}
+                  className={`w-full max-w-sm h-20 rounded-2xl border-2 font-black text-base tracking-wider uppercase select-none touch-none transition-transform cursor-pointer ${
+                    phase === "demo"
+                      ? "bg-white/5 border-white/10 text-neutral-500 cursor-default"
+                      : isHolding
+                        ? "bg-amber-400 border-amber-200 text-neutral-950 scale-[0.97] shadow-[0_0_24px_rgba(251,191,36,0.55)]"
+                        : "bg-amber-500 hover:bg-amber-400 border-amber-300 text-neutral-950 shadow-lg shadow-amber-500/20"
+                  }`}
+                >
+                  {phase === "demo" ? "Escuchando demo…" : "TAP / SOSTENER (Espacio)"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PHASE 4: RESULTADO */}
+          {phase === "result" && result && (
+            <div className="relative z-10 p-6 sm:p-8 flex flex-col items-center text-center gap-4 my-auto">
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3].map((s) => (
+                  <Star
+                    key={s}
+                    className={`w-10 h-10 ${
+                      s <= result.stars
+                        ? "text-amber-400 fill-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.6)]"
+                        : "text-neutral-700"
+                    }`}
+                  />
+                ))}
+              </div>
+              <div>
+                <h3 className="text-xl sm:text-2xl font-black">
+                  {result.passed ? "¡Pulso recuperado!" : "El Desfase ganó esta toma"}
+                </h3>
+                <p className="text-xs sm:text-sm text-neutral-300 max-w-md mt-1">
+                  {result.passed ? activeLevel.storyOutro : "Baja 10 BPM, escucha la demo y vuelve a intentarlo sin adivinar."}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 w-full max-w-md">
+                <div className="rounded-xl bg-black/50 border border-white/10 p-3">
+                  <p className="text-[10px] font-bold uppercase text-neutral-400">Precisión</p>
+                  <p className="text-lg font-black text-emerald-300">{result.accuracy}%</p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-white/10 p-3">
+                  <p className="text-[10px] font-bold uppercase text-neutral-400">Puntos</p>
+                  <p className="text-lg font-black text-amber-300">{result.score}</p>
+                </div>
+                <div className="rounded-xl bg-black/50 border border-white/10 p-3">
+                  <p className="text-[10px] font-bold uppercase text-neutral-400">XP</p>
+                  <p className="text-lg font-black text-sky-300">+{result.xpGained}</p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                {!result.passed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTempoOffset((o) => Math.max(-20, o - 10))
+                      startRunner("demo")
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reintentar más lento
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => startRunner("play")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  Repetir nivel
+                </button>
+                {result.passed && nextLevel && (
+                  <button
+                    type="button"
+                    onClick={() => openLevel(nextLevel)}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-black cursor-pointer"
+                  >
+                    Siguiente: {nextLevel.id} <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+                {result.passed && !nextLevel && (
+                  <button
+                    type="button"
+                    onClick={closeLevel}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-black cursor-pointer"
+                  >
+                    Volver al mapa
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Footer info */}
+          <div className="relative z-10 px-5 pb-3.5 flex items-center justify-between text-[10px] font-bold text-neutral-400">
+            <span>{activeLevel.hasTic ? "Tic activo" : "Sin Tic (reloj interno)"}</span>
+            <span>Espacio / Clic / Tap en celular</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // =========================================================================
+  // HUB PRINCIPAL: MUNDO 1 + MAPA DE 12 MUNDOS + ESCALERA DE PREMIOS
+  // =========================================================================
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Header stats */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-black uppercase tracking-widest text-amber-700 mb-1.5">
+            <Sparkles className="w-3 h-3" />
+            {GAME_WORKING_TITLE} · Solo Admin (Beta)
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-neutral-950">
+            Aprende a leer ritmo jugando
+          </h1>
+          <p className="text-xs sm:text-sm text-neutral-500 font-medium mt-0.5">
+            3 etapas · 12 mundos · 72 niveles · Tu progreso se guarda automáticamente.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-black text-amber-800">
+            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+            {totalStarsW1} / {WORLD_1_LEVELS.length * 3}
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-xs font-black text-violet-800">
+            <Award className="w-3.5 h-3.5" />
+            {save.xp} XP
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-orange-50 border border-orange-200 text-xs font-black text-orange-800">
+            <Flame className="w-3.5 h-3.5" />
+            {save.streakDays}d
+          </div>
+          {onSwitchToArcade && (
+            <button
+              type="button"
+              onClick={onSwitchToArcade}
+              className="px-3 py-2 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-xs font-bold text-neutral-700 cursor-pointer"
+            >
+              Ver Arcade →
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Hero Mundo 1: La sala de ensayo */}
+      <div className="relative rounded-3xl overflow-hidden bg-neutral-950 border border-neutral-800 text-white shadow-xl">
+        <img
+          src="/images/pulse-tour/world1-rehearsal.jpg"
+          alt="Mundo 1: La sala de ensayo"
+          className="w-full h-52 sm:h-64 object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/60 to-transparent" />
+        <div className="absolute inset-0 p-5 sm:p-7 flex flex-col justify-end gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-0.5 rounded-md bg-amber-500 text-neutral-950 text-[10px] font-black uppercase tracking-wider">
+              Mundo 1 · Jugable
+            </span>
+            <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-neutral-200 inline-flex items-center gap-1">
+              <Clock className="w-3 h-3 text-amber-400" />
+              {clockAwake ? "Reloj activo" : "Reloj detenido"}
+            </span>
+            <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-amber-300">
+              {bulbsLit}/6 ampolletas encendidas
+            </span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-black">La sala de ensayo</h2>
+          <p className="text-xs sm:text-sm text-neutral-300 max-w-xl">
+            Abres un cuaderno con polvo. Tic despierta y te reta a tocar la primera negra sin adivinar.
+          </p>
+        </div>
+      </div>
+
+      {/* Niveles jugables Mundo 1 */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {WORLD_1_LEVELS.map((level) => {
+          const unlocked = isPulseLevelUnlocked(level.id, save)
+          const lp = save.levels[level.id]
+          const stars = lp?.stars || 0
+          return (
+            <button
+              key={level.id}
+              type="button"
+              disabled={!unlocked}
+              onClick={() => openLevel(level)}
+              className={`text-left rounded-2xl border p-4 transition-all flex flex-col justify-between gap-3 ${
+                unlocked
+                  ? "bg-white border-neutral-200 hover:border-amber-400 hover:shadow-md cursor-pointer"
+                  : "bg-neutral-50 border-neutral-200/70 opacity-60 cursor-not-allowed"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-600">
+                    Nivel {level.id} {level.isConcert ? "· Concierto" : ""}
+                  </span>
+                  <h3 className="text-sm font-black text-neutral-950 mt-0.5">{level.title}</h3>
+                  <p className="text-xs text-neutral-500 font-medium mt-0.5">{level.rhythmicFocus}</p>
+                </div>
+                {unlocked ? (
+                  stars >= 1 ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                  ) : (
+                    <Play className="w-4 h-4 text-amber-600 shrink-0" />
+                  )
+                ) : (
+                  <Lock className="w-4 h-4 text-neutral-400 shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-neutral-100">
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3].map((s) => (
+                    <Star
+                      key={s}
+                      className={`w-3.5 h-3.5 ${
+                        s <= stars ? "text-amber-400 fill-amber-400" : "text-neutral-200"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="text-[10px] font-bold text-neutral-400">
+                  {lp?.bestAccuracy ? `Mejor: ${lp.bestAccuracy}%` : `${level.bpm} BPM`}
+                </span>
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Escalera de premios reales */}
+      <div className="rounded-3xl bg-neutral-950 text-white p-5 sm:p-6 border border-neutral-800 space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-sm sm:text-base font-black">Escalera de premios reales</h3>
+          <span className="text-[11px] font-bold text-neutral-400">Mínimo 2 estrellas promedio</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            { label: "Fin Etapa 1 (M1–M4)", prize: "Medalla Pulso Inicial + Loops", color: "border-emerald-500/40" },
+            { label: "Fin Etapa 2 (M5–M8)", prize: "1 Clase Online en vivo (1:1)", color: "border-sky-500/40" },
+            { label: "Fin Etapa 3 (M9–M12)", prize: "1 Clase Real + Diploma", color: "border-amber-500/40" },
+          ].map((r) => (
+            <div key={r.label} className={`rounded-2xl bg-white/5 border ${r.color} p-3.5 space-y-1`}>
+              <p className="text-[10px] font-black uppercase tracking-wider text-neutral-400">{r.label}</p>
+              <p className="text-xs sm:text-sm font-black text-white">{r.prize}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Mapa completo de 12 Mundos (Etapas 1, 2 y 3) */}
+      <div className="space-y-4">
+        {[1, 2, 3].map((stageId) => {
+          const worlds = PULSE_WORLDS.filter((w) => w.stageId === stageId)
+          return (
+            <div key={stageId} className="space-y-2.5">
+              <h3 className="text-xs font-black uppercase tracking-widest text-neutral-500">
+                {worlds[0].stageName}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {worlds.map((w) => (
+                  <div
+                    key={w.id}
+                    className={`rounded-2xl border p-4 space-y-2 ${
+                      w.playable
+                        ? "bg-white border-amber-300 shadow-sm"
+                        : "bg-neutral-50/80 border-neutral-200/80 opacity-65"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md"
+                        style={{ backgroundColor: `${w.color}22`, color: w.color }}
+                      >
+                        Mundo {w.id}
+                      </span>
+                      {w.playable ? (
+                        <span className="text-[10px] font-black text-emerald-600">Jugable</span>
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-neutral-400" />
+                      )}
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-neutral-950">{w.title}</h4>
+                      <p className="text-[11px] text-neutral-500 font-medium mt-0.5">{w.summary}</p>
+                    </div>
+                    <p className="text-[10px] font-bold text-neutral-400 pt-1 border-t border-neutral-100">
+                      {w.unlocksLabel}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
