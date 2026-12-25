@@ -582,6 +582,26 @@ export default function RhythmQuestPage() {
   if (hubMode === "story") {
     return (
       <div className="max-w-5xl mx-auto px-1 sm:px-4 pt-1 sm:pt-4 pb-20 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center bg-neutral-950 border border-neutral-800 rounded-2xl p-1 text-xs font-black">
+            <Link
+              href="/dashboard/practica"
+              className="px-3 py-1.5 rounded-xl text-neutral-400 hover:text-white transition-colors"
+            >
+              🎛️ Studio
+            </Link>
+            <span className="px-3 py-1.5 rounded-xl bg-amber-500 text-neutral-950">
+              📖 Modo Historia
+            </span>
+            <button
+              type="button"
+              onClick={() => setHubMode("arcade")}
+              className="px-3 py-1.5 rounded-xl text-emerald-300 hover:text-white transition-colors cursor-pointer"
+            >
+              🥁 Drummerlingo / Arcade
+            </button>
+          </div>
+        </div>
         <PulseTourStage
           userId={userId}
           onSwitchToArcade={() => setHubMode("arcade")}
