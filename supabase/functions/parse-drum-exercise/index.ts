@@ -26,6 +26,7 @@ serve(async (req) => {
     const targetPage = Math.max(1, Number(body?.page) || 1)
     const targetNum = Math.max(1, Number(body?.exerciseNumber) || 1)
     const isCropped = Boolean(body?.isCropped)
+    const vectorHints = body?.vectorHints && body.vectorHints.staffDetected ? body.vectorHints : null
 
     if (!base64Image) {
       return new Response(
@@ -38,8 +39,24 @@ serve(async (req) => {
       ? `Esta imagen es un RECORTE AMPLIADO de un único ejercicio de batería (Ejercicio ${targetNum}, página ${targetPage}). Transcribe con precisión milimétrica este único compás completo.`
       : `En esta hoja de partitura (página ${targetPage}), localiza ÚNICAMENTE el EJERCICIO NÚMERO ${targetNum} (ignora todos los demás ejercicios de la página).`
 
+    const vectorGuideBlock = vectorHints
+      ? `\nCALIBRACIÓN DE VECTORES HORIZONTALES PRE-DETECTADA (MUY IMPORTANTE):
+La imagen ya tiene superpuesto el vector ROJO horizontal anclado en el Espacio 3 (CAJA / snare) y marcadores de color sobre cada golpe detectado:
+- VIOLETA = "crash" (× con línea adicional arriba)
+- CELESTE/TEAL = "hihat_closed" (× sobre la línea superior)
+- NARANJO = "ride" (× sobre la línea superior 5)
+- AMARILLO = "tom1" (Espacio 4)
+- ROJO = "snare" (Espacio 3, vector guía)
+- VERDE = "floor" (Espacio 2)
+- AZUL/CYAN = "kick" (Espacio 1)
+- ROSADO = "hihat_pedal" (× debajo de la línea inferior)
+Secuencia calibrada de izquierda a derecha (posición % dentro del compás):
+${vectorHints.summaryText || "(sin golpes pre-detectados)"}
+Usa los colores y esta secuencia como referencia de ALTURA (qué pieza exacta es cada cabeza de nota) para no confundir jamás caja con tom o timbal en fills densos, y usa las barras rítmicas (simple = corcheas, doble = semicorcheas) y letras R/L de la partitura para ubicar cada golpe en su índice exacto 0..15.\n`
+      : ""
+
     const prompt = `Eres un baterista profesional y transcriptor de partituras de batería con precisión milimétrica.
-${introLine}
+${introLine}${vectorGuideBlock}
 
 LEYENDA DE NOTACIÓN DE BATERÍA (clave de percusión de 5 líneas, contando de abajo hacia arriba):
 - Espacio 1 (entre línea 1 y 2), cabeza negra ● = "kick" (bombo)

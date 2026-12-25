@@ -7,6 +7,7 @@ import {
   type DrumExercise,
   type DrumPiece,
 } from "@/lib/drumAudioEngine"
+import { analyzeMeasureCanvas } from "@/lib/omrVectorBrowser"
 import {
   Play,
   Square,
@@ -377,6 +378,11 @@ export default function DrumExercisePlayer({
 
       const base64Image = outCanvas.toDataURL("image/png").split(",")[1] || ""
 
+      // Calibración híbrida en el navegador: traza los 5 vectores horizontales (Caja, Ride, Crash, HH, HH pie)
+      // antes de consultar a Gemini para no confundir alturas en fills densos.
+      const omrResult = analyzeMeasureCanvas(outCanvas)
+      const payloadImage = omrResult.annotatedBase64 || base64Image
+
       const res = await fetch(`${supabaseUrl}/functions/v1/parse-drum-exercise`, {
         method: "POST",
         headers: {
@@ -385,11 +391,12 @@ export default function DrumExercisePlayer({
           Authorization: `Bearer ${anonKey}`,
         },
         body: JSON.stringify({
-          base64Image,
+          base64Image: payloadImage,
           mimeType: "image/png",
           page: targetPage,
           exerciseNumber: targetNum,
           isCropped: true,
+          vectorHints: omrResult.vectorHints,
         }),
       })
 
