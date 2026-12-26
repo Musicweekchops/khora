@@ -2,11 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
+  ALL_PLAYABLE_LEVELS,
   CHARACTERS,
   GAME_WORKING_TITLE,
   PULSE_WORLDS,
   WORLD_1_LEVELS,
   getDefaultPulseSave,
+  getLevelsForWorld,
   isPulseLevelUnlocked,
   loadPulseSave,
   savePulseSave,
@@ -100,11 +102,13 @@ const TIMING_WINDOWS: Record<TimingPreset, { label: string; exactSec: number; go
 }
 
 function getSpokenCue(ev: PulseEvent): string {
-  if (ev.type === "rest") return "SHHH"
+  if (ev.type === "rest") return ev.duration < 1 ? "shh" : "SHHH"
   if (ev.duration >= 4) return "TAA-AA-AA-AA"
   if (ev.duration >= 3) return "TAA-AA-AA"
   if (ev.duration >= 2) return "TAA-AA"
-  return "TA"
+  if (ev.duration >= 1.5) return "TAA-a"
+  if (ev.duration >= 1) return "TA"
+  return "TI"
 }
 type HitVerdict =
   | "EXACTO +100"
@@ -141,6 +145,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const [save, setSave] = useState<PulseTourSave>(getDefaultPulseSave)
   const [showIntro, setShowIntro] = useState(false)
   const [showSubdivisionTree, setShowSubdivisionTree] = useState(false)
+  const [selectedWorldId, setSelectedWorldId] = useState<number>(1)
   const [activeLevel, setActiveLevel] = useState<PulseLevel | null>(null)
   const [phase, setPhase] = useState<RunnerPhase>("intro")
   const [dialogueIdx, setDialogueIdx] = useState(0)
@@ -188,8 +193,16 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     setShowSubdivisionTree(true)
   }
 
-  const totalStarsW1 = useMemo(
-    () => WORLD_1_LEVELS.reduce((acc, l) => acc + (save.levels[l.id]?.stars || 0), 0),
+  const activeWorld = useMemo(
+    () => PULSE_WORLDS.find((w) => w.id === selectedWorldId) || PULSE_WORLDS[0],
+    [selectedWorldId]
+  )
+  const activeWorldLevels = useMemo(
+    () => getLevelsForWorld(selectedWorldId),
+    [selectedWorldId]
+  )
+  const totalStarsAll = useMemo(
+    () => ALL_PLAYABLE_LEVELS.reduce((acc, l) => acc + (save.levels[l.id]?.stars || 0), 0),
     [save.levels]
   )
   const world1ClearedCount = useMemo(
@@ -621,8 +634,9 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     const isCountIn = currentBeat < 0
     const countInNumber = Math.max(1, Math.min(countIn, Math.ceil(currentBeat + countIn + 0.001)))
 
-    const nextIdx = WORLD_1_LEVELS.findIndex((l) => l.id === activeLevel.id) + 1
-    const nextLevel = nextIdx < WORLD_1_LEVELS.length ? WORLD_1_LEVELS[nextIdx] : null
+    const nextIdx = ALL_PLAYABLE_LEVELS.findIndex((l) => l.id === activeLevel.id) + 1
+    const nextLevel = nextIdx < ALL_PLAYABLE_LEVELS.length ? ALL_PLAYABLE_LEVELS[nextIdx] : null
+    const levelWorld = PULSE_WORLDS.find((w) => w.id === activeLevel.worldId) || PULSE_WORLDS[0]
 
     return (
       <div className="max-w-3xl mx-auto space-y-4 pb-12">
@@ -630,7 +644,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         <div className="flex items-center justify-between gap-3 bg-neutral-950 text-white rounded-2xl px-4 py-3 border border-neutral-800">
           <div className="min-w-0">
             <p className="text-[10px] font-black uppercase tracking-widest text-amber-400">
-              Mundo 1 · Nivel {activeLevel.id} {activeLevel.isConcert ? "· Concierto" : ""}
+              Mundo {activeLevel.worldId} · Nivel {activeLevel.id} {activeLevel.isConcert ? "· Concierto" : ""}
             </p>
             <h2 className="text-sm sm:text-base font-black truncate">
               {activeLevel.title} — <span className="text-neutral-400 font-semibold">{activeLevel.rhythmicFocus}</span>
@@ -670,8 +684,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         {/* Diorama backdrop */}
         <div className="relative rounded-3xl overflow-hidden border border-neutral-800 bg-neutral-950 text-white min-h-[380px] flex flex-col justify-between shadow-2xl">
           <img
-            src="/images/pulse-tour/world1-rehearsal.jpg"
-            alt="Sala de ensayo"
+            src={levelWorld.bannerImage || "/images/pulse-tour/world1-rehearsal.jpg"}
+            alt={levelWorld.title}
             className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
           />
           <div
@@ -1159,7 +1173,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-black text-amber-800">
             <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-            {totalStarsW1} / {WORLD_1_LEVELS.length * 3}
+            {totalStarsAll} / {ALL_PLAYABLE_LEVELS.length * 3}
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-xs font-black text-violet-800">
             <Award className="w-3.5 h-3.5" />
@@ -1195,37 +1209,69 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         </div>
       </div>
 
-      {/* Hero Mundo 1: La sala de ensayo */}
+      {/* Selector de Mundo jugable */}
+      <div className="flex flex-wrap items-center gap-2">
+        {PULSE_WORLDS.filter((w) => w.playable).map((w) => {
+          const active = w.id === selectedWorldId
+          return (
+            <button
+              key={w.id}
+              type="button"
+              onClick={() => setSelectedWorldId(w.id)}
+              className={`px-4 py-2 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                active
+                  ? "bg-neutral-950 text-white border-neutral-950 shadow-sm"
+                  : "bg-white text-neutral-600 border-neutral-200 hover:border-neutral-400"
+              }`}
+            >
+              Mundo {w.id} · {w.title}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Hero del Mundo seleccionado */}
       <div className="relative rounded-3xl overflow-hidden bg-neutral-950 border border-neutral-800 text-white shadow-xl">
         <img
-          src="/images/pulse-tour/world1-rehearsal.jpg"
-          alt="Mundo 1: La sala de ensayo"
+          src={activeWorld.bannerImage || "/images/pulse-tour/world1-rehearsal.jpg"}
+          alt={`Mundo ${activeWorld.id}: ${activeWorld.title}`}
           className="w-full h-52 sm:h-64 object-cover opacity-55"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/60 to-transparent" />
         <div className="absolute inset-0 p-5 sm:p-7 flex flex-col justify-end gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-md bg-amber-500 text-neutral-950 text-[10px] font-black uppercase tracking-wider">
-              Mundo 1 · Jugable
+            <span
+              className="px-2.5 py-0.5 rounded-md text-neutral-950 text-[10px] font-black uppercase tracking-wider"
+              style={{ backgroundColor: activeWorld.color }}
+            >
+              Mundo {activeWorld.id} · Jugable
             </span>
-            <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-neutral-200 inline-flex items-center gap-1">
-              <Clock className="w-3 h-3 text-amber-400" />
-              {clockAwake ? "Reloj activo" : "Reloj detenido"}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-amber-300">
-              {bulbsLit}/6 ampolletas encendidas
-            </span>
+            {activeWorld.id === 1 ? (
+              <>
+                <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-neutral-200 inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-amber-400" />
+                  {clockAwake ? "Reloj activo" : "Reloj detenido"}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-amber-300">
+                  {bulbsLit}/6 ampolletas encendidas
+                </span>
+              </>
+            ) : (
+              <span className="px-2.5 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-bold text-emerald-300">
+                {activeWorld.unlocksLabel}
+              </span>
+            )}
           </div>
-          <h2 className="text-xl sm:text-2xl font-black">La sala de ensayo</h2>
+          <h2 className="text-xl sm:text-2xl font-black">{activeWorld.title}</h2>
           <p className="text-xs sm:text-sm text-neutral-300 max-w-xl">
-            Abres un cuaderno con polvo. Tic despierta y te reta a tocar la primera negra sin adivinar.
+            {activeWorld.setting} {activeWorld.summary}
           </p>
         </div>
       </div>
 
-      {/* Niveles jugables Mundo 1 */}
+      {/* Niveles jugables del Mundo seleccionado */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {WORLD_1_LEVELS.map((level) => {
+        {activeWorldLevels.map((level) => {
           const unlocked = isPulseLevelUnlocked(level.id, save)
           const lp = save.levels[level.id]
           const stars = lp?.stars || 0
@@ -1344,12 +1390,20 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {worlds.map((w) => (
-                  <div
+                  <button
                     key={w.id}
-                    className={`rounded-2xl border p-4 space-y-2 ${
+                    type="button"
+                    disabled={!w.playable}
+                    onClick={() => {
+                      setSelectedWorldId(w.id)
+                      window.scrollTo({ top: 0, behavior: "smooth" })
+                    }}
+                    className={`text-left rounded-2xl border p-4 space-y-2 transition-all ${
                       w.playable
-                        ? "bg-white border-amber-300 shadow-sm"
-                        : "bg-neutral-50/80 border-neutral-200/80 opacity-65"
+                        ? w.id === selectedWorldId
+                          ? "bg-white border-amber-400 shadow-md cursor-pointer"
+                          : "bg-white border-neutral-200 hover:border-amber-300 shadow-sm cursor-pointer"
+                        : "bg-neutral-50/80 border-neutral-200/80 opacity-65 cursor-default"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1372,7 +1426,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                     <p className="text-[10px] font-bold text-neutral-400 pt-1 border-t border-neutral-100">
                       {w.unlocksLabel}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

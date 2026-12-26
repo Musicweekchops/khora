@@ -49,7 +49,13 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     accent: "#fb7185",
     avatar: "/images/pulse-tour/char-clave.jpg",
   },
-  rosa: { id: "rosa", name: "Rosa", role: "Bajista callejera", accent: "#34d399" },
+  rosa: {
+    id: "rosa",
+    name: "Rosa",
+    role: "Bajista callejera",
+    accent: "#34d399",
+    avatar: "/images/pulse-tour/char-rosa.jpg",
+  },
   nico: { id: "nico", name: "Nico", role: "Guitarrista de oído", accent: "#a78bfa" },
   maca: { id: "maca", name: "Maca", role: "Tecladista y locutora", accent: "#22d3ee" },
   julian: { id: "julian", name: "Julián", role: "Cantante perfeccionista", accent: "#f472b6" },
@@ -163,7 +169,8 @@ export const PULSE_WORLDS: PulseWorld[] = [
     setting: "Semáforos parpadeando sin orden.",
     summary: "Corcheas, silencio de corchea, negra con punto y corchea.",
     color: "#10b981",
-    playable: false,
+    bannerImage: "/images/pulse-tour/world2-plaza.jpg",
+    playable: true,
     unlocksLabel: "Suma a Rosa",
     pdfRef: "Base + Study #14–15",
   },
@@ -709,6 +716,338 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
   },
 ]
 
+// =============================================================================
+// MUNDO 2 COMPLETO · LA PLAZA (6 niveles: Corcheas, silencios, puntillo y Rosa)
+// =============================================================================
+export const WORLD_2_LEVELS: PulseLevel[] = [
+  {
+    id: "2.1",
+    worldId: 2,
+    stageId: 1,
+    title: "El cruce",
+    rhythmicFocus: "Dos corcheas en 1 paso (TI-TI)",
+    bpm: 64,
+    hasTic: true,
+    lessonCard: {
+      symbol: "♪ ♪",
+      name: "Dos corcheas (mitad + mitad)",
+      meaning: "Partes 1 paso del reloj en DOS golpes iguales: «TI-TI». Como decir «co-rro» dentro de un solo paso.",
+      durationText: "2 golpes en 1 paso",
+    },
+    storyIntro: [
+      {
+        speaker: "tic",
+        line: "Los semáforos de la plaza se pegaron. Ahora cada paso se parte en dos: «TI-TI».",
+      },
+      {
+        speaker: "player",
+        line: "Un golpe en el número, y otro justo a la mitad antes del siguiente.",
+      },
+    ],
+    storyOutro: "El primer semáforo volvió a verde y rojo con orden. ¡Alguien mira desde la banca!",
+    measures: [
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+          { beat: 3, duration: 0.5, type: "note", label: "♪" },
+          { beat: 3.5, duration: 0.5, type: "note", label: "♪" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 0.5, type: "note", label: "♪", accent: true },
+          { beat: 0.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+          { beat: 3, duration: 1, type: "rest", label: "𝄽" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2.2",
+    worldId: 2,
+    stageId: 1,
+    title: "La bajista",
+    rhythmicFocus: "Mezcla de negras (TA) y corcheas (TI-TI)",
+    bpm: 68,
+    hasTic: true,
+    lessonCard: {
+      symbol: "♩  +  ♪ ♪",
+      name: "Caminar y trotar",
+      meaning: "Combina pasos normales («TA») con pasos dobles («TI-TI») sin apurar el pulso del reloj.",
+      durationText: "Alterna 1 y 2 golpes",
+    },
+    storyIntro: [
+      {
+        speaker: "rosa",
+        line: "¿Para dónde vas con tanta prisa, campeón? Si me sigues sin apurarte, me quedo.",
+      },
+    ],
+    storyOutro: "Rosa sonrió y apoyó el bajo en su hombro. «Nada mal, novato.»",
+    measures: [
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+          { beat: 3, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 0.5, type: "note", label: "♪", accent: true },
+          { beat: 0.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1, duration: 1, type: "note", label: "♩" },
+          { beat: 2, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 3, duration: 1, type: "rest", label: "𝄽" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2.3",
+    worldId: 2,
+    stageId: 1,
+    title: "El respiro",
+    rhythmicFocus: "Silencio de corchea (entrar a destiempo)",
+    bpm: 64,
+    hasTic: true,
+    lessonCard: {
+      symbol: "𝄾  ♪",
+      name: "Pausa cortita y entrada",
+      meaning: "La primera mitad del paso es un «shh» cortito, y tocas en la segunda mitad («shh-TI»).",
+      durationText: "Medio paso en silencio",
+    },
+    storyIntro: [
+      {
+        speaker: "rosa",
+        line: "Aquí dejo huecos a propósito. El silencio también cobra. Espera el medio paso.",
+      },
+    ],
+    storyOutro: "Lograste entrar justo en la mitad exacta. La gente empezó a frenar para mirar.",
+    measures: [
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 0.5, type: "rest", label: "𝄾" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+          { beat: 3, duration: 1, type: "rest", label: "𝄽" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 0.5, type: "rest", label: "𝄾" },
+          { beat: 0.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1, duration: 1, type: "note", label: "♩" },
+          { beat: 2, duration: 0.5, type: "rest", label: "𝄾" },
+          { beat: 2.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 3, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2.4",
+    worldId: 2,
+    stageId: 1,
+    title: "El organillero",
+    rhythmicFocus: "Negra con punto + corchea (1½ + ½)",
+    bpm: 64,
+    hasTic: true,
+    lessonCard: {
+      symbol: "♩.  ♪",
+      name: "Salto largo-corto",
+      meaning: "La negra con punto dura 1 paso y medio («TAA-a») y la corchea entra rapidito justo antes del siguiente número («TI»).",
+      durationText: "1½ + ½ = 2 pasos",
+    },
+    storyIntro: [
+      {
+        speaker: "tic",
+        line: "El organillo de la plaza quedó pegado en un salto: «TAA-a-TI». Sostén y salta.",
+      },
+    ],
+    storyOutro: "La rueda del organillo volvió a girar. La melodía cruzó toda la plaza.",
+    measures: [
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1.5, type: "note", label: "♩.", requireHold: true, accent: true },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+          { beat: 3, duration: 1, type: "rest", label: "𝄽" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1.5, type: "note", label: "♩.", requireHold: true, accent: true },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1.5, type: "note", label: "♩.", requireHold: true },
+          { beat: 3.5, duration: 0.5, type: "note", label: "♪" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2.5",
+    worldId: 2,
+    stageId: 1,
+    title: "La feria",
+    rhythmicFocus: "Corcheas cambiando entre 2/4 y 3/4",
+    bpm: 66,
+    hasTic: true,
+    lessonCard: {
+      symbol: "2/4  ↔  3/4",
+      name: "Pregones de feria",
+      meaning: "Sigue las corcheas («TI-TI») fijándote en la etiqueta amarilla cuando la fila pasa de 2 pasos a 3.",
+      durationText: "2 pasos o 3 pasos",
+    },
+    storyIntro: [
+      {
+        speaker: "rosa",
+        line: "Los feriantes recuperan sus pregones uno por compás. Ojo con el cambio de cifra.",
+      },
+    ],
+    storyOutro: "Toda la cuadra volvió a sonar viva. Ahora falta tocar juntos.",
+    measures: [
+      {
+        numerator: 2,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 0.5, type: "note", label: "♪", accent: true },
+          { beat: 0.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+      {
+        numerator: 3,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "rest", label: "𝄽" },
+        ],
+      },
+      {
+        numerator: 2,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 0.5, type: "rest", label: "𝄾" },
+          { beat: 0.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+      {
+        numerator: 3,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1.5, type: "note", label: "♩.", requireHold: true, accent: true },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2.6",
+    worldId: 2,
+    stageId: 1,
+    title: "Concierto: Tocata en la plaza",
+    rhythmicFocus: "Repaso completo del Mundo 2",
+    bpm: 70,
+    hasTic: true,
+    isConcert: true,
+    lessonCard: {
+      symbol: "♩ · ♪♪ · 𝄾 · ♩.",
+      name: "Primera tocata callejera",
+      meaning: "Todo lo del Mundo 2 seguido. Cuando termines, Rosa entra oficialmente a la banda.",
+      durationText: "Concierto en vivo",
+    },
+    storyIntro: [
+      {
+        speaker: "rosa",
+        line: "La plaza nos está mirando. Marca firme y nos vamos de gira.",
+      },
+    ],
+    storyOutro: "¡La plaza entera aplaudió a tiempo! Rosa se suma a la banda.",
+    measures: [
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1.5, type: "note", label: "♩.", requireHold: true },
+          { beat: 3.5, duration: 0.5, type: "note", label: "♪" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 0.5, type: "rest", label: "𝄾" },
+          { beat: 0.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1, duration: 1, type: "note", label: "♩" },
+          { beat: 2, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 3, duration: 1, type: "rest", label: "𝄽" },
+        ],
+      },
+      {
+        numerator: 3,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1.5, type: "note", label: "♩.", requireHold: true, accent: true },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 1, type: "note", label: "♩" },
+        ],
+      },
+      {
+        numerator: 4,
+        denominator: 4,
+        events: [
+          { beat: 0, duration: 1, type: "note", label: "♩", accent: true },
+          { beat: 1, duration: 0.5, type: "note", label: "♪" },
+          { beat: 1.5, duration: 0.5, type: "note", label: "♪" },
+          { beat: 2, duration: 2, type: "note", label: "𝅗𝅥", requireHold: true },
+        ],
+      },
+    ],
+  },
+]
+
+export const ALL_PLAYABLE_LEVELS: PulseLevel[] = [...WORLD_1_LEVELS, ...WORLD_2_LEVELS]
+
+export function getLevelsForWorld(worldId: number): PulseLevel[] {
+  if (worldId === 1) return WORLD_1_LEVELS
+  if (worldId === 2) return WORLD_2_LEVELS
+  return []
+}
+
 export function getDefaultPulseSave(): PulseTourSave {
   return {
     xp: 0,
@@ -751,9 +1090,9 @@ export function savePulseSave(save: PulseTourSave, userId?: string | null) {
 }
 
 export function isPulseLevelUnlocked(levelId: string, save: PulseTourSave): boolean {
-  const idx = WORLD_1_LEVELS.findIndex((l) => l.id === levelId)
+  const idx = ALL_PLAYABLE_LEVELS.findIndex((l) => l.id === levelId)
   if (idx <= 0) return true
-  const prev = WORLD_1_LEVELS[idx - 1]
+  const prev = ALL_PLAYABLE_LEVELS[idx - 1]
   const minStarsToAdvance = prev.gentleMode ? 1 : 2
   return (save.levels[prev.id]?.stars || 0) >= minStarsToAdvance
 }

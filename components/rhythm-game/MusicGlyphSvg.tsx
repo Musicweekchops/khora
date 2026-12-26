@@ -6,13 +6,16 @@ export type MusicGlyphKind =
   | "whole"
   | "half"
   | "dotted_half"
+  | "dotted_quarter"
   | "quarter"
+  | "eighth"
   | "eighth_pair"
   | "sixteenth_quad"
   | "thirtysecond"
   | "rest_whole"
   | "rest_half"
   | "rest_quarter"
+  | "rest_eighth"
 
 interface MusicGlyphSvgProps {
   kind: MusicGlyphKind
@@ -68,6 +71,24 @@ export function MusicGlyphSvg({
           />
           <line x1="27.5" y1="31" x2="27.5" y2="7" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
           <circle cx="38" cy="31" r="3.4" fill={color} />
+        </svg>
+      )
+
+    case "dotted_quarter":
+      return (
+        <svg viewBox="0 0 56 48" className={className} fill="none" aria-label="Negra con punto">
+          <ellipse cx="20" cy="33" rx="8.5" ry="6.2" transform="rotate(-18 20 33)" fill={color} />
+          <line x1="27.5" y1="31" x2="27.5" y2="7" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="38" cy="31" r="3.4" fill={color} />
+        </svg>
+      )
+
+    case "eighth":
+      return (
+        <svg viewBox="0 0 48 48" className={className} fill="none" aria-label="Corchea">
+          <ellipse cx="18" cy="34" rx="8" ry="5.8" transform="rotate(-18 18 34)" fill={color} />
+          <line x1="25" y1="32.5" x2="25" y2="7" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M25 8 C35 11, 37 19, 30 25" stroke={color} strokeWidth="3.2" fill="none" strokeLinecap="round" />
         </svg>
       )
 
@@ -138,6 +159,14 @@ export function MusicGlyphSvg({
         </svg>
       )
 
+    case "rest_eighth":
+      return (
+        <svg viewBox="0 0 48 48" className={className} fill="none" aria-label="Silencio de corchea">
+          <circle cx="20" cy="18" r="4" fill={color} />
+          <path d="M22 20 Q28 21 30 15 L23 39" stroke={color} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )
+
     case "rest_quarter":
       return (
         <svg viewBox="0 0 48 48" className={className} fill="none" aria-label="Silencio de negra">
@@ -158,13 +187,15 @@ export function resolveGlyphKind(type: "note" | "rest", duration: number): Music
   if (type === "rest") {
     if (duration >= 4) return "rest_whole"
     if (duration >= 2) return "rest_half"
-    return "rest_quarter"
+    if (duration >= 1) return "rest_quarter"
+    return "rest_eighth"
   }
   if (duration >= 4) return "whole"
   if (duration >= 3) return "dotted_half"
   if (duration >= 2) return "half"
+  if (duration >= 1.5) return "dotted_quarter"
   if (duration >= 1) return "quarter"
-  if (duration >= 0.5) return "eighth_pair"
+  if (duration >= 0.5) return "eighth"
   if (duration >= 0.25) return "sixteenth_quad"
   return "thirtysecond"
 }
