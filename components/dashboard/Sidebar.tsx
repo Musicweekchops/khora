@@ -222,11 +222,17 @@ export default function Sidebar({ user }: SidebarProps) {
 
     supabase
       .from("StudentProfile")
-      .select("game_access_enabled")
+      .select("game_access_enabled, story_game_enabled, arcade_game_enabled")
       .eq("id", profile.studentProfileId)
       .single()
       .then(({ data }) => {
-        setStudentHasGameAccess(Boolean(data?.game_access_enabled))
+        setStudentHasGameAccess(
+          Boolean(
+            data?.game_access_enabled ||
+              data?.story_game_enabled ||
+              data?.arcade_game_enabled
+          )
+        )
       })
   }, [user.role, profile?.studentProfileId])
 

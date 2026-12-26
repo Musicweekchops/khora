@@ -88,7 +88,8 @@ export default function RhythmQuestPage() {
   const [showCalibration, setShowCalibration] = useState(false)
   const [showAccessModal, setShowAccessModal] = useState(false)
   const [studentAccessChecked, setStudentAccessChecked] = useState(false)
-  const [studentHasAccess, setStudentHasAccess] = useState(true)
+  const [canPlayStory, setCanPlayStory] = useState(true)
+  const [canPlayArcade, setCanPlayArcade] = useState(true)
 
   const canManageAccess = Boolean(
     profile?.is_admin || profile?.email === "arnaldoallende@hotmail.com"
@@ -97,17 +98,24 @@ export default function RhythmQuestPage() {
   useEffect(() => {
     if (!profile) return
     if (canManageAccess || profile.role !== "STUDENT" || !profile.studentProfileId) {
-      setStudentHasAccess(true)
+      setCanPlayStory(true)
+      setCanPlayArcade(true)
       setStudentAccessChecked(true)
       return
     }
     supabase
       .from("StudentProfile")
-      .select("game_access_enabled")
+      .select("story_game_enabled, arcade_game_enabled")
       .eq("id", profile.studentProfileId)
       .single()
       .then(({ data }) => {
-        setStudentHasAccess(Boolean(data?.game_access_enabled))
+        const story = Boolean(data?.story_game_enabled)
+        const arcade = Boolean(data?.arcade_game_enabled)
+        setCanPlayStory(story)
+        setCanPlayArcade(arcade)
+        // Auto-select the enabled game if student only has one
+        if (!story && arcade) setHubMode("arcade")
+        else if (story && !arcade) setHubMode("story")
         setStudentAccessChecked(true)
       })
   }, [profile, canManageAccess])
@@ -606,7 +614,7 @@ export default function RhythmQuestPage() {
   )
   const selectedCrown = progress.stageCrowns[selectedStage.id] || 0
 
-  if (studentAccessChecked && !studentHasAccess) {
+  if (studentAccessChecked && !canPlayStory && !canPlayArcade) {
     return (
       <div className="max-w-lg mx-auto my-16 rounded-3xl bg-white border border-neutral-200 p-8 text-center space-y-3 shadow-sm">
         <div className="w-12 h-12 rounded-2xl bg-neutral-100 text-neutral-500 flex items-center justify-center mx-auto text-2xl">
@@ -640,13 +648,15 @@ export default function RhythmQuestPage() {
             <span className="px-3 py-1.5 rounded-xl bg-amber-500 text-neutral-950">
               📖 Modo Historia
             </span>
-            <button
-              type="button"
-              onClick={() => setHubMode("arcade")}
-              className="px-3 py-1.5 rounded-xl text-emerald-300 hover:text-white transition-colors cursor-pointer"
-            >
-              🥁 Drummerlingo / Arcade
-            </button>
+            {canPlayArcade && (
+              <button
+                type="button"
+                onClick={() => setHubMode("arcade")}
+                className="px-3 py-1.5 rounded-xl text-emerald-300 hover:text-white transition-colors cursor-pointer"
+              >
+                🥁 Drummerlingo / Arcade
+              </button>
+            )}
           </div>
           {canManageAccess && (
             <button
@@ -660,7 +670,7 @@ export default function RhythmQuestPage() {
         </div>
         <PulseTourStage
           userId={userId}
-          onSwitchToArcade={() => setHubMode("arcade")}
+          onSwitchToArcade={canPlayArcade ? () => setHubMode("arcade") : undefined}
         />
         <GameAccessModal open={showAccessModal} onClose={() => setShowAccessModal(false)} />
       </div>
@@ -678,19 +688,30 @@ export default function RhythmQuestPage() {
           >
             🎛️ Studio
           </Link>
-          <button
-            type="button"
-            onClick={() => setHubMode("story")}
-            className="px-2.5 py-1.5 text-amber-300 hover:text-white transition-colors cursor-pointer"
-          >
-            📖 Historia
-          </button>
+          {canPlayStory && (
+            <button
+              type="button"
+              onClick={() => setHubMode("story")}
+              className="px-2.5 py-1.5 text-amber-300 hover:text-white transition-colors cursor-pointer"
+            >
+              📖 Historia
+            </button>
+          )}
           <span className="px-2.5 py-1.5 bg-[#22c55e] text-black border border-black">
             🥁 Drummerlingo
           </span>
         </div>
 
         <div className="flex items-center gap-1.5">
+          {canManageAccess && (
+            <button
+              type="button"
+              onClick={() => setShowAccessModal(true)}
+              className="min-h-10 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 border-2 border-black text-[11px] sm:text-xs font-black uppercase cursor-pointer"
+            >
+              🔑 Accesos
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowInventory(true)}
@@ -1256,6 +1277,8 @@ export default function RhythmQuestPage() {
           </div>
         </div>
       )}
+      {/* Modal de control de acceso por alumno (Historia / Drummerlingo) */}
+      <GameAccessModal open={showAccessModal} onClose={() => setShowAccessModal(false)} />
     </div>
   )
 }
