@@ -754,5 +754,6 @@ export function isPulseLevelUnlocked(levelId: string, save: PulseTourSave): bool
   const idx = WORLD_1_LEVELS.findIndex((l) => l.id === levelId)
   if (idx <= 0) return true
   const prev = WORLD_1_LEVELS[idx - 1]
-  return Boolean(save.levels[prev.id]?.stars && save.levels[prev.id].stars >= 1)
+  const minStarsToAdvance = prev.gentleMode ? 1 : 2
+  return (save.levels[prev.id]?.stars || 0) >= minStarsToAdvance
 }

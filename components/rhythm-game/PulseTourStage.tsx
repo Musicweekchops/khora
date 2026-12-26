@@ -91,10 +91,19 @@ function flattenLevel(level: PulseLevel, bpm: number) {
 }
 
 type RunnerPhase = "intro" | "demo" | "play" | "result"
-type HitVerdict = "EXACTO" | "BIEN" | "DESFASE" | "SILENCIO!" | "SOSTENIDO!" | "CORTO"
+type HitVerdict =
+  | "EXACTO +100"
+  | "BIEN +65"
+  | "TE APURASTE"
+  | "TARDE"
+  | "SILENCIO −60"
+  | "SOSTENIDO +50"
+  | "SOLTASTE ANTES"
+  | "NO TOCASTE"
 
 interface LevelResult {
   passed: boolean
+  unlockedNext: boolean
   stars: 0 | 1 | 2 | 3
   accuracy: number
   score: number
@@ -104,6 +113,8 @@ interface LevelResult {
   missCount: number
   restPenalties: number
   holdBonus: number
+  pureReadingUsed: boolean
+  feedbackReason: string
 }
 
 interface PulseTourStageProps {
@@ -119,6 +130,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const [phase, setPhase] = useState<RunnerPhase>("intro")
   const [dialogueIdx, setDialogueIdx] = useState(0)
   const [tempoOffset, setTempoOffset] = useState(0)
+  const [pureReading, setPureReading] = useState(false)
 
   // Runtime state during demo / play
   const [currentBeat, setCurrentBeat] = useState(-4)
@@ -216,19 +228,37 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         exactCount + goodCount * 0.78 + Math.max(0, restEvents.length - restPenalties) * 0.5
       const accuracy = Math.max(0, Math.min(100, Math.round((weightedHit / totalCheck) * 100)))
 
-      const passed = activeLevel?.gentleMode ? accuracy >= 50 : accuracy >= 70
-      const stars: 0 | 1 | 2 | 3 = !passed
-        ? 0
-        : accuracy >= 92 && restPenalties === 0
-          ? 3
-          : accuracy >= 82
-            ? 2
-            : 1
+      const passed = activeLevel?.gentleMode ? accuracy >= 70 : accuracy >= 82
+      const stars: 0 | 1 | 2 | 3 =
+        accuracy < 70
+          ? 0
+          : accuracy >= 92 && restPenalties === 0 && (pureReading || level.gentleMode)
+            ? 3
+            : accuracy >= 82
+              ? 2
+              : 1
 
-      const xpGained = passed ? 40 + stars * 25 : 10
+      const unlockedNext = level.gentleMode ? stars >= 1 : stars >= 2
+      let feedbackReason = ""
+      if (stars === 0) {
+        feedbackReason = `Sacaste ${accuracy}%. Necesitas al menos 70% para 1★ y ${level.gentleMode ? "70%" : "82% (2★)"} para avanzar.`
+      } else if (stars === 1 && !level.gentleMode) {
+        feedbackReason = `Lograste 1★ (${accuracy}%). Para desbloquear el siguiente nivel necesitas 2★ (≥ 82%).`
+      } else if (stars === 2 && !pureReading && !level.gentleMode) {
+        feedbackReason = `¡Avanzaste! Para la 3ª estrella (Dominio real), activa “Lectura pura” y saca ≥ 92% sin fallar silencios.`
+      } else if (stars === 2 && restPenalties > 0) {
+        feedbackReason = `¡Avanzaste! Para la 3ª estrella debes lograr 0 errores en silencios.`
+      } else if (stars === 2) {
+        feedbackReason = `¡Avanzaste! Estás cerca: la 3ª estrella pide ≥ 92% de precisión.`
+      } else {
+        feedbackReason = "¡Dominio real completado! Puedes pasar con confianza al siguiente nivel."
+      }
+
+      const xpGained = unlockedNext ? 50 + stars * 25 : stars === 1 ? 25 : 10
 
       setResult({
-        passed,
+        passed: unlockedNext,
+        unlockedNext,
         stars,
         accuracy,
         score,
@@ -238,9 +268,11 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         missCount,
         restPenalties,
         holdBonus,
+        pureReadingUsed: pureReading,
+        feedbackReason,
       })
 
-      if (passed) playStageClearFanfare(stars)
+      if (unlockedNext) playStageClearFanfare(stars)
       else playDesfaseGlitch()
 
       // Save progress
@@ -268,7 +300,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
 
       setPhase("result")
     },
-    [stopLoop, userId]
+    [stopLoop, userId, activeLevel, pureReading]
   )
 
   const startRunner = useCallback(
@@ -350,7 +382,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             setHoldFillPct(pct)
             if (pct >= 100 && !holdOkRef.current.has(holdStartRef.current.eventIdx)) {
               holdOkRef.current.add(holdStartRef.current.eventIdx)
-              setLastVerdict({ text: "SOSTENIDO!", tone: "text-emerald-300" })
+              setLastVerdict({ text: "SOSTENIDO +50", tone: "text-emerald-300" })
             }
           }
 
@@ -366,7 +398,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               setEventStates((prev) => ({ ...prev, [ev.globalIndex]: "miss" }))
               if (!activeLevel.gentleMode) {
                 setDesfaseMeter((d) => Math.min(100, d + 12))
-                setLastVerdict({ text: "DESFASE", tone: "text-rose-400" })
+                setLastVerdict({ text: "NO TOCASTE", tone: "text-rose-400" })
               }
             }
             if (
@@ -411,20 +443,23 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       (ev) => ev.type === "rest" && beatFloat >= ev.globalBeat + 0.08 && beatFloat <= ev.beatEnd - 0.1
     )
 
-    // Find closest unjudged note within ±0.22s
+    // Find closest unjudged note within ±0.22s (keep signed diff for early/late feedback)
     let closest: FlattenedEvent | null = null
-    let bestDiff = Infinity
+    let bestAbsDiff = Infinity
+    let bestSignedDiff = 0
     for (const ev of timeline.events) {
       if (ev.type !== "note" || judgedNotesRef.current.has(ev.globalIndex)) continue
-      const diff = Math.abs(relSec - ev.timeSec)
-      if (diff < bestDiff && diff <= 0.22) {
-        bestDiff = diff
+      const signed = relSec - ev.timeSec
+      const absDiff = Math.abs(signed)
+      if (absDiff < bestAbsDiff && absDiff <= 0.22) {
+        bestAbsDiff = absDiff
+        bestSignedDiff = signed
         closest = ev
       }
     }
 
     if (closest) {
-      const verdict: "exact" | "good" = bestDiff <= 0.08 ? "exact" : "good"
+      const verdict: "exact" | "good" = bestAbsDiff <= 0.08 ? "exact" : "good"
       judgedNotesRef.current.set(closest.globalIndex, verdict)
       setEventStates((prev) => ({ ...prev, [closest!.globalIndex]: verdict }))
       playNoteTone(
@@ -434,8 +469,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       )
       setLastVerdict(
         verdict === "exact"
-          ? { text: "EXACTO", tone: "text-emerald-300" }
-          : { text: "BIEN", tone: "text-amber-300" }
+          ? { text: "EXACTO +100", tone: "text-emerald-300" }
+          : { text: "BIEN +65", tone: "text-amber-300" }
       )
       setDesfaseMeter((d) => Math.max(0, d - 6))
 
@@ -452,12 +487,18 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       setEventStates((prev) => ({ ...prev, [insideRest.globalIndex]: "rest_fail" }))
       playDesfaseGlitch()
       setDesfaseMeter((d) => Math.min(100, d + 20))
-      setLastVerdict({ text: "SILENCIO!", tone: "text-purple-300" })
+      setLastVerdict({ text: "SILENCIO −60", tone: "text-purple-300" })
     } else {
       playNoteTone(0.14, false, true)
-      if (beatFloat >= -0.1) {
+      if (beatFloat >= -0.1 && !activeLevel.gentleMode) {
         setDesfaseMeter((d) => Math.min(100, d + 10))
-        setLastVerdict({ text: "DESFASE", tone: "text-rose-400" })
+        // Tell the player specifically whether they rushed or dragged relative to the next/prev note
+        const nextNote = timeline.events.find((e) => e.type === "note" && !judgedNotesRef.current.has(e.globalIndex))
+        const isEarly = nextNote && relSec < nextNote.timeSec
+        setLastVerdict({
+          text: isEarly || bestSignedDiff < 0 ? "TE APURASTE" : "TARDE",
+          tone: "text-rose-400",
+        })
       }
     }
   }, [phase, timeline, activeLevel])
@@ -467,7 +508,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     if (holdStartRef.current) {
       const held = performance.now() / 1000 - holdStartRef.current.downSec
       if (held < holdStartRef.current.minHoldSec && !holdOkRef.current.has(holdStartRef.current.eventIdx)) {
-        setLastVerdict({ text: "CORTO", tone: "text-amber-300" })
+        setLastVerdict({ text: "SOLTASTE ANTES", tone: "text-amber-300" })
       }
       holdStartRef.current = null
       setHoldFillPct(0)
@@ -687,24 +728,37 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                     Continuar <ChevronRight className="w-4 h-4" />
                   </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => startRunner("demo")}
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-sm cursor-pointer"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                      Escuchar demo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => startRunner("play")}
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-sm cursor-pointer shadow-lg shadow-amber-500/20"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      ¡Tocar!
-                    </button>
-                  </>
+                  <div className="flex flex-col items-center gap-3 w-full">
+                    {!activeLevel.gentleMode && (
+                      <label className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-neutral-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pureReading}
+                          onChange={(e) => setPureReading(e.target.checked)}
+                          className="accent-amber-400"
+                        />
+                        <span>Modo Lectura pura (oculta “TOCA/PAUSA” · necesario para 3★)</span>
+                      </label>
+                    )}
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => startRunner("demo")}
+                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-sm cursor-pointer"
+                      >
+                        <Volume2 className="w-4 h-4" />
+                        Escuchar demo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startRunner("play")}
+                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-sm cursor-pointer shadow-lg shadow-amber-500/20"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        ¡Tocar!
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
@@ -792,9 +846,11 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                         }}
                       >
                         <span className="text-2xl sm:text-3xl leading-none font-bold">{ev.label}</span>
-                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-90">
-                          {isRest ? "PAUSA" : ev.requireHold ? `SOSTÉN ${ev.duration}` : "TOCA"}
-                        </span>
+                        {(!pureReading || activeLevel.gentleMode) && (
+                          <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-90">
+                            {isRest ? "PAUSA" : ev.requireHold ? `SOSTÉN ${ev.duration}` : "TOCA"}
+                          </span>
+                        )}
                       </div>
                     )
                   })}
@@ -865,10 +921,10 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               </div>
               <div>
                 <h3 className="text-xl sm:text-2xl font-black">
-                  {result.passed ? "¡Pulso recuperado!" : "El Desfase ganó esta toma"}
+                  {result.unlockedNext ? "¡Nivel dominado · Avanzaste!" : "Sigue practicando este nivel"}
                 </h3>
                 <p className="text-xs sm:text-sm text-neutral-300 max-w-md mt-1">
-                  {result.passed ? activeLevel.storyOutro : "Baja 10 BPM, escucha la demo y vuelve a intentarlo sin adivinar."}
+                  {result.feedbackReason}
                 </p>
               </div>
 
@@ -885,6 +941,24 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                   <p className="text-[10px] font-bold uppercase text-neutral-400">XP</p>
                   <p className="text-lg font-black text-sky-300">+{result.xpGained}</p>
                 </div>
+              </div>
+
+              {/* Desglose transparente de puntos */}
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-neutral-300">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                  Exactos: {result.exactCount} (+{result.exactCount * 100})
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                  Bien: {result.goodCount} (+{result.goodCount * 65})
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300">
+                  Fallos: {result.missCount}
+                </span>
+                {result.restPenalties > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/30 text-purple-300">
+                    Silencios: {result.restPenalties} (−{result.restPenalties * 60})
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -1083,6 +1157,39 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             </button>
           )
         })}
+      </div>
+
+      {/* Reglas claras de Puntaje y Avance (para no avanzar a la rápida) */}
+      <div className="rounded-2xl bg-white border border-neutral-200 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+            Cómo se suman tus puntos
+          </p>
+          <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Exacto ±80ms: +100
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200">
+              Bien ±200ms: +65
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">
+              Sostener nota: +50
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">
+              Tocar en silencio: −60
+            </span>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+            Cómo se avanza (dominio real)
+          </p>
+          <ul className="text-[11px] font-semibold text-neutral-600 space-y-0.5">
+            <li>⭐ <strong>1★ (≥ 70%)</strong> — Practicado (no desbloquea el siguiente salvo en 1.0)</li>
+            <li>⭐⭐ <strong>2★ (≥ 82%)</strong> — <strong>Desbloquea el siguiente nivel</strong></li>
+            <li>⭐⭐⭐ <strong>3★ (≥ 92%)</strong> — 0 fallos en silencios + <strong>Lectura pura</strong></li>
+          </ul>
+        </div>
       </div>
 
       {/* Escalera de premios reales */}
