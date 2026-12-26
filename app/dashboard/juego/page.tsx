@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useAuth } from "@/lib/context/AuthContext"
+import { supabase } from "@/lib/supabase"
 import {
   AVAILABLE_KITS,
   RHYTHM_WORLDS,
@@ -25,6 +26,7 @@ import {
 import { buildExtendedGuitarHeroBars } from "@/lib/drummerlingoPool"
 import { DrummerlingoSession } from "@/components/rhythm-game/DrummerlingoSession"
 import { PulseTourStage } from "@/components/rhythm-game/PulseTourStage"
+import { GameAccessModal } from "@/components/rhythm-game/GameAccessModal"
 import {
   RhythmTapStage,
   type TapStageResult,
@@ -84,6 +86,31 @@ export default function RhythmQuestPage() {
   const [outcome, setOutcome] = useState<StageOutcome | null>(null)
   const [showInventory, setShowInventory] = useState(false)
   const [showCalibration, setShowCalibration] = useState(false)
+  const [showAccessModal, setShowAccessModal] = useState(false)
+  const [studentAccessChecked, setStudentAccessChecked] = useState(false)
+  const [studentHasAccess, setStudentHasAccess] = useState(true)
+
+  const canManageAccess = Boolean(
+    profile?.is_admin || profile?.email === "arnaldoallende@hotmail.com"
+  )
+
+  useEffect(() => {
+    if (!profile) return
+    if (canManageAccess || profile.role !== "STUDENT" || !profile.studentProfileId) {
+      setStudentHasAccess(true)
+      setStudentAccessChecked(true)
+      return
+    }
+    supabase
+      .from("StudentProfile")
+      .select("game_access_enabled")
+      .eq("id", profile.studentProfileId)
+      .single()
+      .then(({ data }) => {
+        setStudentHasAccess(Boolean(data?.game_access_enabled))
+        setStudentAccessChecked(true)
+      })
+  }, [profile, canManageAccess])
 
   const stageEnterTimeRef = useRef<number>(Date.now())
 
@@ -579,6 +606,26 @@ export default function RhythmQuestPage() {
   )
   const selectedCrown = progress.stageCrowns[selectedStage.id] || 0
 
+  if (studentAccessChecked && !studentHasAccess) {
+    return (
+      <div className="max-w-lg mx-auto my-16 rounded-3xl bg-white border border-neutral-200 p-8 text-center space-y-3 shadow-sm">
+        <div className="w-12 h-12 rounded-2xl bg-neutral-100 text-neutral-500 flex items-center justify-center mx-auto text-2xl">
+          🔒
+        </div>
+        <h2 className="text-lg font-black text-neutral-950">Juego aún no habilitado</h2>
+        <p className="text-xs sm:text-sm text-neutral-500 font-medium">
+          Esta sección se encuentra apagada para tu cuenta. Pídele a tu profesor que la habilite desde su panel.
+        </p>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center px-5 py-2.5 rounded-xl bg-neutral-900 text-white text-xs font-black"
+        >
+          Volver al inicio
+        </Link>
+      </div>
+    )
+  }
+
   if (hubMode === "story") {
     return (
       <div className="max-w-5xl mx-auto px-1 sm:px-4 pt-1 sm:pt-4 pb-20 space-y-4">
@@ -601,11 +648,21 @@ export default function RhythmQuestPage() {
               🥁 Drummerlingo / Arcade
             </button>
           </div>
+          {canManageAccess && (
+            <button
+              type="button"
+              onClick={() => setShowAccessModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-black text-amber-800 cursor-pointer"
+            >
+              🔑 Accesos alumnos
+            </button>
+          )}
         </div>
         <PulseTourStage
           userId={userId}
           onSwitchToArcade={() => setHubMode("arcade")}
         />
+        <GameAccessModal open={showAccessModal} onClose={() => setShowAccessModal(false)} />
       </div>
     )
   }

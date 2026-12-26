@@ -174,6 +174,7 @@ export default function Sidebar({ user }: SidebarProps) {
   const [academyBrand, setAcademyBrand] = useState<{ name: string; logo_url: string | null } | null>(null)
   const [pendingBookings, setPendingBookings] = useState(0)
   const [studentHasCourse, setStudentHasCourse] = useState(false)
+  const [studentHasGameAccess, setStudentHasGameAccess] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   useEffect(() => {
     const targetAcademyId = profile?.academyId || profile?.academyProfileId
@@ -217,6 +218,15 @@ export default function Sidebar({ user }: SidebarProps) {
       .limit(1)
       .then(({ data }) => {
         setStudentHasCourse(Boolean(data && data.length > 0))
+      })
+
+    supabase
+      .from("StudentProfile")
+      .select("game_access_enabled")
+      .eq("id", profile.studentProfileId)
+      .single()
+      .then(({ data }) => {
+        setStudentHasGameAccess(Boolean(data?.game_access_enabled))
       })
   }, [user.role, profile?.studentProfileId])
 
@@ -305,8 +315,8 @@ export default function Sidebar({ user }: SidebarProps) {
     }
   }
 
-  // Mientras el juego está en desarrollo, solo el admin lo ve en el menú
-  if (!user.is_admin && !isArnaldo) {
+  // El menú Juego lo ven: admin, dueño (Arnaldo) o alumnos habilitados desde /dashboard/juego
+  if (!user.is_admin && !isArnaldo && !studentHasGameAccess) {
     navItems = navItems.filter(item => item.href !== "/dashboard/juego")
   }
 
