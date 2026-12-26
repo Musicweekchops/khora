@@ -2,13 +2,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { getPulseAudioCtx, playNoteTone, playTicClick } from "@/lib/pulseTourAudio"
+import { MusicGlyphSvg, type MusicGlyphKind } from "@/components/rhythm-game/MusicGlyphSvg"
 import { ChevronRight, Play, Square, X } from "lucide-react"
 
 interface FigureRow {
   id: string
   fraction: string
   name: string
-  symbol: string
+  glyph: MusicGlyphKind
   countInWhole: number
   beatsPerNote: number
   color: string
@@ -20,7 +21,7 @@ const FIGURES: FigureRow[] = [
     id: "whole",
     fraction: "1 barra entera",
     name: "Redonda",
-    symbol: "𝅝",
+    glyph: "whole",
     countInWhole: 1,
     beatsPerNote: 4,
     color: "#38bdf8",
@@ -30,7 +31,7 @@ const FIGURES: FigureRow[] = [
     id: "half",
     fraction: "En 2 mitades (1/2)",
     name: "Blanca",
-    symbol: "𝅗𝅥",
+    glyph: "half",
     countInWhole: 2,
     beatsPerNote: 2,
     color: "#818cf8",
@@ -40,7 +41,7 @@ const FIGURES: FigureRow[] = [
     id: "quarter",
     fraction: "En 4 partes (1/4)",
     name: "Negra",
-    symbol: "♩",
+    glyph: "quarter",
     countInWhole: 4,
     beatsPerNote: 1,
     color: "#f59e0b",
@@ -50,7 +51,7 @@ const FIGURES: FigureRow[] = [
     id: "eighth",
     fraction: "En 8 partes (1/8)",
     name: "Corchea",
-    symbol: "♪",
+    glyph: "eighth_pair",
     countInWhole: 8,
     beatsPerNote: 0.5,
     color: "#10b981",
@@ -60,7 +61,7 @@ const FIGURES: FigureRow[] = [
     id: "sixteenth",
     fraction: "En 16 partes (1/16)",
     name: "Semicorchea",
-    symbol: "♬",
+    glyph: "sixteenth_quad",
     countInWhole: 16,
     beatsPerNote: 0.25,
     color: "#f472b6",
@@ -70,7 +71,7 @@ const FIGURES: FigureRow[] = [
     id: "thirtysecond",
     fraction: "En 32 partes (1/32)",
     name: "Fusa",
-    symbol: "𝅘𝅥𝅰",
+    glyph: "thirtysecond",
     countInWhole: 32,
     beatsPerNote: 0.125,
     color: "#c084fc",
@@ -191,14 +192,14 @@ export function SubdivisionTreeLesson({ onClose, onStartLevelZero }: Subdivision
               <div className="sm:w-[198px] shrink-0 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-lg font-bold shrink-0 border"
+                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border"
                     style={{
                       backgroundColor: `${fig.color}22`,
                       borderColor: `${fig.color}66`,
                       color: fig.color,
                     }}
                   >
-                    {fig.symbol}
+                    <MusicGlyphSvg kind={fig.glyph} className="w-8 h-8" color={fig.color} />
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-black text-white truncate">{fig.name}</p>

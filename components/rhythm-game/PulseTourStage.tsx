@@ -23,6 +23,7 @@ import {
 } from "@/lib/pulseTourAudio"
 import { PulsePrologueIntro } from "@/components/rhythm-game/PulsePrologueIntro"
 import { SubdivisionTreeLesson } from "@/components/rhythm-game/SubdivisionTreeLesson"
+import { MusicGlyphSvg, resolveGlyphKind } from "@/components/rhythm-game/MusicGlyphSvg"
 import {
   Award,
   CheckCircle2,
@@ -911,9 +912,13 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                           width: `calc(${widthPct}% - 6px)`,
                         }}
                       >
-                        <span className="text-2xl sm:text-3xl leading-none font-bold">{ev.label}</span>
+                        <MusicGlyphSvg
+                          kind={resolveGlyphKind(ev.type, ev.duration)}
+                          className="w-10 h-10 sm:w-12 sm:h-12"
+                          color="currentColor"
+                        />
                         {(!pureReading || activeLevel.gentleMode) && (
-                          <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-90">
+                          <span className="text-[9px] font-black uppercase tracking-wider mt-0.5 opacity-90">
                             {getSpokenCue(ev)}
                           </span>
                         )}
