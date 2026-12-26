@@ -22,6 +22,7 @@ import {
   playTicClick,
 } from "@/lib/pulseTourAudio"
 import { PulsePrologueIntro } from "@/components/rhythm-game/PulsePrologueIntro"
+import { SubdivisionTreeLesson } from "@/components/rhythm-game/SubdivisionTreeLesson"
 import {
   Award,
   CheckCircle2,
@@ -113,6 +114,7 @@ interface PulseTourStageProps {
 export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps) {
   const [save, setSave] = useState<PulseTourSave>(getDefaultPulseSave)
   const [showIntro, setShowIntro] = useState(false)
+  const [showSubdivisionTree, setShowSubdivisionTree] = useState(false)
   const [activeLevel, setActiveLevel] = useState<PulseLevel | null>(null)
   const [phase, setPhase] = useState<RunnerPhase>("intro")
   const [dialogueIdx, setDialogueIdx] = useState(0)
@@ -153,8 +155,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       savePulseSave(next, userId)
       return next
     })
-    // Open Level 1.0 immediately so beginners start with zero friction!
-    openLevel(WORLD_1_LEVELS[0])
+    // First teach how figures are born by subdividing the whole (1 -> 1/2 -> 1/4 -> 1/8 -> 1/16 -> 1/32)
+    setShowSubdivisionTree(true)
   }
 
   const totalStarsW1 = useMemo(
@@ -516,6 +518,23 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     return (
       <div className="max-w-4xl mx-auto pb-12">
         <PulsePrologueIntro onComplete={completeIntro} />
+      </div>
+    )
+  }
+
+  // =========================================================================
+  // FUNDAMENTOS: CÓMO NACEN LAS FIGURAS (1/1 -> 1/2 -> 1/4 -> 1/8 -> 1/16 -> 1/32)
+  // =========================================================================
+  if (showSubdivisionTree && !activeLevel) {
+    return (
+      <div className="pb-12">
+        <SubdivisionTreeLesson
+          onClose={() => setShowSubdivisionTree(false)}
+          onStartLevelZero={() => {
+            setShowSubdivisionTree(false)
+            openLevel(WORLD_1_LEVELS[0])
+          }}
+        />
       </div>
     )
   }
@@ -955,6 +974,13 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             <Flame className="w-3.5 h-3.5" />
             {save.streakDays}d
           </div>
+          <button
+            type="button"
+            onClick={() => setShowSubdivisionTree(true)}
+            className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-xs font-black text-sky-800 cursor-pointer"
+          >
+            🧱 Figuras (1 → 1/32)
+          </button>
           <button
             type="button"
             onClick={() => setShowIntro(true)}
