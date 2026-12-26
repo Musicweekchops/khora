@@ -612,8 +612,11 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     const activeLine = activeLevel.storyIntro[dialogueIdx] || activeLevel.storyIntro[0]
     const speaker = CHARACTERS[activeLine.speaker]
     const currentMeasure = activeLevel.measures[currentMeasureIdx] || activeLevel.measures[0]
-    const activeEvents = timeline.events.filter((e) => e.measureIndex === currentMeasureIdx)
-    const activeMeasureStart = timeline.measureStarts[currentMeasureIdx]?.startBeat ?? 0
+  // Medidas de la cinta continua de lectura (Look-Ahead real: siempre ves venir el próximo compás)
+  const beatPx = 104
+  const playheadAnchorPct = 24
+  const ribbonEvents = timeline.events
+  const ribbonMeasures = timeline.measureStarts
     const countIn = activeCountInRef.current
     const isCountIn = currentBeat < 0
     const countInNumber = Math.max(1, Math.min(countIn, Math.ceil(currentBeat + countIn + 0.001)))
@@ -851,92 +854,130 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                 )}
               </div>
 
-              {/* Universal Measure Ribbon (scales to any time signature!) */}
-              <div className="relative rounded-2xl bg-black/65 border border-white/15 p-3 sm:p-4 overflow-hidden">
-                {/* Beat grid background */}
+              {/* Cinta horizontal continua con Look-Ahead real (nunca salta encima!) */}
+              <div className="relative rounded-2xl bg-black/75 border border-white/15 overflow-hidden h-36 sm:h-40 select-none">
+                {/* Zona suave de lectura pasada (izquierda del playhead) */}
                 <div
-                  className="grid gap-1.5 relative"
-                  style={{ gridTemplateColumns: `repeat(${currentMeasure.numerator}, minmax(0, 1fr))` }}
+                  className="absolute top-0 bottom-0 left-0 bg-black/45 pointer-events-none z-10"
+                  style={{ width: `${playheadAnchorPct}%` }}
+                />
+
+                {/* Playhead dorado FIJO al 24%: la partitura viaja hacia él */}
+                <div
+                  className="absolute top-0 bottom-0 w-[3px] rounded-full bg-amber-300 shadow-[0_0_16px_rgba(252,211,77,0.95)] pointer-events-none z-30"
+                  style={{ left: `${playheadAnchorPct}%` }}
                 >
-                  {Array.from({ length: currentMeasure.numerator }).map((_, bi) => {
-                    const isActiveBeat =
-                      !isCountIn &&
-                      currentBeat >= activeMeasureStart + bi &&
-                      currentBeat < activeMeasureStart + bi + 1
-                    return (
-                      <div
-                        key={bi}
-                        className={`h-24 sm:h-28 rounded-xl border transition-colors flex flex-col justify-between p-2 ${
-                          isActiveBeat
-                            ? "bg-amber-500/15 border-amber-400/60"
-                            : "bg-white/[0.03] border-white/10"
-                        }`}
-                      >
-                        <span
-                          className={`text-[10px] font-black ${
-                            isActiveBeat ? "text-amber-300" : "text-neutral-500"
-                          }`}
+                  <div className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-amber-300" />
+                </div>
+
+                {/* Pista continua desplazándose según currentBeat (works in every browser) */}
+                <div
+                  className="absolute top-0 bottom-0 pointer-events-none"
+                  style={{ left: `${playheadAnchorPct}%` }}
+                >
+                  <div
+                    className="relative h-full will-change-transform"
+                    style={{
+                      transform: `translate3d(${-currentBeat * beatPx}px, 0, 0)`,
+                      width: `${(timeline.totalBeats + 2) * beatPx}px`,
+                    }}
+                  >
+                    {/* Celdas de pulso + barras divisorias entre compases + cifras de compás */}
+                    {ribbonMeasures.map((m, mi) => {
+                      const prevM = mi > 0 ? ribbonMeasures[mi - 1] : null
+                      const sigChanged = !prevM || prevM.numerator !== m.numerator || prevM.denominator !== m.denominator
+                      return (
+                        <React.Fragment key={m.measureIndex}>
+                          {/* Barra divisoria de compás */}
+                          <div
+                            className="absolute top-0 bottom-0 w-[3px] bg-white/45 z-20"
+                            style={{ left: `${m.startBeat * beatPx}px` }}
+                          >
+                            {sigChanged && (
+                              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-neutral-950 text-[10px] font-black leading-none shadow">
+                                {m.numerator}/{m.denominator}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Celdas de cada pulso del compás */}
+                          {Array.from({ length: m.numerator }).map((_, bi) => {
+                            const gBeat = m.startBeat + bi
+                            const isNow = !isCountIn && currentBeat >= gBeat && currentBeat < gBeat + 1
+                            return (
+                              <div
+                                key={`${m.measureIndex}-${bi}`}
+                                className={`absolute top-0 bottom-0 border-r border-white/10 transition-colors ${
+                                  isNow ? "bg-amber-500/12" : ""
+                                }`}
+                                style={{
+                                  left: `${gBeat * beatPx}px`,
+                                  width: `${beatPx}px`,
+                                }}
+                              >
+                                <span
+                                  className={`absolute top-2 right-2.5 text-[10px] font-black ${
+                                    isNow ? "text-amber-300" : "text-neutral-500"
+                                  }`}
+                                >
+                                  {bi + 1}
+                                </span>
+                              </div>
+                            )
+                          })}
+                        </React.Fragment>
+                      )
+                    })}
+
+                    {/* Barra final doble */}
+                    <div
+                      className="absolute top-0 bottom-0 w-[6px] border-l-2 border-r-[3px] border-amber-300/70 z-20"
+                      style={{ left: `${timeline.totalBeats * beatPx - 3}px` }}
+                    />
+
+                    {/* Figuras musicales SVG reales sobre la línea continua */}
+                    {ribbonEvents.map((ev) => {
+                      const leftPx = ev.globalBeat * beatPx + 4
+                      const widthPx = Math.max(44, ev.duration * beatPx - 8)
+                      const st = eventStates[ev.globalIndex]
+                      const isRest = ev.type === "rest"
+
+                      const blockClass =
+                        st === "exact"
+                          ? "bg-emerald-500/85 border-emerald-300 text-neutral-950"
+                          : st === "good"
+                            ? "bg-amber-400/85 border-amber-200 text-neutral-950"
+                            : st === "miss" || st === "rest_fail"
+                              ? "bg-rose-500/80 border-rose-300 text-white"
+                              : isRest
+                                ? "bg-neutral-900/90 border-dashed border-neutral-600 text-neutral-400"
+                                : ev.requireHold
+                                  ? "bg-sky-500/30 border-sky-300 text-white"
+                                  : "bg-amber-500/35 border-amber-300 text-white"
+
+                      return (
+                        <div
+                          key={ev.globalIndex}
+                          className={`absolute top-8 bottom-3 rounded-xl border-2 flex flex-col items-center justify-center transition-colors ${blockClass}`}
+                          style={{
+                            left: `${leftPx}px`,
+                            width: `${widthPx}px`,
+                          }}
                         >
-                          {bi + 1}
-                        </span>
-                      </div>
-                    )
-                  })}
-
-                  {/* Overlay events with EXACT beat/duration proportions */}
-                  {activeEvents.map((ev) => {
-                    const leftPct = (ev.beat / currentMeasure.numerator) * 100
-                    const widthPct = (ev.duration / currentMeasure.numerator) * 100
-                    const st = eventStates[ev.globalIndex]
-                    const isRest = ev.type === "rest"
-
-                    const blockClass =
-                      st === "exact"
-                        ? "bg-emerald-500/85 border-emerald-300 text-neutral-950"
-                        : st === "good"
-                          ? "bg-amber-400/85 border-amber-200 text-neutral-950"
-                          : st === "miss" || st === "rest_fail"
-                            ? "bg-rose-500/80 border-rose-300 text-white"
-                            : isRest
-                              ? "bg-neutral-900/90 border-dashed border-neutral-600 text-neutral-400"
-                              : ev.requireHold
-                                ? "bg-sky-500/35 border-sky-300 text-white"
-                                : "bg-amber-500/40 border-amber-300 text-white"
-
-                    return (
-                      <div
-                        key={ev.globalIndex}
-                        className={`absolute top-7 bottom-2 rounded-xl border-2 flex flex-col items-center justify-center transition-all ${blockClass}`}
-                        style={{
-                          left: `calc(${leftPct}% + 3px)`,
-                          width: `calc(${widthPct}% - 6px)`,
-                        }}
-                      >
-                        <MusicGlyphSvg
-                          kind={resolveGlyphKind(ev.type, ev.duration)}
-                          className="w-10 h-10 sm:w-12 sm:h-12"
-                          color="currentColor"
-                        />
-                        {(!pureReading || activeLevel.gentleMode) && (
-                          <span className="text-[9px] font-black uppercase tracking-wider mt-0.5 opacity-90">
-                            {getSpokenCue(ev)}
-                          </span>
-                        )}
-                      </div>
-                    )
-                  })}
-
-                  {/* Live playhead */}
-                  {!isCountIn &&
-                    currentBeat >= activeMeasureStart &&
-                    currentBeat <= activeMeasureStart + currentMeasure.numerator && (
-                      <div
-                        className="absolute top-0 bottom-0 w-1 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.9)] pointer-events-none"
-                        style={{
-                          left: `${((currentBeat - activeMeasureStart) / currentMeasure.numerator) * 100}%`,
-                        }}
-                      />
-                    )}
+                          <MusicGlyphSvg
+                            kind={resolveGlyphKind(ev.type, ev.duration)}
+                            className="w-10 h-10 sm:w-12 sm:h-12"
+                            color="currentColor"
+                          />
+                          {(!pureReading || activeLevel.gentleMode) && (
+                            <span className="text-[9px] font-black uppercase tracking-wider mt-0.5 opacity-90">
+                              {getSpokenCue(ev)}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
               </div>
 
