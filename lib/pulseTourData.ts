@@ -299,47 +299,47 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     id: "1.0",
     worldId: 1,
     stageId: 1,
-    title: "¿Qué es el pulso?",
-    rhythmicFocus: "Tu primer contacto con el tiempo (cero teoría)",
-    bpm: 64,
+    title: "Caminar parejo",
+    rhythmicFocus: "1 golpe en cada paso del reloj",
+    bpm: 60,
     hasTic: true,
     gentleMode: true,
     lessonCard: {
       symbol: "1 · 2 · 3 · 4",
-      name: "El pulso",
-      meaning: "Es el latido parejo de una canción, igual que el segundero de un reloj. Toca cada vez que escuches a Tic.",
-      durationText: "Sin silencios · Sin apuro",
+      name: "El latido de la canción",
+      meaning: "Imagina que caminas parejo: un paso, otro paso, sin correr ni frenar. Aprieta el botón junto con cada sonido de Tic.",
+      durationText: "Sin pausas · Muy lento",
     },
     storyIntro: [
       {
         speaker: "tic",
-        line: "No necesitas saber nada de música todavía. Solo escucha mi latido: 1, 2, 3, 4.",
+        line: "¡Hola! No hace falta saber nada antes de empezar. Solo escucha mi «tic… tic…» como un reloj.",
       },
       {
         speaker: "tic",
-        line: "Aprieta el botón justo cuando la barra dorada pase por cada número. Nada más.",
+        line: "Cuando la línea amarilla pase por cada número, aprieta el botón. ¡Vamos juntos!",
       },
     ],
-    storyOutro: "¡Eso es el pulso! Acabas de dar el primer paso real como músico.",
+    storyOutro: "¡Lo lograste! Eso que sentiste con tu dedo es el corazón de cualquier canción.",
     measures: [
       {
         numerator: 4,
         denominator: 4,
         events: [
-          { beat: 0, duration: 1, type: "note", label: "●", accent: true },
-          { beat: 1, duration: 1, type: "note", label: "●" },
-          { beat: 2, duration: 1, type: "note", label: "●" },
-          { beat: 3, duration: 1, type: "note", label: "●" },
+          { beat: 0, duration: 1, type: "note", label: "TA", accent: true },
+          { beat: 1, duration: 1, type: "note", label: "TA" },
+          { beat: 2, duration: 1, type: "note", label: "TA" },
+          { beat: 3, duration: 1, type: "note", label: "TA" },
         ],
       },
       {
         numerator: 4,
         denominator: 4,
         events: [
-          { beat: 0, duration: 1, type: "note", label: "●", accent: true },
-          { beat: 1, duration: 1, type: "note", label: "●" },
-          { beat: 2, duration: 1, type: "note", label: "●" },
-          { beat: 3, duration: 1, type: "note", label: "●" },
+          { beat: 0, duration: 1, type: "note", label: "TA", accent: true },
+          { beat: 1, duration: 1, type: "note", label: "TA" },
+          { beat: 2, duration: 1, type: "note", label: "TA" },
+          { beat: 3, duration: 1, type: "note", label: "TA" },
         ],
       },
     ],
@@ -348,27 +348,27 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     id: "1.1",
     worldId: 1,
     stageId: 1,
-    title: "El cuaderno",
-    rhythmicFocus: "Negra y tu primer silencio",
-    bpm: 66,
+    title: "Aplauso y «shhh»",
+    rhythmicFocus: "Negra (tocar) y silencio (callar)",
+    bpm: 64,
     hasTic: true,
     lessonCard: {
       symbol: "♩  /  𝄽",
-      name: "Negra y silencio",
-      meaning: "La negra (♩) vale 1 pulso: TOCAS. El silencio (𝄽) también vale 1 pulso: NO TOCAS, pero sigues contando.",
-      durationText: "1 pulso cada una",
+      name: "Tocar y callar",
+      meaning: "La negra (♩) es UN aplauso corto: di «TA». El silencio (𝄽) es guardar silencio un paso: di «SHHH» sin tocar el botón.",
+      durationText: "Cada una dura 1 paso",
     },
     storyIntro: [
       {
         speaker: "tic",
-        line: "Primero vamos solo con negras (♩). Un toque parejo en cada pulso.",
+        line: "Esta figurita negra (♩) significa: haz un sonido cortito en ese paso.",
       },
       {
         speaker: "player",
-        line: "Y cuando aparezca el silencio (𝄽), suelto la mano y lo dejo pasar…",
+        line: "Y este zigzag (𝄽) significa «shhh» — dejo las manos quietas un paso.",
       },
     ],
-    storyOutro: "El reloj de la pared dio un salto. Ya leíste tu primera hoja real.",
+    storyOutro: "¡Muy bien! El reloj avanzó. Acabas de leer tu primer ritmo real.",
     measures: [
       {
         numerator: 4,
@@ -406,16 +406,16 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     id: "1.2",
     worldId: 1,
     stageId: 1,
-    title: "La luz",
-    rhythmicFocus: "Blanca (dura 2 pulsos)",
-    bpm: 68,
+    title: "Estirar el sonido",
+    rhythmicFocus: "Blanca (mantener 2 pasos)",
+    bpm: 64,
     hasTic: true,
     holdTutorial: true,
     lessonCard: {
       symbol: "𝅗𝅥",
-      name: "Blanca",
-      meaning: "Ocupa DOS cajas seguidas. Tocas en el inicio y mantienes presionado hasta que termine el segundo pulso.",
-      durationText: "2 pulsos seguidos",
+      name: "La nota larga de 2 pasos",
+      meaning: "Es como decir «TAA-AA» sin cortar. Aprieta el botón cuando empieza y NO lo sueltes hasta que pase el segundo paso.",
+      durationText: "Dura 2 pasos pegados",
     },
     storyIntro: [
       {
@@ -474,9 +474,9 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     hasTic: true,
     lessonCard: {
       symbol: "𝅝  /  𝄻",
-      name: "Redonda y silencio entero",
-      meaning: "Llena todo el compás de 4 pulsos. Toca en el 1 y sostén hasta el final del 4. En el compás vacío, espera en calma.",
-      durationText: "4 pulsos seguidos",
+      name: "La nota gigante de 4 pasos",
+      meaning: "Es un «TAA-AA-AA-AA» que dura toda la fila. Aprieta en el 1 y no sueltes hasta terminar el 4. Cuando la caja esté vacía, descansa en calma.",
+      durationText: "Toda la fila (4 pasos)",
     },
     storyIntro: [
       {
@@ -526,9 +526,9 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     hasTic: true,
     lessonCard: {
       symbol: "𝅗𝅥.",
-      name: "Blanca con punto",
-      meaning: "El puntito le suma la mitad de su valor (2 + 1). Toca y sostén durante 3 pulsos seguidos.",
-      durationText: "3 pulsos seguidos",
+      name: "Nota larga con un «extra»",
+      meaning: "Ese puntito al lado le regala un paso más (2 + 1 = 3). Mantén apretado 3 pasos: «TAA-AA-AA».",
+      durationText: "Dura 3 pasos pegados",
     },
     storyIntro: [
       {
@@ -586,9 +586,9 @@ export const WORLD_1_LEVELS: PulseLevel[] = [
     hasTic: true,
     lessonCard: {
       symbol: "3/4  ↔  2/4",
-      name: "Cambiar la cuenta",
-      meaning: "El número de arriba dice cuántos pulsos caben en cada compás. Cuenta fuerte el 1 cuando cambie.",
-      durationText: "3 cajas o 2 cajas",
+      name: "Filas de 3 pasos o de 2 pasos",
+      meaning: "El número de arriba te avisa cuántos pasos caben antes de empezar de nuevo: «1-2-3» (como vals) o «1-2» (como marcha).",
+      durationText: "Cuenta en voz alta",
     },
     storyIntro: [
       {

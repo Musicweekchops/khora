@@ -18,63 +18,63 @@ interface FigureRow {
 const FIGURES: FigureRow[] = [
   {
     id: "whole",
-    fraction: "1/1 · Entero",
+    fraction: "1 barra entera",
     name: "Redonda",
     symbol: "𝅝",
     countInWhole: 1,
     beatsPerNote: 4,
     color: "#38bdf8",
-    note: "Todo el compás entero (4 pulsos).",
+    note: "Es la barra de chocolate sin partir. Suena «TAA-AA-AA-AA» (los 4 pasos).",
   },
   {
     id: "half",
-    fraction: "1/2 · Medio",
+    fraction: "En 2 mitades (1/2)",
     name: "Blanca",
     symbol: "𝅗𝅥",
     countInWhole: 2,
     beatsPerNote: 2,
     color: "#818cf8",
-    note: "Partes el entero en 2 mitades (2 pulsos c/u).",
+    note: "La partes en 2 pedazos iguales. Suena «TAA-AA, TAA-AA» (2 pasos c/u).",
   },
   {
     id: "quarter",
-    fraction: "1/4 · Cuarto",
+    fraction: "En 4 partes (1/4)",
     name: "Negra",
     symbol: "♩",
     countInWhole: 4,
     beatsPerNote: 1,
     color: "#f59e0b",
-    note: "Partes en 4. Por eso 4/4 = cuatro negras (1 pulso c/u).",
+    note: "La partes en 4 pedazos: «TA · TA · TA · TA». Por eso 4/4 son 4 negras.",
   },
   {
     id: "eighth",
-    fraction: "1/8 · Octavo",
+    fraction: "En 8 partes (1/8)",
     name: "Corchea",
     symbol: "♪",
     countInWhole: 8,
     beatsPerNote: 0.5,
     color: "#10b981",
-    note: "Partes cada negra en 2 (8 en todo el compás).",
+    note: "Cada negra se parte en 2: «TI-TI» en cada paso (8 en total).",
   },
   {
     id: "sixteenth",
-    fraction: "1/16 · Dieciseisavo",
+    fraction: "En 16 partes (1/16)",
     name: "Semicorchea",
     symbol: "♬",
     countInWhole: 16,
     beatsPerNote: 0.25,
     color: "#f472b6",
-    note: "Partes cada corchea en 2 (4 golpes por pulso).",
+    note: "4 golpecitos por paso: «TI-KI-TI-KI» (como un tren rápido).",
   },
   {
     id: "thirtysecond",
-    fraction: "1/32 · Treintadosavo",
+    fraction: "En 32 partes (1/32)",
     name: "Fusa",
     symbol: "𝅘𝅥𝅰",
     countInWhole: 32,
     beatsPerNote: 0.125,
     color: "#c084fc",
-    note: "Partes cada semicorchea en 2 (8 golpes por pulso).",
+    note: "8 golpecitos por paso: la barra partida en trocitos bien chiquitos.",
   },
 ]
 
@@ -143,10 +143,10 @@ export function SubdivisionTreeLesson({ onClose, onStartLevelZero }: Subdivision
             Fundamento · Antes de tocar
           </span>
           <h2 className="text-lg sm:text-xl font-black tracking-tight mt-0.5">
-            Cómo nacen las figuras (al dividir el entero)
+            Imagina una barra de chocolate que partes a la mitad
           </h2>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Todas miden lo mismo en total (1 compás de 4/4). Toca cualquier fila para <strong>verla y escucharla</strong> dividida al instante.
+            Todas duran lo mismo en total (4 pasos). Toca cualquier fila para <strong>verla y escucharla</strong> — y repite la palabra en voz alta.
           </p>
         </div>
         <button

@@ -91,6 +91,20 @@ function flattenLevel(level: PulseLevel, bpm: number) {
 }
 
 type RunnerPhase = "intro" | "demo" | "play" | "result"
+type TimingPreset = "relaxed" | "normal" | "strict"
+const TIMING_WINDOWS: Record<TimingPreset, { label: string; exactSec: number; goodSec: number }> = {
+  relaxed: { label: "Relajado (7+ años)", exactSec: 0.14, goodSec: 0.28 },
+  normal: { label: "Normal", exactSec: 0.085, goodSec: 0.21 },
+  strict: { label: "Preciso", exactSec: 0.055, goodSec: 0.14 },
+}
+
+function getSpokenCue(ev: PulseEvent): string {
+  if (ev.type === "rest") return "SHHH"
+  if (ev.duration >= 4) return "TAA-AA-AA-AA"
+  if (ev.duration >= 3) return "TAA-AA-AA"
+  if (ev.duration >= 2) return "TAA-AA"
+  return "TA"
+}
 type HitVerdict =
   | "EXACTO +100"
   | "BIEN +65"
@@ -131,6 +145,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const [dialogueIdx, setDialogueIdx] = useState(0)
   const [tempoOffset, setTempoOffset] = useState(0)
   const [pureReading, setPureReading] = useState(false)
+  const [timingPreset, setTimingPreset] = useState<TimingPreset>("normal")
+  const [isPracticeLoop, setIsPracticeLoop] = useState(false)
 
   // Runtime state during demo / play
   const [currentBeat, setCurrentBeat] = useState(-4)
@@ -183,8 +199,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const bulbsLit = Math.min(6, world1ClearedCount)
 
   const effectiveBpm = useMemo(() => {
-    if (!activeLevel) return 72
-    return Math.max(52, activeLevel.bpm + tempoOffset)
+    if (!activeLevel) return 64
+    return Math.max(45, Math.min(120, activeLevel.bpm + tempoOffset))
   }, [activeLevel, tempoOffset])
 
   const timeline = useMemo(() => {
@@ -304,10 +320,11 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   )
 
   const startRunner = useCallback(
-    (mode: "demo" | "play") => {
+    (mode: "demo" | "play", loopPractice = false) => {
       if (!activeLevel || !timeline) return
       stopLoop()
       getPulseAudioCtx()
+      setIsPracticeLoop(loopPractice)
 
       const countIn = activeLevel.measures[0]?.numerator || 4
       activeCountInRef.current = countIn
@@ -386,17 +403,18 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             }
           }
 
-          // Mark missed notes once > 0.2s late
+          // Mark missed notes using selected tolerance window
+          const win = TIMING_WINDOWS[timingPreset]
           const relSec = beatFloat * timeline.secPerBeat
           timeline.events.forEach((ev) => {
             if (
               ev.type === "note" &&
               !judgedNotesRef.current.has(ev.globalIndex) &&
-              relSec > ev.timeSec + 0.2
+              relSec > ev.timeSec + win.goodSec
             ) {
               judgedNotesRef.current.set(ev.globalIndex, "miss")
               setEventStates((prev) => ({ ...prev, [ev.globalIndex]: "miss" }))
-              if (!activeLevel.gentleMode) {
+              if (!activeLevel.gentleMode && !loopPractice) {
                 setDesfaseMeter((d) => Math.min(100, d + 12))
                 setLastVerdict({ text: "NO TOCASTE", tone: "text-rose-400" })
               }
@@ -413,6 +431,11 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
           })
 
           if (beatFloat >= timeline.totalBeats + 0.85) {
+            if (loopPractice) {
+              // Infinite calm practice loop without penalizing or ending!
+              startRunner("play", true)
+              return
+            }
             finishPlay(activeLevel, timeline)
             return
           }
@@ -423,7 +446,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
 
       rafRef.current = requestAnimationFrame(tick)
     },
-    [activeLevel, timeline, stopLoop, finishPlay]
+    [activeLevel, timeline, stopLoop, finishPlay, timingPreset]
   )
 
   const handleTapDown = useCallback(() => {
@@ -443,7 +466,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       (ev) => ev.type === "rest" && beatFloat >= ev.globalBeat + 0.08 && beatFloat <= ev.beatEnd - 0.1
     )
 
-    // Find closest unjudged note within ±0.22s (keep signed diff for early/late feedback)
+    // Find closest unjudged note using player's selected timing preset
+    const win = TIMING_WINDOWS[timingPreset]
     let closest: FlattenedEvent | null = null
     let bestAbsDiff = Infinity
     let bestSignedDiff = 0
@@ -451,7 +475,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       if (ev.type !== "note" || judgedNotesRef.current.has(ev.globalIndex)) continue
       const signed = relSec - ev.timeSec
       const absDiff = Math.abs(signed)
-      if (absDiff < bestAbsDiff && absDiff <= 0.22) {
+      if (absDiff < bestAbsDiff && absDiff <= win.goodSec) {
         bestAbsDiff = absDiff
         bestSignedDiff = signed
         closest = ev
@@ -459,7 +483,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     }
 
     if (closest) {
-      const verdict: "exact" | "good" = bestAbsDiff <= 0.08 ? "exact" : "good"
+      const verdict: "exact" | "good" = bestAbsDiff <= win.exactSec ? "exact" : "good"
       judgedNotesRef.current.set(closest.globalIndex, verdict)
       setEventStates((prev) => ({ ...prev, [closest!.globalIndex]: verdict }))
       playNoteTone(
@@ -501,7 +525,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         })
       }
     }
-  }, [phase, timeline, activeLevel])
+  }, [phase, timeline, activeLevel, timingPreset])
 
   const handleTapUp = useCallback(() => {
     setIsHolding(false)
@@ -608,14 +632,30 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               {activeLevel.title} — <span className="text-neutral-400 font-semibold">{activeLevel.rhythmicFocus}</span>
             </h2>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-xs font-black text-amber-300">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTempoOffset((o) => Math.max(-30, o - 5))}
+              className="w-7 h-7 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-black text-white cursor-pointer"
+              aria-label="Más lento"
+            >
+              −
+            </button>
+            <span className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-xs font-black text-amber-300 min-w-[68px] text-center">
               {effectiveBpm} BPM
             </span>
             <button
               type="button"
+              onClick={() => setTempoOffset((o) => Math.min(40, o + 5))}
+              className="w-7 h-7 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-black text-white cursor-pointer"
+              aria-label="Más rápido"
+            >
+              +
+            </button>
+            <button
+              type="button"
               onClick={closeLevel}
-              className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center cursor-pointer ml-1"
               aria-label="Cerrar nivel"
             >
               <X className="w-4 h-4" />
@@ -729,6 +769,24 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                   </button>
                 ) : (
                   <div className="flex flex-col items-center gap-3 w-full">
+                    {/* Selector de tolerancia (ideal niños 7+ vs adulto vs estudio) */}
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {(["relaxed", "normal", "strict"] as TimingPreset[]).map((key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setTimingPreset(key)}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            timingPreset === key
+                              ? "bg-amber-400 text-neutral-950 border-amber-300"
+                              : "bg-black/50 text-neutral-300 border-white/15 hover:bg-white/10"
+                          }`}
+                        >
+                          {TIMING_WINDOWS[key].label}
+                        </button>
+                      ))}
+                    </div>
+
                     {!activeLevel.gentleMode && (
                       <label className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs font-bold text-neutral-200 cursor-pointer">
                         <input
@@ -737,25 +795,33 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                           onChange={(e) => setPureReading(e.target.checked)}
                           className="accent-amber-400"
                         />
-                        <span>Modo Lectura pura (oculta “TOCA/PAUSA” · necesario para 3★)</span>
+                        <span>Modo Lectura pura (oculta “TA / SHHH” · para 3★)</span>
                       </label>
                     )}
-                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => startRunner("demo")}
-                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-sm cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs sm:text-sm cursor-pointer"
                       >
                         <Volume2 className="w-4 h-4" />
-                        Escuchar demo
+                        Escuchar
                       </button>
                       <button
                         type="button"
-                        onClick={() => startRunner("play")}
-                        className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-sm cursor-pointer shadow-lg shadow-amber-500/20"
+                        onClick={() => startRunner("play", true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        Practicar en loop
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startRunner("play", false)}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs sm:text-sm cursor-pointer shadow-lg shadow-amber-500/20"
                       >
                         <Play className="w-4 h-4 fill-current" />
-                        ¡Tocar!
+                        Evaluar (★)
                       </button>
                     </div>
                   </div>
@@ -848,7 +914,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                         <span className="text-2xl sm:text-3xl leading-none font-bold">{ev.label}</span>
                         {(!pureReading || activeLevel.gentleMode) && (
                           <span className="text-[9px] font-black uppercase tracking-wider mt-1 opacity-90">
-                            {isRest ? "PAUSA" : ev.requireHold ? `SOSTÉN ${ev.duration}` : "TOCA"}
+                            {getSpokenCue(ev)}
                           </span>
                         )}
                       </div>
@@ -900,6 +966,15 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                 >
                   {phase === "demo" ? "Escuchando demo…" : "TAP / SOSTENER (Espacio)"}
                 </button>
+                {phase === "play" && isPracticeLoop && (
+                  <button
+                    type="button"
+                    onClick={() => startRunner("play", false)}
+                    className="px-4 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-black cursor-pointer"
+                  >
+                    Estoy listo → Evaluar ahora (★)
+                  </button>
+                )}
               </div>
             </div>
           )}
