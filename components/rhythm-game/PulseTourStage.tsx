@@ -163,6 +163,11 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const [lastVerdict, setLastVerdict] = useState<{ text: HitVerdict; tone: string } | null>(null)
   const [eventStates, setEventStates] = useState<Record<number, "exact" | "good" | "miss" | "rest_ok" | "rest_fail">>({})
   const [result, setResult] = useState<LevelResult | null>(null)
+  const [combo, setCombo] = useState(0)
+  const [beatPulse, setBeatPulse] = useState(false)
+  const [hitFlash, setHitFlash] = useState<"exact" | "good" | "bad" | null>(null)
+  const [timingDots, setTimingDots] = useState<Array<{ id: number; ms: number; exact: boolean }>>([])
+  const dotSeqRef = useRef(0)
 
   const rafRef = useRef<number | null>(null)
   const startTimeRef = useRef<number>(0)
@@ -354,6 +359,9 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       setDesfaseMeter(0)
       setHoldFillPct(0)
       setIsHolding(false)
+      setCombo(0)
+      setHitFlash(null)
+      setTimingDots([])
       setCurrentBeat(-countIn)
       setCurrentMeasureIdx(0)
       setPhase(mode)
@@ -384,6 +392,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             const mStart = timeline.measureStarts[mi]?.startBeat ?? 0
             const isBeat1 = intBeat < 0 ? intBeat === -countIn : Math.abs(intBeat - mStart) < 0.01
             playTicClick(isBeat1)
+            setBeatPulse(true)
+            window.setTimeout(() => setBeatPulse(false), 120)
           }
         }
 
@@ -431,6 +441,9 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               if (!activeLevel.gentleMode && !loopPractice) {
                 setDesfaseMeter((d) => Math.min(100, d + 12))
                 setLastVerdict({ text: "NO TOCASTE", tone: "text-rose-400" })
+                setCombo(0)
+                setHitFlash("bad")
+                window.setTimeout(() => setHitFlash(null), 160)
               }
             }
             if (
@@ -510,6 +523,13 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
           ? { text: "EXACTO +100", tone: "text-emerald-300" }
           : { text: "BIEN +65", tone: "text-amber-300" }
       )
+      setCombo((c) => c + 1)
+      setHitFlash(verdict === "exact" ? "exact" : "good")
+      window.setTimeout(() => setHitFlash(null), 150)
+      // Record signed timing offset (-ms = early, +ms = late) for live visual calibration!
+      const signedMs = Math.max(-240, Math.min(240, Math.round(bestSignedDiff * 1000)))
+      const dotId = ++dotSeqRef.current
+      setTimingDots((prev) => [...prev.slice(-5), { id: dotId, ms: signedMs, exact: verdict === "exact" }])
       setDesfaseMeter((d) => Math.max(0, d - 6))
 
       if (closest.requireHold) {
@@ -524,6 +544,9 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
       restFailRef.current.add(insideRest.globalIndex)
       setEventStates((prev) => ({ ...prev, [insideRest.globalIndex]: "rest_fail" }))
       playDesfaseGlitch()
+      setCombo(0)
+      setHitFlash("bad")
+      window.setTimeout(() => setHitFlash(null), 180)
       setDesfaseMeter((d) => Math.min(100, d + 20))
       setLastVerdict({ text: "SILENCIO −60", tone: "text-purple-300" })
     } else {
@@ -698,30 +721,60 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
             }}
           />
 
-          {/* HUD strip */}
+          {/* HUD strip: cifra, compás, ampolletas vivas + combo + Tic rebotando */}
           <div className="relative z-10 flex items-center justify-between gap-3 px-5 pt-4">
             <div className="flex items-center gap-2">
+              <div
+                className={`w-9 h-9 rounded-xl overflow-hidden border-2 shrink-0 transition-transform duration-100 ${
+                  beatPulse ? "scale-115 border-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.7)]" : "scale-100 border-white/20"
+                }`}
+              >
+                <img src="/images/pulse-tour/char-tic.jpg" alt="Tic" className="w-full h-full object-cover" />
+              </div>
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-black text-amber-300">
                 <Clock className="w-3.5 h-3.5" />
                 <span>
                   {currentMeasure.numerator}/{currentMeasure.denominator}
                 </span>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-bold text-neutral-300">
+              <span className="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-bold text-neutral-300">
                 Compás {Math.min(activeLevel.measures.length, currentMeasureIdx + 1)} / {activeLevel.measures.length}
               </span>
             </div>
 
             {phase === "play" && (
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">
-                  Desfase
-                </span>
-                <div className="w-20 h-2 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-amber-400 to-purple-500 transition-all duration-150"
-                    style={{ width: `${desfaseMeter}%` }}
-                  />
+              <div className="flex items-center gap-3">
+                {/* 6 ampolletas que se encienden con la racha */}
+                <div className="hidden sm:flex items-center gap-1">
+                  {[1, 2, 3, 4, 5, 6].map((b) => {
+                    const lit = combo >= b
+                    return (
+                      <span
+                        key={b}
+                        className={`w-2.5 h-2.5 rounded-full transition-all duration-150 ${
+                          lit
+                            ? "bg-amber-300 shadow-[0_0_10px_rgba(252,211,77,0.9)] scale-110"
+                            : "bg-white/15"
+                        }`}
+                      />
+                    )
+                  })}
+                </div>
+                {combo >= 2 && (
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-neutral-950 text-[11px] font-black">
+                    ×{combo}
+                  </span>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">
+                    Desfase
+                  </span>
+                  <div className="w-16 h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 to-purple-500 transition-all duration-150"
+                      style={{ width: `${desfaseMeter}%` }}
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -876,13 +929,28 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                   style={{ width: `${playheadAnchorPct}%` }}
                 />
 
-                {/* Playhead dorado FIJO al 24%: la partitura viaja hacia él */}
+                {/* Playhead dorado FIJO al 24% con flash vivo al golpear */}
                 <div
-                  className="absolute top-0 bottom-0 w-[3px] rounded-full bg-amber-300 shadow-[0_0_16px_rgba(252,211,77,0.95)] pointer-events-none z-30"
+                  className={`absolute top-0 bottom-0 w-[3px] rounded-full pointer-events-none z-30 transition-all duration-100 ${
+                    hitFlash === "exact"
+                      ? "bg-emerald-300 shadow-[0_0_24px_rgba(110,231,183,1)] w-[5px]"
+                      : hitFlash === "good"
+                        ? "bg-amber-200 shadow-[0_0_20px_rgba(253,230,138,1)] w-[4px]"
+                        : hitFlash === "bad"
+                          ? "bg-rose-400 shadow-[0_0_20px_rgba(251,113,133,1)] w-[4px]"
+                          : "bg-amber-300 shadow-[0_0_16px_rgba(252,211,77,0.95)]"
+                  }`}
                   style={{ left: `${playheadAnchorPct}%` }}
                 >
-                  <div className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-amber-300" />
+                  <div
+                    className={`absolute -top-0.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 ${
+                      hitFlash === "exact" ? "bg-emerald-300" : hitFlash === "bad" ? "bg-rose-400" : "bg-amber-300"
+                    }`}
+                  />
                 </div>
+
+                {/* Línea horizontal de lectura rítmica (igual que una partitura real) */}
+                <div className="absolute left-0 right-0 top-[56%] h-[1.5px] bg-white/20 pointer-events-none z-10" />
 
                 {/* Pista continua desplazándose según currentBeat (works in every browser) */}
                 <div
@@ -994,6 +1062,34 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                   </div>
                 </div>
               </div>
+
+              {/* Medidor visual de timing en vivo: ¿Me apuré o llegué tarde? */}
+              {phase === "play" && (
+                <div className="max-w-sm mx-auto space-y-1">
+                  <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-wider text-neutral-400">
+                    <span>← Antes</span>
+                    <span className="text-emerald-300">Exacto</span>
+                    <span>Tarde →</span>
+                  </div>
+                  <div className="relative h-4 rounded-full bg-black/60 border border-white/15 overflow-hidden">
+                    <div className="absolute top-0 bottom-0 left-[38%] right-[38%] bg-emerald-500/20 border-x border-emerald-400/40" />
+                    <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-emerald-300/80" />
+                    {timingDots.map((dot, idx) => {
+                      const pct = 50 + (dot.ms / 240) * 46
+                      const opacity = (idx + 1) / timingDots.length
+                      return (
+                        <span
+                          key={dot.id}
+                          className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full ${
+                            dot.exact ? "bg-emerald-300" : "bg-amber-300"
+                          }`}
+                          style={{ left: `${pct}%`, opacity }}
+                        />
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Hold bar */}
               {activeLevel.measures.some((m) => m.events.some((e) => e.requireHold)) && (
