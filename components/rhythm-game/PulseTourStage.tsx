@@ -27,6 +27,10 @@ import { PulsePrologueIntro } from "@/components/rhythm-game/PulsePrologueIntro"
 import { SubdivisionTreeLesson } from "@/components/rhythm-game/SubdivisionTreeLesson"
 import { MusicGlyphSvg, resolveGlyphKind } from "@/components/rhythm-game/MusicGlyphSvg"
 import {
+  LearningMissionStage,
+  hasLearningMission,
+} from "@/components/rhythm-game/LearningMissionStage"
+import {
   Award,
   CheckCircle2,
   ChevronRight,
@@ -147,6 +151,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const [showSubdivisionTree, setShowSubdivisionTree] = useState(false)
   const [selectedWorldId, setSelectedWorldId] = useState<number>(1)
   const [activeLevel, setActiveLevel] = useState<PulseLevel | null>(null)
+  const [missionOpen, setMissionOpen] = useState(false)
   const [phase, setPhase] = useState<RunnerPhase>("intro")
   const [dialogueIdx, setDialogueIdx] = useState(0)
   const [tempoOffset, setTempoOffset] = useState(0)
@@ -605,11 +610,17 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     setTempoOffset(0)
     setDialogueIdx(0)
     setResult(null)
-    setPhase("intro")
+    if (hasLearningMission(level.id)) {
+      setMissionOpen(true)
+    } else {
+      setMissionOpen(false)
+      setPhase("intro")
+    }
   }
 
   const closeLevel = () => {
     stopLoop()
+    setMissionOpen(false)
     setActiveLevel(null)
   }
 
@@ -638,6 +649,27 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
           }}
         />
       </div>
+    )
+  }
+
+  // =========================================================================
+  // MISIÓN DE APRENDIZAJE (4 pasos: Escucha -> Completa -> Error -> Toca)
+  // =========================================================================
+  if (activeLevel && missionOpen) {
+    return (
+      <LearningMissionStage
+        levelId={activeLevel.id}
+        levelTitle={activeLevel.title}
+        onClose={closeLevel}
+        onSkipToPlay={() => {
+          setMissionOpen(false)
+          setPhase("intro")
+        }}
+        onCompleteToPlay={() => {
+          setMissionOpen(false)
+          setPhase("intro")
+        }}
+      />
     )
   }
 
