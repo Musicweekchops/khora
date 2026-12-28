@@ -1198,218 +1198,268 @@ export default function CursoLandingClient() {
           className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[420px] rounded-full bg-violet-600/15 blur-[120px]"
         />
 
-        <div className="relative rounded-2xl sm:rounded-3xl border border-violet-400/40 bg-gradient-to-br from-[#151326] via-[#11101d] to-[#1a1333] p-5 sm:p-10 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 lg:gap-10 items-start">
-          <div className="md:col-span-6 space-y-5">
-            <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs font-black uppercase tracking-wider">
-              Pago único · Sin mensualidades
-            </span>
-            <h2
-              id="comprar-heading"
-              className="text-2xl sm:text-3xl font-black leading-tight text-white"
-            >
-              Tu curso completo, listo para empezar hoy
-            </h2>
-            <div className="space-y-1.5 pb-3 border-b border-white/10">
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl sm:text-5xl font-black text-white tracking-tight">
-                  {formatCurrency(displayPrice)}
-                </span>
-                <span className="text-xs font-bold text-neutral-300 uppercase">CLP</span>
+        <div className="relative rounded-2xl sm:rounded-3xl border border-white/15 bg-gradient-to-br from-[#161428] via-[#100f1b] to-[#17122b] p-5 sm:p-10 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+          {/* Columna izquierda: Oferta + Beneficios (Jerarquía limpia en 2 bloques) */}
+          <div className="md:col-span-6 flex flex-col justify-between gap-6">
+            <div className="space-y-5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-black uppercase tracking-wider">
+                Pago único · Sin mensualidades
+              </span>
+              <h2
+                id="comprar-heading"
+                className="text-2xl sm:text-3xl font-black leading-[1.15] tracking-tight text-white"
+              >
+                Tu curso completo, listo para empezar hoy
+              </h2>
+
+              {/* Anclaje de precio con respiración */}
+              <div className="space-y-2 pb-5 border-b border-white/10">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="text-4xl sm:text-5xl font-black text-white tracking-tight tabular-nums">
+                    {formatCurrency(displayPrice)}
+                  </span>
+                  <span className="text-xs font-bold text-neutral-400 uppercase tracking-wider">CLP</span>
+                </div>
+                <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/10 border border-amber-400/20 text-xs font-semibold text-amber-200">
+                  {formatCurrency(Math.round(displayPrice / 12))} por semana · 12 semanas acompañadas
+                </p>
               </div>
-              <p className="text-xs font-semibold text-amber-200/90">
-                Equivale a {formatCurrency(Math.round(displayPrice / 12))} por semana, durante las 12 semanas
-              </p>
+
+              {/* Grupo 1: Qué incluye el curso (máx. 4 ítems de alto valor) */}
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">
+                  Qué incluye
+                </p>
+                <ul className="space-y-3 text-sm text-neutral-100">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <span><strong className="text-white">12 clases en video HD</strong>, ordenadas en 5 etapas</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <span>
+                      <strong className="text-white">12 clases en vivo</strong>, una cada semana con Arnaldo
+                      {landingConfig.claseVivoDiaHora || landingConfig.claseVivoMaxPersonas
+                        ? ` (${[
+                            landingConfig.claseVivoDiaHora,
+                            landingConfig.claseVivoMaxPersonas
+                              ? `cupo máx. ${landingConfig.claseVivoMaxPersonas}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")})`
+                        : ""}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <span>Partituras en PDF descargables para practicar</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <span>Acceso desde celular y computador con avance guardado</span>
+                  </li>
+                </ul>
+              </div>
             </div>
 
-            <ul className="space-y-3 text-xs sm:text-sm text-neutral-100">
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>12 clases en video HD, ordenadas en 5 etapas</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>
-                  12 clases en vivo, una cada semana con Arnaldo
-                  {landingConfig.claseVivoDiaHora || landingConfig.claseVivoMaxPersonas
-                    ? ` (${[
-                        landingConfig.claseVivoDiaHora,
-                        landingConfig.claseVivoMaxPersonas
-                          ? `cupo máx. ${landingConfig.claseVivoMaxPersonas} personas`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")})`
-                    : ""}
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Partituras en PDF para descargar</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <span>Acceso desde el celular y el computador, con tu avance guardado</span>
-              </li>
-              {landingConfig.tiempoDeAcceso && (
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <span>{landingConfig.tiempoDeAcceso}</span>
-                </li>
-              )}
-              {landingConfig.cuotasMercadoPago && (
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <span>{landingConfig.cuotasMercadoPago}</span>
-                </li>
-              )}
-              {landingConfig.garantiaTexto && (
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <span>{landingConfig.garantiaTexto}</span>
-                </li>
-              )}
-              {landingConfig.whatsappHorario && (
-                <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <span>{landingConfig.whatsappHorario}</span>
-                </li>
-              )}
-            </ul>
-          </div>
-
-          <form
-            onSubmit={handleCheckout}
-            className="md:col-span-6 bg-black/35 border border-white/10 rounded-2xl p-5 sm:p-6 space-y-3.5"
-          >
-            {checkoutError && (
-              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
-                {checkoutError}
+            {/* Grupo 2: Condiciones y respaldo (separado visualmente por proximidad) */}
+            {(landingConfig.tiempoDeAcceso ||
+              landingConfig.cuotasMercadoPago ||
+              landingConfig.garantiaTexto ||
+              landingConfig.whatsappHorario) && (
+              <div className="pt-4 border-t border-white/10 space-y-2 text-xs text-neutral-300">
+                {landingConfig.tiempoDeAcceso && (
+                  <p className="flex items-start gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-violet-300 flex-shrink-0 mt-0.5" />
+                    <span>{landingConfig.tiempoDeAcceso}</span>
+                  </p>
+                )}
+                {landingConfig.cuotasMercadoPago && (
+                  <p className="flex items-start gap-2">
+                    <CreditCard className="w-3.5 h-3.5 text-violet-300 flex-shrink-0 mt-0.5" />
+                    <span>{landingConfig.cuotasMercadoPago}</span>
+                  </p>
+                )}
+                {landingConfig.garantiaTexto && (
+                  <p className="flex items-start gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <span>{landingConfig.garantiaTexto}</span>
+                  </p>
+                )}
+                {landingConfig.whatsappHorario && (
+                  <p className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <span>{landingConfig.whatsappHorario}</span>
+                  </p>
+                )}
               </div>
             )}
+          </div>
 
-            <div className="space-y-1">
-              <label htmlFor="buyer-name" className="block text-xs font-semibold text-neutral-200">
-                Nombre completo
-              </label>
-              <input
-                id="buyer-name"
-                type="text"
-                required
-                autoComplete="name"
-                enterKeyHint="next"
-                value={form.name}
-                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Ej: Martín Rojas"
-                className="w-full px-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.08] border border-white/20 text-base sm:text-sm text-white placeholder:text-neutral-400 outline-none focus:border-violet-400 focus:bg-white/[0.12] transition-colors"
-              />
+          {/* Columna derecha: Checkout enfocado (equilibrio + resumen de total + CTA alto contraste) */}
+          <form
+            onSubmit={handleCheckout}
+            className="md:col-span-6 bg-black/45 border border-white/15 rounded-2xl p-5 sm:p-7 flex flex-col justify-between gap-4 shadow-inner"
+          >
+            <div className="space-y-4">
+              {/* Resumen de pago junto al formulario (evita salto diagonal del ojo) */}
+              <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-white/10">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                    Inscripción inmediata
+                  </p>
+                  <p className="text-sm font-black text-white">Curso Batería Khora</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-lg font-black text-white tabular-nums leading-none">
+                    {formatCurrency(displayPrice)}
+                  </p>
+                  <p className="text-[10px] font-semibold text-emerald-300 mt-1">Pago único</p>
+                </div>
+              </div>
+
+              {checkoutError && (
+                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs">
+                  {checkoutError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="buyer-name" className="block text-xs font-semibold text-neutral-200">
+                  Nombre completo
+                </label>
+                <input
+                  id="buyer-name"
+                  type="text"
+                  required
+                  autoComplete="name"
+                  enterKeyHint="next"
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Ej: Martín Rojas"
+                  className="w-full px-4 py-3 rounded-xl bg-white/[0.07] border border-white/15 text-base sm:text-sm text-white placeholder:text-neutral-500 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 focus:bg-white/[0.11] transition-all"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="buyer-email" className="block text-xs font-semibold text-neutral-200">
+                  Correo electrónico
+                </label>
+                <input
+                  id="buyer-email"
+                  type="email"
+                  inputMode="email"
+                  required
+                  autoComplete="email"
+                  enterKeyHint="next"
+                  value={form.email}
+                  onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="tu@correo.com"
+                  className="w-full px-4 py-3 rounded-xl bg-white/[0.07] border border-white/15 text-base sm:text-sm text-white placeholder:text-neutral-500 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 focus:bg-white/[0.11] transition-all"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="buyer-phone" className="block text-xs font-semibold text-neutral-200">
+                  WhatsApp
+                </label>
+                <input
+                  id="buyer-phone"
+                  type="tel"
+                  inputMode="tel"
+                  required
+                  autoComplete="tel"
+                  enterKeyHint="done"
+                  value={form.phone}
+                  onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="+56 9 1234 5678"
+                  className="w-full px-4 py-3 rounded-xl bg-white/[0.07] border border-white/15 text-base sm:text-sm text-white placeholder:text-neutral-500 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 focus:bg-white/[0.11] transition-all"
+                />
+                <p className="text-[11px] text-neutral-400 leading-snug pt-0.5">
+                  Solo para enviarte tu acceso y los recordatorios de la clase en vivo.
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="buyer-email" className="block text-xs font-semibold text-neutral-200">
-                Correo electrónico
-              </label>
-              <input
-                id="buyer-email"
-                type="email"
-                inputMode="email"
-                required
-                autoComplete="email"
-                enterKeyHint="next"
-                value={form.email}
-                onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="tu@correo.com"
-                className="w-full px-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.08] border border-white/20 text-base sm:text-sm text-white placeholder:text-neutral-400 outline-none focus:border-violet-400 focus:bg-white/[0.12] transition-colors"
-              />
-            </div>
+            <div className="space-y-3 pt-2">
+              {/* CTA principal de alto contraste (Fitts's Law + WCAG AAA) */}
+              <button
+                type="submit"
+                disabled={checkoutLoading || !course}
+                className="w-full py-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-neutral-950 text-sm font-black tracking-tight transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/25 active:scale-[0.99]"
+              >
+                <CreditCard className="w-4 h-4" />
+                {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
+              </button>
 
-            <div className="space-y-1">
-              <label htmlFor="buyer-phone" className="block text-xs font-semibold text-neutral-200">
-                WhatsApp
-              </label>
-              <input
-                id="buyer-phone"
-                type="tel"
-                inputMode="tel"
-                required
-                autoComplete="tel"
-                enterKeyHint="done"
-                value={form.phone}
-                onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-                placeholder="+56 9 1234 5678"
-                className="w-full px-4 py-3 sm:py-2.5 rounded-xl bg-white/[0.08] border border-white/20 text-base sm:text-sm text-white placeholder:text-neutral-400 outline-none focus:border-violet-400 focus:bg-white/[0.12] transition-colors"
-              />
-              <p className="text-xs text-neutral-300 leading-snug pt-0.5">
-                Lo usamos solo para enviarte el acceso y los avisos de la clase en vivo.
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={checkoutLoading || !course}
-              className="w-full py-4 sm:py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-black transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-violet-600/30"
-            >
-              <CreditCard className="w-4 h-4" />
-              {checkoutLoading ? "Conectando con Mercado Pago..." : "Pagar con Mercado Pago"}
-            </button>
-
-            <div className="flex items-start gap-2 rounded-xl bg-emerald-500/[0.08] border border-emerald-400/20 px-3 py-2.5 text-xs text-neutral-200 leading-snug">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <span>Activación automática al confirmar el pago. Recibirás el acceso en tu correo.</span>
+              <div className="flex items-start gap-2 rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2.5 text-[11px] text-neutral-300 leading-snug">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>
+                  Pago seguro (débito, crédito o cuotas). <strong className="text-white">Activación automática</strong> en tu correo.
+                </span>
+              </div>
             </div>
           </form>
         </div>
 
-        {/* QUÉ PASA DESPUÉS DE PAGAR */}
-        <div className="relative rounded-2xl sm:rounded-3xl bg-white/[0.03] border border-white/15 p-5 sm:p-8 space-y-4 sm:space-y-5">
+        {/* QUÉ PASA DESPUÉS DE PAGAR (Línea de flujo visual 1 → 2 → 3 → 4) */}
+        <div className="relative rounded-2xl sm:rounded-3xl bg-white/[0.025] border border-white/10 p-5 sm:p-8 space-y-5">
           <h3 className="text-sm sm:text-base font-black text-white text-center">
             Y después de pagar, ¿qué sigue?
           </h3>
-          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <li className="rounded-2xl bg-black/40 border border-white/10 p-3.5 sm:p-4 flex sm:block items-start gap-3 sm:space-y-2">
-              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0">
-                1
-              </span>
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Pagas con Mercado Pago</p>
-                <p className="text-xs text-neutral-300 leading-relaxed">
-                  Seguro y en un solo pago.
-                </p>
-              </div>
-            </li>
-            <li className="rounded-2xl bg-black/40 border border-white/10 p-3.5 sm:p-4 flex sm:block items-start gap-3 sm:space-y-2">
-              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0">
-                2
-              </span>
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Te llega el acceso al correo</p>
-                <p className="text-xs text-neutral-300 leading-relaxed">
-                  Tu cuenta se activa en el momento.
-                </p>
-              </div>
-            </li>
-            <li className="rounded-2xl bg-black/40 border border-white/10 p-3.5 sm:p-4 flex sm:block items-start gap-3 sm:space-y-2">
-              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0">
-                3
-              </span>
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Entras y ves tu primera clase</p>
-                <p className="text-xs text-neutral-300 leading-relaxed">
-                  Descargas la partitura y practicas a tu ritmo.
-                </p>
-              </div>
-            </li>
-            <li className="rounded-2xl bg-black/40 border border-white/10 p-3.5 sm:p-4 flex sm:block items-start gap-3 sm:space-y-2">
-              <span className="inline-flex w-7 h-7 rounded-lg bg-violet-500/20 border border-violet-400/30 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0">
-                4
-              </span>
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-white leading-snug">Te sumas a la clase en vivo</p>
-                <p className="text-xs text-neutral-300 leading-relaxed">
-                  Cada semana corriges tu técnica y resuelves dudas.
-                </p>
-              </div>
-            </li>
-          </ol>
+          <div className="relative">
+            <div
+              aria-hidden="true"
+              className="hidden lg:block absolute top-[22px] left-[12%] right-[12%] h-[1px] bg-gradient-to-r from-violet-400/10 via-violet-400/40 to-emerald-400/30"
+            />
+            <ol className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <li className="rounded-2xl bg-black/40 border border-white/10 p-4 flex lg:flex-col items-start lg:items-center lg:text-center gap-3">
+                <span className="inline-flex w-8 h-8 rounded-full bg-[#1a1630] border border-violet-400/50 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0 relative z-10">
+                  1
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-white leading-snug">Pagas con Mercado Pago</p>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    Seguro y en un solo pago.
+                  </p>
+                </div>
+              </li>
+              <li className="rounded-2xl bg-black/40 border border-white/10 p-4 flex lg:flex-col items-start lg:items-center lg:text-center gap-3">
+                <span className="inline-flex w-8 h-8 rounded-full bg-[#1a1630] border border-violet-400/50 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0 relative z-10">
+                  2
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-white leading-snug">Te llega el acceso</p>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    Tu cuenta se activa al instante.
+                  </p>
+                </div>
+              </li>
+              <li className="rounded-2xl bg-black/40 border border-white/10 p-4 flex lg:flex-col items-start lg:items-center lg:text-center gap-3">
+                <span className="inline-flex w-8 h-8 rounded-full bg-[#1a1630] border border-violet-400/50 text-violet-200 font-black text-xs items-center justify-center flex-shrink-0 relative z-10">
+                  3
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-white leading-snug">Ves tu primera clase</p>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    Descargas la partitura y practicas.
+                  </p>
+                </div>
+              </li>
+              <li className="rounded-2xl bg-black/40 border border-emerald-400/25 p-4 flex lg:flex-col items-start lg:items-center lg:text-center gap-3">
+                <span className="inline-flex w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 font-black text-xs items-center justify-center flex-shrink-0 relative z-10">
+                  4
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-white leading-snug">Te sumas al vivo</p>
+                  <p className="text-xs text-neutral-400 leading-relaxed">
+                    Corriges tu técnica cada semana.
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </div>
         </div>
       </section>
 
