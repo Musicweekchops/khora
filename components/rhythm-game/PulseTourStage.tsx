@@ -138,6 +138,7 @@ interface LevelResult {
   holdBonus: number
   pureReadingUsed: boolean
   feedbackReason: string
+  worstMeasureIdx: number | null
 }
 
 interface PulseTourStageProps {
@@ -172,6 +173,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
   const [beatPulse, setBeatPulse] = useState(false)
   const [hitFlash, setHitFlash] = useState<"exact" | "good" | "bad" | null>(null)
   const [timingDots, setTimingDots] = useState<Array<{ id: number; ms: number; exact: boolean }>>([])
+  const [drillMeasureIdx, setDrillMeasureIdx] = useState<number | null>(null)
   const dotSeqRef = useRef(0)
 
   const rafRef = useRef<number | null>(null)
@@ -229,8 +231,15 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
 
   const timeline = useMemo(() => {
     if (!activeLevel) return null
+    if (drillMeasureIdx !== null && activeLevel.measures[drillMeasureIdx]) {
+      const drillLevel: PulseLevel = {
+        ...activeLevel,
+        measures: [activeLevel.measures[drillMeasureIdx]],
+      }
+      return flattenLevel(drillLevel, effectiveBpm)
+    }
     return flattenLevel(activeLevel, effectiveBpm)
-  }, [activeLevel, effectiveBpm])
+  }, [activeLevel, effectiveBpm, drillMeasureIdx])
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -268,28 +277,51 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         exactCount + goodCount * 0.78 + Math.max(0, restEvents.length - restPenalties) * 0.5
       const accuracy = Math.max(0, Math.min(100, Math.round((weightedHit / totalCheck) * 100)))
 
-      const passed = activeLevel?.gentleMode ? accuracy >= 70 : accuracy >= 82
+      // Find which measure accumulated the most misses/rest errors (for targeted drill)
+      const errorsByMeasure = new Map<number, number>()
+      noteEvents.forEach((ev) => {
+        if (judgedNotesRef.current.get(ev.globalIndex) !== "exact" && judgedNotesRef.current.get(ev.globalIndex) !== "good") {
+          errorsByMeasure.set(ev.measureIndex, (errorsByMeasure.get(ev.measureIndex) || 0) + 1)
+        }
+      })
+      restFailRef.current.forEach((idx) => {
+        const ev = tl.events.find((e) => e.globalIndex === idx)
+        if (ev) errorsByMeasure.set(ev.measureIndex, (errorsByMeasure.get(ev.measureIndex) || 0) + 2)
+      })
+      let worstMeasureIdx: number | null = null
+      let maxErr = 0
+      errorsByMeasure.forEach((cnt, mi) => {
+        if (cnt > maxErr) {
+          maxErr = cnt
+          worstMeasureIdx = mi
+        }
+      })
+
+      // Exigencia real de dominio: 2★ pide >= 88% Y máximo 1 error en silencios
       const stars: 0 | 1 | 2 | 3 =
         accuracy < 70
           ? 0
-          : accuracy >= 92 && restPenalties === 0 && (pureReading || level.gentleMode)
+          : accuracy >= 94 && restPenalties === 0 && (pureReading || level.gentleMode)
             ? 3
-            : accuracy >= 82
+            : accuracy >= 88 && (level.gentleMode || restPenalties <= 1)
               ? 2
               : 1
 
       const unlockedNext = level.gentleMode ? stars >= 1 : stars >= 2
       let feedbackReason = ""
       if (stars === 0) {
-        feedbackReason = `Sacaste ${accuracy}%. Necesitas al menos 70% para 1★ y ${level.gentleMode ? "70%" : "82% (2★)"} para avanzar.`
+        feedbackReason = `Sacaste ${accuracy}%. Necesitas al menos 70% para 1★ y ${level.gentleMode ? "70%" : "88% + máx. 1 error en silencios (2★)"} para avanzar.`
       } else if (stars === 1 && !level.gentleMode) {
-        feedbackReason = `Lograste 1★ (${accuracy}%). Para desbloquear el siguiente nivel necesitas 2★ (≥ 82%).`
+        feedbackReason =
+          restPenalties > 1
+            ? `Sacaste ${accuracy}%, pero tuviste ${restPenalties} errores en silencios. Para avanzar (2★) necesitas ≥ 88% y máximo 1 error en silencio.`
+            : `Lograste 1★ (${accuracy}%). Para desbloquear el siguiente nivel necesitas 2★ (≥ 88%).`
       } else if (stars === 2 && !pureReading && !level.gentleMode) {
-        feedbackReason = `¡Avanzaste! Para la 3ª estrella (Dominio real), activa “Lectura pura” y saca ≥ 92% sin fallar silencios.`
+        feedbackReason = `¡Avanzaste! Para la 3ª estrella (Dominio real), activa “Lectura pura” y saca ≥ 94% sin fallar silencios.`
       } else if (stars === 2 && restPenalties > 0) {
         feedbackReason = `¡Avanzaste! Para la 3ª estrella debes lograr 0 errores en silencios.`
       } else if (stars === 2) {
-        feedbackReason = `¡Avanzaste! Estás cerca: la 3ª estrella pide ≥ 92% de precisión.`
+        feedbackReason = `¡Avanzaste! Estás cerca: la 3ª estrella pide ≥ 94% de precisión.`
       } else {
         feedbackReason = "¡Dominio real completado! Puedes pasar con confianza al siguiente nivel."
       }
@@ -310,6 +342,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
         holdBonus,
         pureReadingUsed: pureReading,
         feedbackReason,
+        worstMeasureIdx: drillMeasureIdx !== null ? null : worstMeasureIdx,
       })
 
       if (unlockedNext) playStageClearFanfare(stars)
@@ -330,7 +363,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               bestAccuracy: Math.max(old?.bestAccuracy || 0, accuracy),
               bestScore: Math.max(old?.bestScore || 0, score),
               attempts: (old?.attempts || 0) + 1,
-              completedAt: passed ? old?.completedAt || new Date().toISOString() : old?.completedAt,
+              completedAt: unlockedNext ? old?.completedAt || new Date().toISOString() : old?.completedAt,
             },
           },
         }
@@ -340,7 +373,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
 
       setPhase("result")
     },
-    [stopLoop, userId, activeLevel, pureReading]
+    [stopLoop, userId, activeLevel, pureReading, drillMeasureIdx]
   )
 
   const startRunner = useCallback(
@@ -609,6 +642,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
     setActiveLevel(level)
     setTempoOffset(0)
     setDialogueIdx(0)
+    setDrillMeasureIdx(null)
     setResult(null)
     if (hasLearningMission(level.id)) {
       setMissionOpen(true)
@@ -620,6 +654,7 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
 
   const closeLevel = () => {
     stopLoop()
+    setDrillMeasureIdx(null)
     setMissionOpen(false)
     setActiveLevel(null)
   }
@@ -1225,10 +1260,35 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                {!result.passed && result.worstMeasureIdx !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrillMeasureIdx(result.worstMeasureIdx)
+                      startRunner("play", true)
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-black cursor-pointer"
+                  >
+                    🎯 Corregir compás {result.worstMeasureIdx + 1} (loop)
+                  </button>
+                )}
+                {drillMeasureIdx !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrillMeasureIdx(null)
+                      startRunner("play", false)
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 text-neutral-950 text-xs font-black cursor-pointer"
+                  >
+                    Volver al ejercicio completo
+                  </button>
+                )}
                 {!result.passed && (
                   <button
                     type="button"
                     onClick={() => {
+                      setDrillMeasureIdx(null)
                       setTempoOffset((o) => Math.max(-20, o - 10))
                       startRunner("demo")
                     }}
@@ -1240,7 +1300,10 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
                 )}
                 <button
                   type="button"
-                  onClick={() => startRunner("play")}
+                  onClick={() => {
+                    setDrillMeasureIdx(null)
+                    startRunner("play", false)
+                  }}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" />
@@ -1481,8 +1544,8 @@ export function PulseTourStage({ userId, onSwitchToArcade }: PulseTourStageProps
           </p>
           <ul className="text-[11px] font-semibold text-neutral-600 space-y-0.5">
             <li>⭐ <strong>1★ (≥ 70%)</strong> — Practicado (no desbloquea el siguiente salvo en 1.0)</li>
-            <li>⭐⭐ <strong>2★ (≥ 82%)</strong> — <strong>Desbloquea el siguiente nivel</strong></li>
-            <li>⭐⭐⭐ <strong>3★ (≥ 92%)</strong> — 0 fallos en silencios + <strong>Lectura pura</strong></li>
+            <li>⭐⭐ <strong>2★ (≥ 88% + máx. 1 silencio)</strong> — <strong>Desbloquea el siguiente nivel</strong></li>
+            <li>⭐⭐⭐ <strong>3★ (≥ 94%)</strong> — 0 fallos en silencios + <strong>Lectura pura</strong></li>
           </ul>
         </div>
       </div>

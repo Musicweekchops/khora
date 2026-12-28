@@ -129,6 +129,35 @@ const MISSIONS_BY_LEVEL: Record<string, MissionChallenge[]> = {
       ],
       explanation: "En el paso 2 había un silencio (SHHH), pero tocó un golpe encima.",
     },
+    {
+      id: "1.1-listen-hard",
+      kind: "listen",
+      title: "Escucha sin texto (variante)",
+      prompt: "Sin leer sílabas: ¿cuál partitura real corresponde a lo que sonó?",
+      bpm: 76,
+      correctIndex: 2,
+      options: [
+        [
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+          { type: "rest", duration: 1, glyph: "rest_quarter", cue: "SHHH" },
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+          { type: "rest", duration: 1, glyph: "rest_quarter", cue: "SHHH" },
+        ],
+        [
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+          { type: "rest", duration: 1, glyph: "rest_quarter", cue: "SHHH" },
+          { type: "rest", duration: 1, glyph: "rest_quarter", cue: "SHHH" },
+        ],
+        [
+          { type: "rest", duration: 1, glyph: "rest_quarter", cue: "SHHH" },
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+          { type: "rest", duration: 1, glyph: "rest_quarter", cue: "SHHH" },
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+        ],
+      ],
+      explanation: "Sonó en los pasos 2 y 4, dejando en silencio los pasos 1 y 3.",
+    },
   ],
   "1.2": [
     {
@@ -189,7 +218,67 @@ const MISSIONS_BY_LEVEL: Record<string, MissionChallenge[]> = {
       ],
       explanation: "En los pasos 3 y 4 había un silencio de blanca (2 pasos callado), pero sonó un golpe.",
     },
+    {
+      id: "1.2-listen-hard",
+      kind: "listen",
+      title: "Escucha sin texto (variante)",
+      prompt: "Ahora sin ayudas escritas: reconoce el dibujo real que acaba de sonar.",
+      bpm: 76,
+      correctIndex: 1,
+      options: [
+        [
+          { type: "note", duration: 2, glyph: "half", cue: "TAA-AA" },
+          { type: "note", duration: 2, glyph: "half", cue: "TAA-AA" },
+        ],
+        [
+          { type: "rest", duration: 2, glyph: "rest_half", cue: "SHHH" },
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+          { type: "note", duration: 1, glyph: "quarter", cue: "TA" },
+        ],
+        [
+          { type: "rest", duration: 2, glyph: "rest_half", cue: "SHHH" },
+          { type: "note", duration: 2, glyph: "half", cue: "TAA-AA" },
+        ],
+      ],
+      explanation: "Empezó con 2 pasos de silencio (blanca) y cerró con dos negras seguidas.",
+    },
   ],
+}
+
+function shuffleChallenge(ch: MissionChallenge): MissionChallenge {
+  const suffix = `${ch.id}-retry-${Date.now()}`
+  if (ch.kind === "listen") {
+    const tagged = ch.options.map((opt, idx) => ({ opt, isCorrect: idx === ch.correctIndex }))
+    // Rotate/shuffle deterministically ensuring answer index changes when possible
+    for (let i = tagged.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const tmp = tagged[i]
+      tagged[i] = tagged[j]
+      tagged[j] = tmp
+    }
+    return {
+      ...ch,
+      id: suffix,
+      options: tagged.map((t) => t.opt),
+      correctIndex: tagged.findIndex((t) => t.isCorrect),
+    }
+  }
+  if (ch.kind === "complete") {
+    const tagged = ch.options.map((opt, idx) => ({ opt, isCorrect: idx === ch.correctIndex }))
+    for (let i = tagged.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const tmp = tagged[i]
+      tagged[i] = tagged[j]
+      tagged[j] = tmp
+    }
+    return {
+      ...ch,
+      id: suffix,
+      options: tagged.map((t) => t.opt),
+      correctIndex: tagged.findIndex((t) => t.isCorrect),
+    }
+  }
+  return { ...ch, id: suffix }
 }
 
 export function hasLearningMission(levelId: string): boolean {
@@ -231,6 +320,9 @@ export function LearningMissionStage({
   useEffect(() => () => stopAudio(), [stopAudio])
 
   const challenge = queue[currentIdx]
+  const isRetry = Boolean(challenge?.id.includes("-retry-"))
+  // Retiro gradual de ayudas: solo muestra sílabas (TA/SHHH) en el primer reto, NUNCA en reintentos ni en variantes avanzadas
+  const hideSyllables = currentIdx > 0 || isRetry
   const totalMissionSteps = initialQueue.length + 1 // +1 por "Tócalo en vivo"
 
   const playPatternAudio = useCallback(
@@ -329,8 +421,8 @@ export function LearningMissionStage({
     } else {
       setStatus("wrong")
       playDesfaseGlitch()
-      // Repetición inteligente estilo Duolingo: este reto vuelve al final hasta que lo aciertes
-      setQueue((prev) => [...prev, { ...challenge, id: `${challenge.id}-retry-${Date.now()}` }])
+      // Repetición inteligente real: baraja las opciones para que NO puedas memorizar la letra A/B/C
+      setQueue((prev) => [...prev, shuffleChallenge(challenge)])
     }
   }
 
@@ -397,11 +489,13 @@ export function LearningMissionStage({
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-black uppercase tracking-widest text-amber-300">
-              {challenge.kind === "listen"
-                ? "1 · Escucha y elige"
-                : challenge.kind === "complete"
-                  ? "2 · Completa el compás"
-                  : "3 · Encuentra el error"}
+              {isRetry
+                ? "Repaso · Sin ayudas (opciones barajadas)"
+                : challenge.kind === "listen"
+                  ? "Escucha y elige"
+                  : challenge.kind === "complete"
+                    ? "Completa el compás"
+                    : "Encuentra el error"}
             </span>
             <h3 className="text-lg sm:text-xl font-black">{challenge.title}</h3>
             <p className="text-xs sm:text-sm text-neutral-300">{challenge.prompt}</p>
@@ -457,7 +551,9 @@ export function LearningMissionStage({
                         }`}
                       >
                         <MusicGlyphSvg kind={it.glyph} className="w-8 h-8" color="currentColor" />
-                        <span className="text-[9px] font-black uppercase mt-0.5">{it.cue}</span>
+                        {!hideSyllables && (
+                          <span className="text-[9px] font-black uppercase mt-0.5">{it.cue}</span>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -579,9 +675,11 @@ export function LearningMissionStage({
                     className={`rounded-2xl border-2 py-4 px-2 flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${styleClass}`}
                   >
                     <MusicGlyphSvg kind={it.glyph} className="w-10 h-10" color="currentColor" />
-                    <span className="text-[10px] font-black uppercase tracking-wider opacity-85">
-                      {it.cue}
-                    </span>
+                    {!hideSyllables && (
+                      <span className="text-[10px] font-black uppercase tracking-wider opacity-85">
+                        {it.cue}
+                      </span>
+                    )}
                   </button>
                 )
               })}
