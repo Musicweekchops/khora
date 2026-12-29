@@ -16,7 +16,7 @@ const LOCAL_WAITLIST_LOG = path.join(__dirname, "waitlist_notified.json")
 const SOLO_REACCION_REGEX = /^[\s👍👌🙏🙌👏❤️🔥😊🙂✅]+$/u
 
 const RECHAZO_O_FECHA_FUTURA_REGEX =
-  /\b(no\s+me\s+sirve|no\s+gracias|no\s+me\s+interesa|muy\s+caro|no\s+puedo\s+pagar|no\s+necesito|ya\s+encontre|encontre\s+otro|te\s+aviso\s+el\s+(lunes|martes|miercoles|jueves|viernes|sabado|domingo)|mas\s+tardar\s+el\s+(lunes|martes|miercoles|jueves|viernes|sabado))\b/i
+  /\b(no\s+me\s+sirve|no\s+gracias|no\s+me\s+interesa|muy\s+caro|no\s+puedo\s+pagar|no\s+necesito|ya\s+encontre|encontre\s+otro|estoy\s+ocupad[oa]|modo\s+ni[nñ]os?|ahi\s+(armamos|vemos)|te\s+(aviso|escribo|hablo)\s+(el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo|la\s+otra\s+semana|la\s+proxima\s+semana|en\s+la\s+semana)|(veamos|lo\s+vemos|hablamos)\s+(el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo|la\s+otra\s+semana|la\s+proxima\s+semana)|mas\s+tardar\s+el\s+(lunes|martes|miercoles|jueves|viernes|sabado))\b/i
 
 export function estaEnVentanaSeguimiento(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -232,13 +232,19 @@ export async function generarMensajeSeguimientoGemini({ geminiApiKey, lead, hist
     .join("\n")
   const frenoEnPrecio = esSeguimientoFrenoEnPrecio(historial)
 
+  const primerNombreLead = String(lead.name || "")
+    .replace(/·?\s*Lead\s*Khora/gi, "")
+    .trim()
+    .split(/\s+/)[0] || ""
+
   const instruccionRescate = frenoEnPrecio
-    ? `- CARTA DE RESCATE ACTIVADA (el cliente quedó en silencio justo después de ver los precios): ofrécele tranquilo en 1 línea (máx. 220 caracteres) el formato quincenal (2 clases al mes por $50.000) con material/tareas entre medio, sin llamarlo "barato" ni pegar links. Referencia: "Hola ${lead.name || ""}, cómo vas? Quedaste viendo los valores ayer — si el semanal se te hace mucho por tiempo o presupuesto, también tengo opción quincenal (2 clases al mes por $50.000) con material entre medio. Si te sirve o prefieres partir con la clase de prueba, me cuentas nomás."`
+    ? `- CARTA DE RESCATE ACTIVADA (el cliente quedó en silencio justo después de ver los precios): ofrécele tranquilo en 1 línea (máx. 220 caracteres) el formato quincenal (2 clases al mes por $50.000) con material/tareas entre medio, sin llamarlo "barato" ni pegar links. Referencia: "Hola ${primerNombreLead}, cómo vas? Quedaste viendo los valores ayer — si el semanal se te hace mucho por tiempo o presupuesto, también tengo opción quincenal (2 clases al mes por $50.000) con material entre medio. Si te sirve o prefieres partir con la clase de prueba, me cuentas nomás."`
     : `- NO repitas precios ni direcciones, y NO menciones ningún plan quincenal (este lead aún no vio precios).
+- Usa SOLO el primer nombre ("${primerNombreLead || "sin nombre"}"), NUNCA nombre y apellido completos.
 - SENTIDO COMÚN ESTRICTO: JAMÁS preguntes "si pudo pensar" o "si pudo revisar" algo obvio sobre su propia vida (PROHIBIDO: "pudiste pensar si habías tocado antes?", "pudiste ver si es para ti?").
 - Si el cliente dejó de responder en la etapa inicial (solo saludó, preguntó ubicación o dijo "para mí"), NO le repitas la pregunta técnica anterior; retoma simple y humano ofreciendo avanzar. Ejemplos naturales:
-  * "Hola ${lead.name || ""}, cómo estás? Quedó pendiente lo de las clases de batería — si sigues con ganas de partir, te cuento cómo funcionan los horarios y valores."
-  * "Hola ${lead.name || ""}, todo bien? Te escribo cortito por si todavía te interesa tomar clases de batería en Ñuñoa, me avisas nomás."
+  * "Hola ${primerNombreLead}, cómo estás? Quedó pendiente lo de las clases de batería — si sigues con ganas de partir, te cuento cómo funcionan los horarios y valores."
+  * "Hola ${primerNombreLead}, todo bien? Te escribo cortito por si todavía te interesa tomar clases de batería en Ñuñoa, me avisas nomás."
 - Solo usa "pudiste ver tus horarios / coordinar..." si en el historial el cliente REALMENTE dijo que iba a revisar sus horarios o turnos.`
 
   const prompt = `
@@ -252,7 +258,7 @@ ${instruccionRescate}
 - Si en el historial el cliente claramente rechazó, dijo que avisará en una fecha futura que aún no llega, o ya cerró la conversación, devuelve ÚNICAMENTE la palabra exacta: [[SKIP]]
 
 DATOS DEL LEAD:
-- Nombre: ${lead.name || "(no dijo su nombre)"}
+- Primer nombre: ${primerNombreLead || "(no dijo su nombre)"} (usa SOLO el primer nombre, nunca el apellido)
 - Perfil: ${lead.profile_type || "no definido"}${lead.student_name ? ` (alumno: ${lead.student_name})` : ""}
 - Resumen: ${lead.summary || ""}
 

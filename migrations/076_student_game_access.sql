@@ -12,3 +12,4 @@ ALTER TABLE public."StudentProfile"
 CREATE INDEX IF NOT EXISTS idx_student_profile_game_access
   ON public."StudentProfile"(game_access_enabled)
   WHERE game_access_enabled = true;
+ya 

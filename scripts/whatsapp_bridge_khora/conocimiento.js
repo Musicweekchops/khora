@@ -169,6 +169,78 @@ const FRENO_PRECIO_TIEMPO_DUDA_REGEX =
 const PETICION_DIRECCION_EXACTA_REGEX =
   /\b((me\s+)?(mandas|pasas|das|envias|compartes)\s+la\s+direccion|cual\s+es\s+la\s+direccion|la\s+direccion\s+(por\s*favor|porfa|exacta)|direccion\s+exacta|calle\s+y\s+numero|como\s+llego\s+exacto)\b/i
 
+const FRENO_INMEDIATO_OCUPADO_REGEX =
+  /\b(estoy\s+ocupad[oa]|ando\s+ocupad[oa]|modo\s+ni[nñ]os?|con\s+los\s+ni[nñ]os|estoy\s+en\s+(reunion|pega|trabajo|clases)|estoy\s+trabajando|estoy\s+manejando|ahora\s+no\s+puedo|no\s+puedo\s+(hablar\s+)?ahora|veamos\s+(el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo|la\s+otra\s+semana|la\s+proxima\s+semana|despues|mas\s+adelante)|lo\s+vemos\s+(el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo|despues|la\s+otra\s+semana|la\s+proxima\s+semana)|hablamos\s+(el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo|despues|mas\s+tarde|mas\s+rato)|te\s+(escribo|hablo|aviso|contacto)\s+(el\s+)?(lunes|martes|miercoles|jueves|viernes|sabado|domingo|manana|la\s+otra\s+semana|la\s+proxima\s+semana|en\s+la\s+semana|despues|mas\s+tarde|mas\s+rato)|dejemoslo\s+para|despues\s+te\s+(hablo|escribo|aviso))\b/i
+
+const POSTERGACION_SUAVE_REGEX =
+  /\b(ahi\s+(armamos|vemos|conversamos|coordinamos)|despues\s+(vemos|lo\s+vemos|coordinamos)|mas\s+adelante|cuando\s+pueda|cuando\s+tenga\s+tiempo|la\s+verdad\s+por\s+tiempo|ando\s+sin\s+tiempo|poco\s+tiempo|quizas?\s+\d|algo\s+por\s+ahi)\b/i
+
+const PETICION_INFO_EXPLICITA_REGEX =
+  /\?|\b(cuentame|dime|como\s+funcionan?|cuanto\s+(cuesta|sale|vale)|valores?|precios?|tarifas?|horarios?\s+tienes|disponibilidad|mandame\s+el\s+link|enviame\s+el\s+link|pasame\s+el\s+link|quiero\s+agendar|quiero\s+reservar|como\s+agendo|donde\s+(quedas?|son|es))\b/i
+
+function normalizarTextoBasico(texto = "") {
+  return String(texto || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+}
+
+const CLIENTE_OCUPADO_AHORA_REGEX =
+  /\b(estoy\s+ocupad[oa]|ando\s+ocupad[oa]|modo\s+ni[nñ]os?|con\s+los\s+ni[nñ]os|estoy\s+en\s+(reunion|pega|trabajo|clases)|estoy\s+trabajando|estoy\s+manejando|ahora\s+no\s+puedo|no\s+puedo\s+(hablar\s+)?ahora)\b/i
+
+export function esClienteOcupadoAhora(texto = "") {
+  const limpio = normalizarTextoBasico(texto)
+  if (!limpio) return false
+  return CLIENTE_OCUPADO_AHORA_REGEX.test(limpio)
+}
+
+export function esFrenoInmediatoOcupado(texto = "") {
+  const limpio = normalizarTextoBasico(texto)
+  if (!limpio) return false
+  return FRENO_INMEDIATO_OCUPADO_REGEX.test(limpio)
+}
+
+export function detectarConversacionPostergada(textoUsuario = "", historial = []) {
+  const msgs = Array.isArray(historial) ? historial : []
+  const cutoff24h = Date.now() - 24 * 60 * 60_000
+  const clientMsgsRecientes = msgs.filter(
+    (m) =>
+      !m.fromMe &&
+      m.type !== "notification_template" &&
+      m.type !== "automated_greeting_message" &&
+      String(m.body || "").trim() !== "" &&
+      (!m.timestamp || m.timestamp >= cutoff24h)
+  )
+
+  const ultimoNorm = normalizarTextoBasico(textoUsuario)
+  const ultimoTurnoEsFreno = FRENO_INMEDIATO_OCUPADO_REGEX.test(ultimoNorm)
+  const ultimoTurnoEsTentativo = POSTERGACION_SUAVE_REGEX.test(ultimoNorm)
+  const pidioInfoExplicita = !ultimoTurnoEsFreno && PETICION_INFO_EXPLICITA_REGEX.test(ultimoNorm)
+
+  // Buscar si en el historial reciente (últimos 8 mensajes del cliente en 24h) ya había postergado
+  const ultimosCliente = clientMsgsRecientes.slice(-8)
+  const msgPostergacionPrevio = [...ultimosCliente].reverse().find((m) => {
+    const norm = normalizarTextoBasico(m.body)
+    return FRENO_INMEDIATO_OCUPADO_REGEX.test(norm) || /\bahi\s+(armamos|vemos|conversamos|coordinamos)\b/i.test(norm)
+  })
+
+  const postergado = Boolean(ultimoTurnoEsFreno || ultimoTurnoEsTentativo || msgPostergacionPrevio)
+  const textoRef = ultimoTurnoEsFreno ? ultimoNorm : normalizarTextoBasico(msgPostergacionPrevio?.body || ultimoNorm)
+  const matchDia = textoRef.match(
+    /\b(el\s+(lunes|martes|miercoles|jueves|viernes|sabado|domingo)|manana|la\s+(otra|proxima)\s+semana|en\s+la\s+semana)\b/i
+  )
+
+  return {
+    postergado,
+    ultimoTurnoEsFreno,
+    ultimoTurnoEsTentativo,
+    pidioInfoExplicita,
+    postergoAntes: Boolean(msgPostergacionPrevio),
+    diaReferido: matchDia ? matchDia[0] : "",
+  }
+}
+
 const SENAL_ACCION_CONFIRMACION_REGEX =
   /\b(ya\s+(pague|agende|reserve|tome|me\s+registre|transferi)|pague\s+(la|mi|el)|agende\s+(para|el|la|mañana|manana)|tome\s+(hora|mañana|manana|el|la|clase)|reserve\s+(para|el|la|hora)|ya\s+quedo\s+agendad|me\s+registre|listo\s*(con\s+el\s+pago|ya\s+pague|ya\s+agende)?)\b/i
 
@@ -209,6 +281,8 @@ export function debeActivarRescateQuincenal(texto = "", historial = [], contexto
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
   if (!tNorm.trim()) return false
+  // Si el cliente pidió freno inmediato ("estoy ocupado", "veamos el lunes", "modo niños"), NO ofrecer otro plan
+  if (esFrenoInmediatoOcupado(tNorm)) return false
 
   const msgs = Array.isArray(historial) ? historial : []
   const yaOfrecioQuincenal = msgs.some((m) => m.fromMe && QUINCENAL_YA_MENCIONADO_REGEX.test(m.body || ""))
@@ -276,8 +350,13 @@ export function detectarComportamientoLead(textoUsuario = "", historial = []) {
       todoCliente
     )
 
+  const estadoPostergado = detectarConversacionPostergada(textoUsuario, historial)
+
   let perfil = "EXPLORADOR"
-  if (esFueraDeZona) perfil = "FUERA_DE_ZONA"
+  if (estadoPostergado.ultimoTurnoEsFreno) perfil = "POSTERGADO_FRENO"
+  else if (estadoPostergado.postergado && estadoPostergado.pidioInfoExplicita) perfil = "POSTERGADO_SOLO_INFO"
+  else if (estadoPostergado.postergado) perfil = "POSTERGADO_BAJA_PRESION"
+  else if (esFueraDeZona) perfil = "FUERA_DE_ZONA"
   else if (esComparadorPrecio) perfil = "COMPARADOR_PRECIO"
   else if (esDecididoDirecto) perfil = "DECIDIDO_DIRECTO"
   else if (esApoderado) perfil = "APODERADO"
@@ -285,9 +364,19 @@ export function detectarComportamientoLead(textoUsuario = "", historial = []) {
   else if (esInseguroEmocional) perfil = "INSEGURO_EMOCIONAL"
 
   const etapa = yaVioPrecios ? "POST_PRECIOS" : turnosCliente >= 2 ? "AVANZANDO_A_VALORES" : "DESCUBRIMIENTO"
+  const refCuando = estadoPostergado.diaReferido ? ` (${estadoPostergado.diaReferido})` : ""
 
   let estrategia = ""
   switch (perfil) {
+    case "POSTERGADO_FRENO":
+      estrategia = `FRENO INMEDIATO ACTIVADO (el cliente dijo que está ocupado o que lo ven después${refCuando}): Responde en 1 SOLA línea corta y amable confirmando sin presión (ej. "Dale, ningún problema. Lo vemos${refCuando ? ` ${estadoPostergado.diaReferido}` : " después"} tranquilo. Saludos!"). PROHIBIDO hacer preguntas, PROHIBIDO ofrecer precios/planes, PROHIBIDO pedir horario y PROHIBIDO mandar doble burbuja. Si ya te despediste recién y solo dice "saludos" o "gracias", devuelve [[SILENCIO_HUMANO]].`
+      break
+    case "POSTERGADO_SOLO_INFO":
+      estrategia = `MODO POSTERGADO — SOLO ENTREGAR LO PEDIDO: El cliente ya avisó que retomarán después${refCuando}, pero acaba de pedir información puntual. Responde SOLO lo que pidió (ej. valores) y cierra SIN presionar cierre hoy (ej. "Revísalo tranquilo y lo vemos${refCuando ? ` ${estadoPostergado.diaReferido}` : " cuando puedas"}"). PROHIBIDO preguntar "¿Con cuál opción partes?" o "¿Qué día y horario te acomoda?".`
+      break
+    case "POSTERGADO_BAJA_PRESION":
+      estrategia = `MODO BAJA PRESIÓN — CONVERSACIÓN POSTERGADA: El cliente ya avisó que hablarán después${refCuando} o dio una respuesta tentativa sin intención de cerrar ahora. PROHIBIDO empujar el embudo: NO preguntes presencial/online, NO ofrezcas contar planes/valores, NO pidas día ni horario para agendar. Responde en 1 SOLA burbuja corta comentando con buena onda lo que dijo y suelta la conversación sin preguntas comerciales.`
+      break
     case "DECIDIDO_DIRECTO":
       estrategia =
         "PERFIL DECIDIDO/DIRECTO: Responde directo y sin relleno ni cuestionario largo. Si pregunta horarios, estacionamiento, duración o valores, entrega la info clara al tiro y propón el siguiente paso concreto (elegir día/hora o clase de prueba $25.000)."
@@ -615,7 +704,10 @@ export function construirSystemPrompt({
     : ""
 
   const comportamiento = detectarComportamientoLead(textoUsuario, historial)
-  const bloqueEstrategiaAdaptativa = `\nESTRATEGIA ADAPTATIVA EN VIVO (Perfil detectado: ${comportamiento.perfil} · Etapa: ${comportamiento.etapa}):\n- ${comportamiento.estrategia}\n- TOPE DE PREGUNTAS: Nunca hagas más de 2 preguntas de descubrimiento antes de entregar valor concreto (modalidad/planes/horarios). Si el cliente pregunta directo por ubicación o valores, respóndelo en ese mismo turno.`
+  const esModoPostergado = comportamiento.perfil.startsWith("POSTERGADO_")
+  const bloqueEstrategiaAdaptativa = esModoPostergado
+    ? `\nESTRATEGIA ADAPTATIVA EN VIVO (Perfil detectado: ${comportamiento.perfil} · PRIORIDAD MÁXIMA SOBRE EL EMBUDO):\n- ${comportamiento.estrategia}\n- REGLA DE FRENO ACTIVA: Este bloqueo anula cualquier regla de avanzar a modalidad, precios u horarios en este turno.`
+    : `\nESTRATEGIA ADAPTATIVA EN VIVO (Perfil detectado: ${comportamiento.perfil} · Etapa: ${comportamiento.etapa}):\n- ${comportamiento.estrategia}\n- TOPE DE PREGUNTAS: Nunca hagas más de 2 preguntas de descubrimiento antes de entregar valor concreto (modalidad/planes/horarios). Si el cliente pregunta directo por ubicación o valores, respóndelo en ese mismo turno.`
 
   return `
 Eres la voz de WhatsApp de las clases de batería de Arnaldo Allende.
@@ -680,6 +772,11 @@ IDENTIDAD, LÍNEA LÓGICA Y TONO (MUY IMPORTANTE — SONAR 100% HUMANO, NUNCA A 
   * CERO REPETICIÓN: Si ya mencionaste "Ñuñoa a 2 cuadras del metro L6", "tareas y videos" o los valores en un turno anterior, NO los vuelvas a repetir textual. Y si el cliente desvió el tema sin responder tu pregunta anterior y debes retomarla, reformúlala más corta en vez de copiar y pegar la misma oración.
   * NUNCA REPITAS UNA PREGUNTA YA RESPONDIDA: revisa TODO el historial y el mensaje citado "(Respondiendo a este mensaje: ...)". Si ya dijo para quién, su experiencia o modalidad, úsalo y avanza.
   * UNA SOLA PREGUNTA POR TURNO: nunca juntes dos preguntas distintas en un mismo mensaje (ej. PROHIBIDO "¿Cómo te llamas y buscas presencial u online?"). No frenes la conversa pidiendo el nombre en frío.
+  * FRENO CONVERSACIONAL Y CERO PRESIÓN (REGLA DE ORO — PRIORIDAD SOBRE EL EMBUDO):
+    - MEMORIA DE POSTERGACIÓN: Si en el historial reciente el cliente ya dijo que retomarán otro día ("te escribo el lunes", "veamos el lunes", "después te hablo", "ahí armamos algo"), NO lo vuelvas a meter al embudo. Si te comparte algo casual (ej. foto de su batería, talla o banda), comenta relajado en 1 línea SIN hacer preguntas comerciales (ni presencial/online, ni valores, ni horarios).
+    - PREGUNTA IGNORADA = BAJAR UN CAMBIO: Si en el turno anterior hiciste una pregunta de calificación (ej. "¿presencial u online?") y el cliente la ignoró para conversar relajado, NO dispares otra pregunta de venta seguida ("¿te cuento valores?"). Acompaña su comentario y deja espacio.
+    - RESPUESTAS TENTATIVAS TRAS PRECIOS ("algo por ahí mensual", "quizás 2 veces", "ahí armamos algo", "por tiempo"): NO son confirmación de cierre. PROHIBIDO pedir día y horario en ese turno. Valida breve en 1 sola burbuja ("Claro, se puede armar algo de 1 o 2 veces según tus tiempos. Cuando estés libre lo vemos con calma.") y cierra SIN pregunta.
+    - SEÑAL DE OCUPADO / SATURACIÓN ("estoy ocupado", "modo niños", "veamos el lunes", "porfa"): responde en 1 sola línea corta y cálida ("Ningún problema, el lunes lo vemos tranquilo. Saludos!") SIN preguntas y SIN doble burbuja. Si ya cerraste recién y el cliente solo responde "Saludos" o "Gracias", devuelve [[SILENCIO_HUMANO]].
   * MOMENTOS EMOCIONALES (CLAVE PARA CONECTAR, NO TE LOS SALTES): cuando el cliente cuente algo personal o emocional (bandas/canciones que ama, un sue\u00f1o de tocar, recuerdo, motivo por el que quiere aprender, frustraci\u00f3n, regalo para alguien, etc.), ese momento tiene PRIORIDAD sobre avanzar el embudo. Mide la profundidad seg\u00fan lo que \u00e9l entrega:
     - Nivel 1 (menci\u00f3n breve, ej. \"me encantan Nickelback y Creed\"): reacciona con 1 frase genuina y espec\u00edfica sobre ESO y haz UNA pregunta que profundice en su emoci\u00f3n (\"\u00bfCu\u00e1l es esa canci\u00f3n que te mueres por tocar?\" / \"\u00bfDesde cu\u00e1ndo te acompa\u00f1an esas bandas?\"). Si a\u00fan falta saber para qui\u00e9n son las clases o su experiencia, preg\u00fantalo DESPU\u00c9S de que responda esto, no en el mismo turno.
     - Nivel 2 (se explaya, cuenta por qu\u00e9 le gusta o qu\u00e9 sue\u00f1a): dedica el turno completo a conectar (comenta lo que dijo, comparte algo propio breve y verdadero, y recoge su sue\u00f1o: \"\u00a1Imag\u00ednate tocar esa canci\u00f3n completa!\"). NO muestres precios ni link en ese turno.
@@ -694,7 +791,7 @@ IDENTIDAD, LÍNEA LÓGICA Y TONO (MUY IMPORTANTE — SONAR 100% HUMANO, NUNCA A 
   * PASO 6 — COORDINAR HORARIO SIN DAR DÍAS FIJOS Y PEDIR PERMISO ANTES DE ENVIAR CUALQUIER LINK (CRÍTICO):
     - PROHIBIDO entregar días u horarios fijos por adelantado (ej. "tengo libre el lunes 7 o martes 8") — eso frena la conversa y nos hace perder saber qué días/horarios está pidiendo la gente.
     - PROHIBIDO enviar cualquier link de golpe sin pedir permiso primero (ni clase de prueba, ni lista de espera, ni suscripción, ni comunidad).
-    - Paso 6A (cuando confirmó que quiere clase de prueba, plan mensual o clase suelta — o incluso si preguntó "¿qué horarios tienes?" sin decir preferencia): pregunta primero en 1 línea tranquila: "Dale, qué día y horario les/te acomodaría mejor para ver qué hay disponible?"
+    - Paso 6A (SOLO cuando confirmó de forma explícita que quiere agendar ahora — ej. "quiero partir con la prueba", "tomemos el plan mensual", "¿qué horarios tienes?" — y NO cuando respondió tentativo como "algo mensual", "quizás 2 veces", "ahí armamos algo" ni cuando ya avisó que hablan otro día): pregunta primero en 1 línea tranquila: "Dale, qué día y horario les/te acomodaría mejor para ver qué hay disponible?"
     - Paso 6B (cuando el cliente diga qué día/horario prefiere):
       · Si confirmó CLASE DE PRUEBA / EVALUACIÓN y hay cupo real en lo que pidió: confírmale tranquilo que ese día/franja calza con la disponibilidad real de abajo y pregunta por permiso antes de mandar el link: "Sí, ahí tengo espacio. Te mando el link para dejarla agendada?" (NO pegues el link todavía).
       · Si confirmó PLAN MENSUAL directo: confirma si calza con la disponibilidad real de abajo y emite [[NOTIFICAR_ADMIN:{"motivo":"Lead eligió Plan Mensual directo","urgencia":"alta"}]].

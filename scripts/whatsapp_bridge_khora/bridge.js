@@ -9,9 +9,12 @@ import { generarGiftCardPdfBase64 } from "./giftcard_pdf.js"
 import {
   construirSystemPrompt,
   detectarComportamientoLead,
+  detectarConversacionPostergada,
+  esClienteOcupadoAhora,
   esConsultaDeClasesAlumno,
   esConsultaReagendamientoAlumno,
   esAgradecimientoODespedida,
+  esFrenoInmediatoOcupado,
   esMensajeDeLlegada,
   esPeticionDireccionExacta,
   esSaludoPuro,
@@ -1180,7 +1183,23 @@ async function enviarRespuestaConSeguridad(convId, textoCrudo, contextoAlumno = 
 
   const minMs = Math.max(1500, Number(botConfig.delayMinSeg || 4) * 1000)
   const maxMs = Math.max(minMs, Number(botConfig.delayMaxSeg || 8) * 1000)
-  const delayPrevio = minMs + Math.random() * (maxMs - minMs)
+  let delayPrevio = minMs + Math.random() * (maxMs - minMs)
+
+  // Ritmo humano adaptativo para prospectos: evita sensación de "metralleta" en el mismo segundo
+  // cuando el cliente respondió tras varios minutos o pidió bajar el ritmo.
+  if (!contextoAlumno?.isActiveStudent) {
+    const msgsConv = syncData.conversaciones[convId]?.mensajes || []
+    const lastUser = [...msgsConv].reverse().find((m) => !m.fromMe)
+    const prevBot = [...msgsConv].reverse().find((m) => m.fromMe)
+    const gapClienteMs =
+      lastUser?.timestamp && prevBot?.timestamp && lastUser.timestamp > prevBot.timestamp
+        ? lastUser.timestamp - prevBot.timestamp
+        : 0
+    const estadoPost = detectarConversacionPostergada(lastUser?.body || "", msgsConv)
+    if (estadoPost.postergado || gapClienteMs >= 3 * 60_000) {
+      delayPrevio += 10_000 + Math.random() * 8_000
+    }
+  }
   await sleep(delayPrevio)
 
   let mockupEnviado = false
@@ -1411,8 +1430,37 @@ async function procesarTurnoChat(convId) {
       // Ignorar si el chat no soporta seen/typing
     }
 
-    const lastUserMsg = [...(conv?.mensajes || [])].reverse().find((m) => !m.fromMe)
-    const ultimoTexto = lastUserMsg?.body || ""
+    // Unir todas las burbujas consecutivas del cliente al final del chat (ej. "Veamos el lunes. Estoy ocupado" + "Porfa")
+    const msgsConvActual = (conv?.mensajes || []).filter(
+      (m) =>
+        m.type !== "automated_greeting_message" &&
+        m.type !== "notification_template" &&
+        String(m.body || "").trim() !== ""
+    )
+    const burbujasFinalesCliente = []
+    for (let i = msgsConvActual.length - 1; i >= 0; i--) {
+      if (msgsConvActual[i].fromMe) break
+      burbujasFinalesCliente.unshift(String(msgsConvActual[i].body || "").trim())
+    }
+    const ultimoTexto = burbujasFinalesCliente.join(" ").trim()
+
+    // Freno de despedida limpia: si nuestro último mensaje ya cerró/despidió (ej. "Te espero el lunes", "Saludos!")
+    // y el cliente solo responde un cierre corto ("Saludos", "Gracias", "Ok", "Dale"), guardar silencio sin molestar.
+    const ultimoPropio = [...msgsConvActual].reverse().find((m) => m.fromMe)
+    const yaDespedimos =
+      ultimoPropio &&
+      /\b(te\s+espero|hablamos\s+(el|despues|luego)|lo\s+vemos\s+(el|despues)|buen\s+fin\s+de\s+semana|saludos|un\s+abrazo|que\s+estes\s+bien|nos\s+vemos)\b/i.test(
+        String(ultimoPropio.body || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+      )
+    if (yaDespedimos && ultimoTexto && esAgradecimientoODespedida(ultimoTexto)) {
+      console.log(`🤝 [Cierre limpio] ${conv?.name || convId} respondió "${ultimoTexto}" tras nuestra despedida -> silencio sin insistir.`)
+      chatsPendientesReintentar.delete(convId)
+      return
+    }
+
+    const clienteOcupadoAhora = Boolean(ultimoTexto && esClienteOcupadoAhora(ultimoTexto))
 
     // Caso especial post-pago en proceso: cliente pide dirección exacta tras recibir link / agendar,
     // pero el webhook de Mercado Pago aún no confirma en Supabase -> responde "Te la envío altiro"
@@ -1441,9 +1489,20 @@ async function procesarTurnoChat(convId) {
     let inicioGeneracion = turnoIniciadoEn
     for (let intento = 1; intento <= 3; intento++) {
       inicioGeneracion = Date.now()
+      const msgsFrescos = (syncData.conversaciones[convId]?.mensajes || []).filter(
+        (m) =>
+          m.type !== "automated_greeting_message" &&
+          m.type !== "notification_template" &&
+          String(m.body || "").trim() !== ""
+      )
+      const burbujasFrescas = []
+      for (let i = msgsFrescos.length - 1; i >= 0; i--) {
+        if (msgsFrescos[i].fromMe) break
+        burbujasFrescas.unshift(String(msgsFrescos[i].body || "").trim())
+      }
       resultado = await generarRespuestaGemini({
         convId,
-        ultimoTexto: [...(syncData.conversaciones[convId]?.mensajes || [])].reverse().find((m) => !m.fromMe)?.body || ultimoTexto,
+        ultimoTexto: burbujasFrescas.join(" ").trim() || ultimoTexto,
       })
       // Si el cliente escribió más mientras Gemini pensaba, descartar y regenerar con todo el contexto
       const llegoNuevo = (syncData.conversaciones[convId]?.mensajes || []).some(
@@ -1457,7 +1516,19 @@ async function procesarTurnoChat(convId) {
     chatsPendientesReintentar.delete(convId)
     reintentos503PorChat.delete(convId)
 
-    await enviarRespuestaConSeguridad(convId, resultado.rawText, resultado.contextoAlumno, inicioGeneracion)
+    const enviadoTexto = await enviarRespuestaConSeguridad(convId, resultado.rawText, resultado.contextoAlumno, inicioGeneracion)
+
+    // Si el prospecto dijo explícitamente que está ocupado ahora ("estoy ocupado", "modo niños", "en reunión", "ahora no puedo"),
+    // tras enviar 1 sola respuesta corta de cierre, activar silencio temporal (4h) para no molestarlo más.
+    if (
+      clienteOcupadoAhora &&
+      enviadoTexto &&
+      !resultado?.contextoAlumno?.isActiveStudent &&
+      !resultado?.contextoAlumno?.isReturningStudent
+    ) {
+      silenciarChatTemporalmente(convId, 4 * 60 * 60_000, "freno_cliente_ocupado")
+      console.log(`🛑 [Freno automático] ${conv?.name || convId} avisó que está ocupado -> bot silenciado 4h tras cierre breve.`)
+    }
   } catch (err) {
     const errMsg = String(err?.message || err)
     console.error(`[Bridge] Error respondiendo a ${convId}:`, errMsg)
@@ -2014,9 +2085,10 @@ waClient.on("message_create", async (msg) => {
       console.log(`🎓 [Alumno Khora] ${alumnoCheck.name} consultó sobre sus clases -> atendiendo.`)
     }
 
-    // 5. Smart Gap (Debounce Adaptativo): 20s si es saludo puro, 4.5s si es consulta sustantiva o multimedia
+    // 5. Smart Gap (Debounce Adaptativo): 20s si es saludo puro, 7.5s si es consulta sustantiva o multimedia
+    // (agrupa ráfagas de 2-3 mensajes seguidos como "Veamos el lunes. Estoy ocupado" + "Porfa")
     const esSaludo = !msg.hasMedia && esSaludoPuro(bodyText)
-    const esperaMs = esSaludo ? 20_000 : 4_500
+    const esperaMs = esSaludo ? 20_000 : 7_500
     console.log(`⏳ [SmartGap] Esperando ${(esperaMs / 1000).toFixed(1)}s (${esSaludo ? "saludo puro" : "consulta/media"}) para ${labelContacto}...`)
 
     if (debounceTimers.has(convId)) {

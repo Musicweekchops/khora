@@ -9,8 +9,11 @@ import {
   construirSystemPrompt,
   debeActivarRescateQuincenal,
   detectarComportamientoLead,
+  detectarConversacionPostergada,
   detectarModulosRelevantes,
+  esClienteOcupadoAhora,
   esConsultaReagendamientoAlumno,
+  esFrenoInmediatoOcupado,
   esMensajeDeLlegada,
   esPeticionDireccionExacta,
   esSaludoPuro,
@@ -373,4 +376,64 @@ test("limpiarEtiquetas elimina corchetes temporales filtrados como [este Viernes
     limpiarEtiquetas("Para [próximo sábado] 26 tengo libre"),
     "Para próximo sábado 26 tengo libre"
   )
+})
+
+test("freno conversacional: recuerda 'te escribo el lunes', baja presión y frena ante 'estoy ocupado / modo niños'", () => {
+  const ahora = Date.now()
+  const histPostergado = [
+    { fromMe: false, body: "Quiero información sobre las clases", timestamp: ahora - 3600_000 },
+    { fromMe: true, body: "Hola Francisco, las clases serían para ti o alguien más?", timestamp: ahora - 3500_000 },
+    { fromMe: false, body: "Para mí", timestamp: ahora - 3000_000 },
+    { fromMe: false, body: "Te escribo el lunes", timestamp: ahora - 600_000 },
+    { fromMe: true, body: "Dale, sin problema Francisco. Te espero el lunes entonces.", timestamp: ahora - 590_000 },
+  ]
+
+  // 1) Comentario relajado tras decir "Te escribo el lunes" -> BAJA PRESIÓN (prohibido empujar embudo)
+  const compBateria = detectarComportamientoLead(
+    "Tengo este cacharro para practicar pero no se tocar, mi onda es thrash",
+    histPostergado
+  )
+  assert.equal(compBateria.perfil, "POSTERGADO_BAJA_PRESION")
+  assert.match(compBateria.estrategia, /PROHIBIDO empujar el embudo/i)
+
+  // 2) Si explícitamente pide info ("Cuéntame") pese a haber postergado -> entrega SOLO info sin presionar cierre
+  const compInfo = detectarComportamientoLead("Cuéntame", histPostergado)
+  assert.equal(compInfo.perfil, "POSTERGADO_SOLO_INFO")
+  assert.match(compInfo.estrategia, /SOLO ENTREGAR LO PEDIDO/i)
+
+  // 3) Respuesta tentativa tras precios ("Quizás 2 veces por semana, ahí armamos algo") -> BAJA PRESIÓN (NO pedir horario)
+  const histConPrecios = [
+    ...histPostergado,
+    { fromMe: true, body: "• Membresía mensual — $90.000/mes con transferencia bancaria", timestamp: ahora - 200_000 },
+  ]
+  const compTentativo = detectarComportamientoLead(
+    "Quizás 2 veces por semana, ahí armamos algo",
+    histConPrecios
+  )
+  assert.equal(compTentativo.perfil, "POSTERGADO_BAJA_PRESION")
+
+  // 4) Freno duro ("Veamos el lunes. Estoy ocupado ahora. Modo niños. Porfa") -> POSTERGADO_FRENO + ocupado ahora + NO rescate quincenal
+  const msgFreno = "Veamos el lunes. Estoy ocupado ahora . Modo niños Porfa"
+  assert.equal(esFrenoInmediatoOcupado(msgFreno), true)
+  assert.equal(esClienteOcupadoAhora(msgFreno), true)
+  assert.equal(esClienteOcupadoAhora("Te escribo el lunes"), false)
+  assert.equal(debeActivarRescateQuincenal(msgFreno, histConPrecios), false)
+  const compFreno = detectarComportamientoLead(msgFreno, histConPrecios)
+  assert.equal(compFreno.perfil, "POSTERGADO_FRENO")
+  assert.match(compFreno.estrategia, /FRENO INMEDIATO ACTIVADO/i)
+
+  // 5) Prompt en modo postergado incluye bloqueo prioritario sobre el embudo
+  const promptPost = construirSystemPrompt({
+    config: {},
+    textoUsuario: "No sé ni prenderla compadre",
+    historial: histPostergado,
+  })
+  assert.match(promptPost, /POSTERGADO_BAJA_PRESION/)
+  assert.match(promptPost, /REGLA DE FRENO ACTIVA/)
+  assert.match(promptPost, /FRENO CONVERSACIONAL Y CERO PRESIÓN/)
+
+  // 6) Seguimiento 24h respeta "Te escribo el lunes" y "Veamos el lunes"
+  assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "Te escribo el lunes." }]), true)
+  assert.equal(esCierreORechazoExplicito([{ fromMe: false, body: "Veamos el lunes. Estoy ocupado ahora" }]), true)
+  assert.equal(detectarConversacionPostergada("Hola", histPostergado).postergoAntes, true)
 })
