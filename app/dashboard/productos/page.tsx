@@ -715,7 +715,7 @@ export default function ProductosPage() {
               </div>
               <h3 className="text-base font-black text-neutral-950">Curso Online Full</h3>
               <p className="text-xs text-neutral-500 font-medium leading-relaxed">
-                12 clases en video HD + 12 clases en vivo semanales con Arnaldo + partituras PDF.
+                10 clases en video HD + juntas semanales en comunidad con Arnaldo + partituras PDF.
               </p>
             </div>
             <div className="flex items-center gap-2 pt-2 border-t border-neutral-100">

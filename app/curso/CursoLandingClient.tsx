@@ -529,7 +529,7 @@ export default function CursoLandingClient() {
         )
       }
       items.push({
-        q: "¿Cuándo es la clase grupal en vivo?",
+        q: "¿Cuándo es la junta semanal en comunidad?",
         a: parts.join(" "),
       })
     }
@@ -619,7 +619,7 @@ export default function CursoLandingClient() {
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-              Con una clase en vivo cada semana, para que disfrutes tocar y no estudies solo.
+              Con juntas semanales en comunidad, para compartir avances, resolver dudas y no estudiar solo.
               
               
             </p>
@@ -910,10 +910,10 @@ export default function CursoLandingClient() {
                 <span className="text-xl sm:text-2xl font-black text-white/15 select-none">03</span>
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white">
-                Una clase en vivo cada semana
+                Juntas semanales en comunidad
               </h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Nos juntamos en vivo para corregir tu técnica, resolver tus dudas y tocar con el grupo.
+                Nos juntamos en vivo con el grupo para compartir cómo vas, escuchar a otros alumnos y resolver tus dudas para que nunca te quedes pegado practicando solo.
                 {landingConfig.claseVivoDiaHora
                   ? ` Horario: ${landingConfig.claseVivoDiaHora}.`
                   : ""}
@@ -939,7 +939,7 @@ export default function CursoLandingClient() {
             Programa paso a paso
           </p>
           <h2 id="programa-heading" className="text-2xl sm:text-3xl font-black tracking-tight">
-            Un camino claro: 5 etapas, 12 clases
+            Un camino claro: 5 etapas, 10 clases
           </h2>
           <p className="text-xs sm:text-sm text-neutral-300">
             Mira la bienvenida y la Clase 1 antes de inscribirte. El resto se abre cuando entras al programa.
@@ -1128,7 +1128,7 @@ export default function CursoLandingClient() {
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed">
               {landingConfig.instructorBio ||
-                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. Este curso reúne lo que trabajo con mis alumnos: partir de lo básico, avanzar de a poco y llegar a tocar con seguridad. Clases directas, sin rodeos, y una clase en vivo cada semana para que no estés solo."}
+                "Soy Arnaldo Allende, baterista y profesor en Santiago de Chile. Este curso reúne lo que trabajo con mis alumnos: partir de lo básico, avanzar de a poco y llegar a tocar con seguridad. Clases directas, sin rodeos, y juntas semanales en comunidad para compartir el proceso y resolver dudas juntos."}
             </p>
 
             <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10">
@@ -1221,7 +1221,7 @@ export default function CursoLandingClient() {
                   <span className="text-xs font-bold text-neutral-400 uppercase tracking-wider">CLP</span>
                 </div>
                 <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/10 border border-amber-400/20 text-xs font-semibold text-amber-200">
-                  {formatCurrency(Math.round(displayPrice / 12))} por semana · 12 semanas acompañadas
+                  {formatCurrency(Math.round(displayPrice / 10))} por clase · 10 clases + comunidad semanal
                 </p>
               </div>
 
@@ -1233,12 +1233,12 @@ export default function CursoLandingClient() {
                 <ul className="space-y-3 text-sm text-neutral-100">
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                    <span><strong className="text-white">12 clases en video HD</strong>, ordenadas en 5 etapas</span>
+                    <span><strong className="text-white">10 clases en video HD</strong>, ordenadas paso a paso en 5 etapas</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-white">12 clases en vivo</strong>, una cada semana con Arnaldo
+                      <strong className="text-white">Juntas semanales en comunidad</strong> con Arnaldo y el grupo para compartir avances y resolver dudas
                       {landingConfig.claseVivoDiaHora || landingConfig.claseVivoMaxPersonas
                         ? ` (${[
                             landingConfig.claseVivoDiaHora,
@@ -1377,7 +1377,7 @@ export default function CursoLandingClient() {
                   className="w-full px-4 py-3 rounded-xl bg-white/[0.07] border border-white/15 text-base sm:text-sm text-white placeholder:text-neutral-500 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 focus:bg-white/[0.11] transition-all"
                 />
                 <p className="text-[11px] text-neutral-400 leading-snug pt-0.5">
-                  Solo para enviarte tu acceso y los recordatorios de la clase en vivo.
+                  Solo para enviarte tu acceso y los avisos de la junta semanal.
                 </p>
               </div>
             </div>
@@ -1452,9 +1452,9 @@ export default function CursoLandingClient() {
                   4
                 </span>
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-white leading-snug">Te sumas al vivo</p>
+                  <p className="text-sm font-bold text-white leading-snug">Te sumas a la comunidad</p>
                   <p className="text-xs text-neutral-400 leading-relaxed">
-                    Corriges tu técnica cada semana.
+                    Juntas semanales para compartir avances y salir de dudas.
                   </p>
                 </div>
               </li>
@@ -1521,7 +1521,7 @@ export default function CursoLandingClient() {
               En 12 semanas puedes estar tocando. Empieza hoy.
             </h2>
             <p className="text-sm sm:text-base text-neutral-100 max-w-xl mx-auto leading-relaxed">
-              12 clases en video, una clase en vivo cada semana y acceso desde hoy. Un solo pago de{" "}
+              10 clases en video HD, juntas semanales en comunidad y acceso desde hoy. Un solo pago de{" "}
               {formatCurrency(displayPrice)}.
             </p>
             <div className="pt-1">
@@ -1722,7 +1722,7 @@ export default function CursoLandingClient() {
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <p className="text-xs text-neutral-300">
-                ¿Te gustó cómo enseño? Desbloquea las 12 clases, los PDF y la clase grupal en vivo semanal.
+                ¿Te gustó cómo enseño? Desbloquea las 10 clases en video, los PDF y las juntas semanales en comunidad.
               </p>
               <a
                 href="#comprar"
