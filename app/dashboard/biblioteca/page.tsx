@@ -328,6 +328,61 @@ function renderPdfThumbnail(url: string): Promise<string> {
   return promise
 }
 
+function getMusicEmbedInfo(url: string): { provider: "Apple Music" | "Spotify"; embedUrl: string; height: number } | null {
+  const trimmed = url.trim()
+  try {
+    const parsed = new URL(trimmed)
+    const host = parsed.hostname.toLowerCase()
+    if (host === "music.apple.com" || host === "embed.music.apple.com") {
+      const embedUrl = `https://embed.music.apple.com${parsed.pathname}${parsed.search}`
+      const isSingleSong = parsed.searchParams.has("i") || parsed.pathname.includes("/song/")
+      return { provider: "Apple Music", embedUrl, height: isSingleSong ? 175 : 420 }
+    }
+    if (host === "open.spotify.com") {
+      const path = parsed.pathname.startsWith("/embed/") ? parsed.pathname : `/embed${parsed.pathname}`
+      const isTrack = path.includes("/track/")
+      return { provider: "Spotify", embedUrl: `https://open.spotify.com${path}`, height: isTrack ? 152 : 352 }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function MusicStreamEmbed({ url, title }: { url: string; title: string }) {
+  const info = getMusicEmbedInfo(url)
+  if (!info) return null
+  return (
+    <div className="space-y-2.5">
+      <div className="rounded-2xl overflow-hidden border border-neutral-200 bg-neutral-50 shadow-sm">
+        <iframe
+          src={info.embedUrl}
+          title={title}
+          height={info.height}
+          width="100%"
+          allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write"
+          sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation"
+          className="w-full border-0 block"
+          loading="lazy"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="text-[10px] font-bold text-neutral-400">
+          Reproductor integrado · {info.provider}
+        </span>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[11px] font-bold text-violet-600 hover:text-violet-700 inline-flex items-center gap-1"
+        >
+          Abrir en {info.provider} ↗
+        </a>
+      </div>
+    </div>
+  )
+}
+
 function PdfThumbnail({ url, fallback }: { url: string; fallback: React.ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [thumb, setThumb] = useState<string | null>(() => pdfThumbCache.get(url) ?? null)
@@ -1311,24 +1366,32 @@ export default function BibliotecaPage() {
                 <VideoEmbed url={selectedMaterial.url} title={selectedMaterial.title} />
               )}
 
-              {selectedMaterial.type === "audio" && selectedMaterial.url && (
-                <div className="bg-neutral-50 rounded-2xl p-6 border border-neutral-200/80 space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-neutral-100 text-neutral-800 rounded-xl flex items-center justify-center border border-neutral-200">
-                      <Music className="w-5 h-5" />
+              {(selectedMaterial.type === "audio" || selectedMaterial.type === "link") &&
+                selectedMaterial.url &&
+                getMusicEmbedInfo(selectedMaterial.url) && (
+                  <MusicStreamEmbed url={selectedMaterial.url} title={selectedMaterial.title} />
+                )}
+
+              {selectedMaterial.type === "audio" &&
+                selectedMaterial.url &&
+                !getMusicEmbedInfo(selectedMaterial.url) && (
+                  <div className="bg-neutral-50 rounded-2xl p-6 border border-neutral-200/80 space-y-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-neutral-100 text-neutral-800 rounded-xl flex items-center justify-center border border-neutral-200">
+                        <Music className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-neutral-900">Audio / Archivo de Repaso</p>
+                        <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">Escucha e internaliza el tempo</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-neutral-900">Audio / Archivo de Repaso</p>
-                      <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">Escucha e internaliza el tempo</p>
-                    </div>
+                    <audio 
+                      src={selectedMaterial.url} 
+                      controls 
+                      className="w-full rounded-xl outline-none"
+                    />
                   </div>
-                  <audio 
-                    src={selectedMaterial.url} 
-                    controls 
-                    className="w-full rounded-xl outline-none"
-                  />
-                </div>
-              )}
+                )}
 
               {selectedMaterial.type === "pdf" && selectedMaterial.url && (
                 <div className="bg-neutral-50 rounded-2xl p-6 border border-neutral-200/80 text-center space-y-4">
