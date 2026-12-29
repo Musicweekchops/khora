@@ -693,6 +693,130 @@ export default function ProductosPage() {
         </button>
       </div>
 
+      {/* PRODUCTOS PRINCIPALES DE VENTA */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-black uppercase tracking-widest text-neutral-500 flex items-center gap-2">
+            <span className="w-1.5 h-3.5 bg-indigo-600 rounded-full" />
+            Productos que vendes
+          </h2>
+          <span className="text-[11px] font-semibold text-neutral-400">Accesos directos para compartir</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* 1. Curso Online Full */}
+          <div className="bg-white rounded-3xl border border-neutral-200/80 p-5 shadow-sm flex flex-col justify-between gap-4 hover:border-violet-300 transition-colors">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-700 text-[10px] font-black uppercase tracking-wider">
+                  Full · B2C
+                </span>
+                <span className="text-xs font-black text-neutral-900 tabular-nums">$240.000</span>
+              </div>
+              <h3 className="text-base font-black text-neutral-950">Curso Online Full</h3>
+              <p className="text-xs text-neutral-500 font-medium leading-relaxed">
+                12 clases en video HD + 12 clases en vivo semanales con Arnaldo + partituras PDF.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-2 border-t border-neutral-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/curso`
+                  navigator.clipboard.writeText(url).then(() =>
+                    toast(`Link copiado: ${url}`, "success")
+                  )
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-black cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                Copiar link
+              </button>
+              <Link
+                href="/curso"
+                target="_blank"
+                className="py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-[11px] font-bold inline-flex items-center gap-1"
+              >
+                Ver <ExternalLink className="w-3 h-3" />
+              </Link>
+            </div>
+          </div>
+
+          {/* 2. Curso Online B2B / Tiendas */}
+          <div className="bg-white rounded-3xl border border-neutral-200/80 p-5 shadow-sm flex flex-col justify-between gap-4 hover:border-emerald-300 transition-colors">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black uppercase tracking-wider">
+                  Solo Curso · B2B
+                </span>
+                <span className="text-[11px] font-bold text-emerald-700">Tiendas</span>
+              </div>
+              <h3 className="text-base font-black text-neutral-950">Curso Online B2B</h3>
+              <p className="text-xs text-neutral-500 font-medium leading-relaxed">
+                Versión de acceso solo curso (videos + PDFs) para clientes de tiendas asociadas y convenios.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-2 border-t border-neutral-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setManualAccessScope("COURSE_ONLY")
+                  setIsManualModalOpen(true)
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Dar acceso B2B
+              </button>
+              <Link
+                href="/dashboard/cursos"
+                className="py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-[11px] font-bold inline-flex items-center gap-1"
+              >
+                Cursos
+              </Link>
+            </div>
+          </div>
+
+          {/* 3. Gift Card */}
+          <div className="bg-white rounded-3xl border border-neutral-200/80 p-5 shadow-sm flex flex-col justify-between gap-4 hover:border-amber-300 transition-colors">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-black uppercase tracking-wider">
+                  Regalo
+                </span>
+                <span className="text-xs font-black text-neutral-900 tabular-nums">Desde $25.000</span>
+              </div>
+              <h3 className="text-base font-black text-neutral-950">Gift Card</h3>
+              <p className="text-xs text-neutral-500 font-medium leading-relaxed">
+                Prueba, 1 mes o pack 3 meses con dedicatoria personalizada y entrega programada al correo.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-2 border-t border-neutral-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/regalar`
+                  navigator.clipboard.writeText(url).then(() =>
+                    toast(`Link copiado: ${url}`, "success")
+                  )
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-neutral-950 text-[11px] font-black cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                Copiar link
+              </button>
+              <Link
+                href="/regalar"
+                target="_blank"
+                className="py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-[11px] font-bold inline-flex items-center gap-1"
+              >
+                Ver <ExternalLink className="w-3 h-3" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* QUICK METRICS */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <div className="bg-white rounded-3xl border border-neutral-100 p-6 shadow-sm flex items-center gap-5">
