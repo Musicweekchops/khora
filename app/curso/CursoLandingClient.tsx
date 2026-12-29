@@ -865,12 +865,11 @@ export default function CursoLandingClient() {
                 Hecho en estudio
               </p>
               <h3 className="text-xl sm:text-2xl font-black text-white leading-tight">
-                Se ve bien, se escucha bien y se entiende a la primera
+                Sonido real y ángulo claro
               </h3>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                Cada clase se graba en estudio, con la batería microfoneada y varias cámaras para que
-                veas bien tus manos y tus pies. Ves la clase, te sientas a tocar y practicas el
-                mismo día, con la partitura en PDF a mano.
+                Grabamos cada clase con micrófonos y varias cámaras para que no te pierdas ni un
+                detalle de manos o pies. La ves y te sientas a practicar con tu PDF en mano.
               </p>
             </div>
           </div>
