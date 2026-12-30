@@ -608,23 +608,25 @@ export default function CursoLandingClient() {
           <div className="lg:col-span-6 space-y-4 sm:space-y-5">
             <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 text-[11px] sm:text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" />
-              <span>Curso online de batería</span>
+              <span>Curso online · Desde cero</span>
             </div>
 
             <h1 className="text-[34px] sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.06] text-balance">
-              Aprende batería en{" "}
+              Aprende batería desde cero en{" "}
               <span className="bg-gradient-to-r from-violet-300 to-indigo-300 bg-clip-text text-transparent">
                 12 semanas
               </span>
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-200 leading-relaxed max-w-xl">
-              Con juntas semanales en comunidad, para compartir avances, resolver dudas y no estudiar solo.
-              
-              
+              Aunque nunca hayas agarrado baquetas ni sepas leer partituras. Clases cortas paso a paso y juntas semanales en comunidad para que no estudies solo.
             </p>
 
             <ul className="space-y-2 sm:space-y-2.5 text-[13px] sm:text-sm text-neutral-100 font-medium pt-0.5">
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                <span>Hecho para principiantes: sin experiencia previa ni teoría</span>
+              </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>5 etapas: cada semana sabes qué practicar</span>
@@ -637,7 +639,6 @@ export default function CursoLandingClient() {
                     : "Clases cortas: las ves y tocas el mismo día"}
                 </span>
               </li>
-              
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                 <span>Partituras en PDF para descargar</span>
@@ -790,17 +791,19 @@ export default function CursoLandingClient() {
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>
-                  Siempre quisiste tocar batería y no sabes por dónde partir.
+                  Partes desde cero: nunca has tocado o no sabes por dónde empezar.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
-                <span>Llevas tiempo tocando por tu cuenta y sientes que das vueltas sin avanzar.</span>
+                <span>
+                  No sabes leer partituras ni conoces los nombres de los golpes todavía.
+                </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-1" />
                 <span>
-                  Prefieres clases cortas que puedes ver cuando te acomode.
+                  Prefieres clases cortas y claras que puedes ver cuando te acomode.
                 </span>
               </li>
             </ul>
@@ -812,6 +815,10 @@ export default function CursoLandingClient() {
               No es para ti si...
             </h3>
             <ul className="space-y-3.5 text-sm text-neutral-200 leading-relaxed">
+              <li className="flex items-start gap-2.5">
+                <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
+                <span>Ya tocas en bandas o buscas técnica intermedia o avanzada.</span>
+              </li>
               <li className="flex items-start gap-2.5">
                 <XCircle className="w-4 h-4 text-neutral-400 flex-shrink-0 mt-1" />
                 <span>Buscas clases individuales: este programa es online y grupal.</span>
@@ -1138,7 +1145,7 @@ export default function CursoLandingClient() {
                 </p>
               </div>
               <div className="space-y-0.5">
-                <p className="text-xl sm:text-2xl font-black text-white">12</p>
+                <p className="text-xl sm:text-2xl font-black text-white">10</p>
                 <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
                   Clases en video con PDF
                 </p>
@@ -1146,7 +1153,7 @@ export default function CursoLandingClient() {
               <div className="space-y-0.5">
                 <p className="text-xl sm:text-2xl font-black text-amber-300">12</p>
                 <p className="text-[11px] sm:text-xs text-neutral-300 leading-snug">
-                  Sesiones en vivo
+                  Juntas en comunidad
                 </p>
               </div>
             </div>
@@ -1208,7 +1215,7 @@ export default function CursoLandingClient() {
                 id="comprar-heading"
                 className="text-2xl sm:text-3xl font-black leading-[1.15] tracking-tight text-white"
               >
-                Tu curso completo, listo para empezar hoy
+                Tu primer curso de batería desde cero, listo para partir hoy
               </h2>
 
               {/* Anclaje de precio con respiración */}
