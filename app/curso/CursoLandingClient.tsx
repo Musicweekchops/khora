@@ -494,6 +494,10 @@ export default function CursoLandingClient() {
         a: "Sí. Partimos desde cero, con lo básico: cómo leer un ritmo y tus primeros movimientos. No necesitas experiencia previa.",
       },
       {
+        q: "¿Necesito tener batería en casa para empezar?",
+        a: "Al ser un curso 100% online, vas a necesitar un instrumento para practicar. Pero no tienes que partir con una batería completa: puedes comenzar perfectamente con un pad de práctica o una batería de pads.",
+      },
+      {
         q: "¿Puedo verlo desde el celular?",
         a: "Sí. Puedes verlo desde el celular o el computador, y cada clase recuerda el minuto donde quedaste.",
       },
