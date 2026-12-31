@@ -326,6 +326,29 @@ export default function Sidebar({ user }: SidebarProps) {
     navItems = navItems.filter(item => item.href !== "/dashboard/juego")
   }
 
+  // Laboratorio de Separador de Pistas (HTDemucs): solo admin / dueño durante pruebas
+  if (user.is_admin || isArnaldo) {
+    const practicaIdx = navItems.findIndex(item => item.href === "/dashboard/practica")
+    const stemsItem = {
+      name: "Pistas (Lab)",
+      href: "/dashboard/stems",
+      icon: (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12h3" />
+          <path d="M7 6v12" />
+          <path d="M12 3v18" />
+          <path d="M17 8v8" />
+          <path d="M22 12h-3" />
+        </svg>
+      ),
+    }
+    if (practicaIdx !== -1) {
+      navItems.splice(practicaIdx + 1, 0, stemsItem)
+    } else {
+      navItems.push(stemsItem)
+    }
+  }
+
   const themeColor = user.role === 'ACADEMY' ? 'emerald' : user.role === 'TEACHER' ? 'violet' : 'neutral'
   const isStudent = profile?.role === 'STUDENT'
 
